@@ -1,0 +1,6 @@
+name = "lint"
+kind = "command"
+runner = "host"
+run = "bun install --frozen-lockfile && bun run lint"
+timeout_s = 600
+outputs = ["results"]

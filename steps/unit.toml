@@ -1,0 +1,6 @@
+name = "unit"
+kind = "command"
+runner = "host"
+run = "bun run test:unit"
+timeout_s = 600
+outputs = ["results"]

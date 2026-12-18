@@ -1,0 +1,6 @@
+name = "typecheck"
+kind = "command"
+runner = "host"
+run = "bun run typecheck"
+timeout_s = 600
+outputs = ["results"]

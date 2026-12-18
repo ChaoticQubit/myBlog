@@ -1,0 +1,3 @@
+name = "check"
+steps = ["lint", "typecheck", "unit"]
+repair_rounds = 0

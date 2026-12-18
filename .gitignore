@@ -12,6 +12,7 @@ drafts/
 backups/
 graphify-out/
 .testos/runs/
+.testy/
 playwright-report/
 test-results/
 .claude/worktrees/

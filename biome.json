@@ -6,6 +6,7 @@
       "!**/node_modules",
       "!**/.next",
       "!**/.claude",
+      "!**/.testy",
       "!**/next-env.d.ts",
       "!bun.lock",
       "!docs",

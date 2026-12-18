@@ -1,0 +1,4 @@
+[run]
+isolation = "host"
+budget_usd = 0.01
+repair_rounds = 0
