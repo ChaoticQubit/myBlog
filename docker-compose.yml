@@ -1,0 +1,24 @@
+services:
+  dev:
+    profiles: ["dev"]
+    image: myblog-dev:local
+    build:
+      context: .
+      dockerfile: docker/dev.Dockerfile
+      secrets:
+        - gh_token
+    working_dir: /work
+    volumes:
+      - .:/work
+      - node_modules:/work/node_modules
+    environment:
+      BEND_NO_TELEMETRY: "1"
+    tty: true
+    stdin_open: true
+
+secrets:
+  gh_token:
+    environment: GH_TOKEN
+
+volumes:
+  node_modules:
