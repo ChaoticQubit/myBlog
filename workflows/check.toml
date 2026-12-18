@@ -1,3 +1,3 @@
 name = "check"
-steps = ["lint", "typecheck", "unit"]
+steps = ["lint", "typecheck", "unit", "laws"]
 repair_rounds = 0

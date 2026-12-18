@@ -1,0 +1,7 @@
+[[law]]
+name = "req_pin_1__line_range"
+requirement = "REQ-PIN-1"
+fn = "line_range"
+args = [{ name = "start", min = 0, max = 100000 }, { name = "end_line", min = 0, max = 100000 }, { name = "line_count", min = 0, max = 100000 }]
+observe = "isValidRange(start, end, lineCount) in packages/content/src/pin.ts; VALID means true, INVALID means false"
+examples = [[1, 1, 1], [1, 5, 5], [0, 1, 5], [3, 2, 5], [1, 6, 5], [5, 5, 5], [1, 1, 0], [180, 186, 186], [180, 186, 185]]

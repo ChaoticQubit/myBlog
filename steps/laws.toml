@@ -1,0 +1,36 @@
+name = "laws"
+kind = "command"
+runner = "host"
+run = '''
+set -eu
+report=$(testos laws check --app .)
+echo "$report"
+if echo "$report" | grep -E 'unproven|vacuous'; then
+  echo "laws: a law is unproven or vacuous" >&2
+  exit 1
+fi
+port=18900
+log=$(mktemp)
+testos oracle serve --laws testy-laws --port "$port" >"$log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; rm -f "$log"' EXIT
+ready=0
+for _ in $(seq 1 180); do
+  if curl -fs "http://127.0.0.1:$port/call/line_range/1/1/1" >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+if [ "$ready" != 1 ]; then
+  echo "laws: the oracle never answered" >&2
+  cat "$log" >&2
+  exit 1
+fi
+ORACLE_URL="http://127.0.0.1:$port" bun test packages/content/src/pin.conformance.test.ts
+'''
+timeout_s = 900
+outputs = ["results"]

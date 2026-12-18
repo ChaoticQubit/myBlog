@@ -34,6 +34,12 @@
         "@types/react-dom": "19.3.0",
       },
     },
+    "packages/content": {
+      "name": "@myblog/content",
+      "devDependencies": {
+        "@types/bun": "1.4.5",
+      },
+    },
     "packages/ui": {
       "name": "@myblog/ui",
       "devDependencies": {
@@ -125,6 +131,8 @@
     "@img/sharp-win32-ia32": ["@img/sharp-win32-ia32@0.35.6", "", { "os": "win32", "cpu": "ia32" }, "sha512-c/6yly6sQDY0C4f95WJ798K6pkzVETMrxCoWeaZAS7G/GKdQAgJXZZ410KhTle0xsmVYn1APJgiuSERRIgX4FQ=="],
 
     "@img/sharp-win32-x64": ["@img/sharp-win32-x64@0.35.6", "", { "os": "win32", "cpu": "x64" }, "sha512-EUgDbmorr4LYwGXHxhioVad3HkCu3kFVuuDzIQqEKrk6XwOCxXEIgqQchMdZpzfb1rnWLa/jDlC2ZLU5hz6zNQ=="],
+
+    "@myblog/content": ["@myblog/content@workspace:packages/content"],
 
     "@myblog/ui": ["@myblog/ui@workspace:packages/ui"],
 

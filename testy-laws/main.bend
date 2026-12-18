@@ -1,0 +1,84 @@
+import Base
+import ./model.bend as M
+
+def usage() -> String:
+  "usage:\n  oracle line_range START END_LINE LINE_COUNT"
+
+def fail(msg: String) -> IO(Unit):
+  IO.die(Unit, 2, "oracle: " ++ msg)
+
+def bad_number() -> IO(Unit):
+  fail("arguments must be decimal natural numbers up to 4294967295")
+
+def arg.bound(ok: Bool, n: Nat) -> Maybe<&2, Nat>:
+  match ok:
+    case True{}:
+      Some{n}
+    case False{}:
+      None{}
+
+def arg.check(m: Maybe<&2, Nat>) -> Maybe<&2, Nat>:
+  match m:
+    case None{}:
+      None{}
+    case Some{+n}:
+      arg.bound(Nat.is_le(n, 4294967295n), n)
+
+def args.cons(m: Maybe<&2, Nat>, rest: Maybe<&2, List<&2, Nat>>) -> Maybe<&2, List<&2, Nat>>:
+  match m:
+    case None{}:
+      None{}
+    case Some{n}:
+      match rest:
+        case None{}:
+          None{}
+        case Some{xs}:
+          Some{n <> xs}
+
+def args.parse(xs: List<String>) -> Maybe<&2, List<&2, Nat>>:
+  match xs:
+    case Nil{}:
+      Some{Nil{}}
+    case Con{h, t}:
+      args.cons(arg.check(Nat.read(h)), args.parse(t))
+
+def show.range(r: M.Range) -> String:
+  match r:
+    case M.Valid{}:
+      "VALID"
+    case M.Invalid{}:
+      "INVALID"
+
+def run.range(m: Maybe<&2, List<&2, Nat>>) -> IO(Unit):
+  match m:
+    case None{}:
+      bad_number()
+    case Some{xs}:
+      match xs:
+        case Con{s, Con{e, Con{c, Nil{}}}}:
+          IO.print(show.range(M.line_range(s, e, c)))
+        case other:
+          fail("line_range takes 3 arguments: START END_LINE LINE_COUNT")
+
+def run.cmd(is_range: Bool, cmd: String, rest: List<String>) -> IO(Unit):
+  match is_range:
+    case True{}:
+      run.range(args.parse(rest))
+    case False{}:
+      fail("unknown function '" ++ cmd ++ "'\n" ++ usage())
+
+def run(xs: List<String>) -> IO(Unit):
+  match xs:
+    case Nil{}:
+      fail(usage())
+    case Con{prog, rest}:
+      match rest:
+        case Nil{}:
+          fail(usage())
+        case Con{+cmd, args}:
+          run.cmd(String.eq(cmd, "line_range"), cmd, args)
+
+def main() -> IO(Unit):
+  do IO<Unit>:
+    xs : List<String> <- IO.args()
+    run(xs)
