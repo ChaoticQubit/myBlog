@@ -20,7 +20,7 @@ The testOS repository is private. The GitHub token is passed as the BuildKit sec
 
 Without compose:
 
-    docker buildx build --secret id=gh_token,env=GH_TOKEN -f docker/dev.Dockerfile -t myblog-dev:local .
+    GH_TOKEN=$(gh auth token) docker buildx build --load --secret id=gh_token,env=GH_TOKEN -f docker/dev.Dockerfile -t myblog-dev:local .
 
 ## Run
 
