@@ -26,7 +26,7 @@ Without compose:
 
     docker compose --profile dev run --rm dev bash
 
-The repository is mounted at `/work`. `/work/node_modules` is a named volume (`node_modules`), so installs inside the container do not collide with the host.
+The repository is mounted at `/work`. Every `node_modules` folder (the root and one per workspace) and `apps/web/.next` are named volumes, so installs and builds inside the container never mix with the host's macOS binaries. A new workspace adds its `node_modules` volume to `docker-compose.yml`.
 
 ## Check
 

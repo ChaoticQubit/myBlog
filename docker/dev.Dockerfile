@@ -8,6 +8,7 @@ ARG BEND_VERSION=2.0.41
 ARG BEND_SHA256_ARM64=1e4b6a30b60b5f0186d69230a3d1ffacf7fb01d00e40573880a0c44e6074ee00
 ARG BEND_SHA256_X64=dd76436bd4f9fca944ca3a9afe5c4bfeb1d0049ec82186f174da470ffb73e25b
 ARG TESTOS_REV=08db839de3fc124e643ff0794020797a67097d45
+ARG PLAYWRIGHT_VERSION=1.66.1
 
 ENV DEBIAN_FRONTEND=noninteractive \
     BEND_HOME=/opt/bend \
@@ -86,7 +87,7 @@ RUN --mount=type=secret,id=gh_token,required=true \
     rm -rf "$CARGO_HOME/registry" "$CARGO_HOME/git"; \
     ln -s testy /usr/local/cargo/bin/testos
 
-RUN npm install -g playwright \
+RUN npm install -g "playwright@${PLAYWRIGHT_VERSION}" \
     && playwright install --with-deps chromium webkit \
     && rm -rf /var/lib/apt/lists/* /root/.npm
 
