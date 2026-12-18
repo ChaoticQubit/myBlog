@@ -1,3 +1,4 @@
+import "@myblog/ui/styles/index.css";
 import type { ReactNode } from "react";
 
 export const metadata = {
