@@ -4,7 +4,7 @@
   "type": "module",
   "exports": {
     "./styles/*": "./styles/*",
-    "./invariant": "./src/invariant.ts",
+    "./lib/*": "./src/lib/*.ts",
     "./*": "./src/*.tsx"
   },
   "scripts": {
