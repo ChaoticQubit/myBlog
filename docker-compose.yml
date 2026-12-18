@@ -10,6 +10,7 @@ services:
     working_dir: /work
     volumes:
       - .:/work
+      - ${MYBLOG_GIT_COMMON:-./.git}:${MYBLOG_GIT_COMMON:-/work/.git}
       - node_modules:/work/node_modules
       - web_node_modules:/work/apps/web/node_modules
       - web_next:/work/apps/web/.next

@@ -42,3 +42,7 @@ The count must be 0.
 
 - The Bend installer notes that building native binaries needs clang 19 or newer. This image has no clang, so only running Bend programs is covered.
 - The container runs as root. Chromium launched by Playwright may need `--no-sandbox` when run as root.
+
+## Git inside the container
+
+Run the container through `scripts/dev.sh`, for example `scripts/dev.sh bun run test:testos`. The script mounts the repository's shared git folder at its host path, so `git` works inside the container in the main checkout and in every worktree under `.claude/worktrees/`.
