@@ -38,7 +38,7 @@ import {
 const required = process.env.REQUIRE_DB === "1";
 const ownerUrl = process.env.DATABASE_URL_OWNER_ADMIN ?? "";
 const FAKE_URL = "postgres://owner_admin:x@127.0.0.1:5432/postgres";
-const HOST = "127.0.0.1:4100";
+const HOST = "admin.localhost:4100";
 
 async function probe(): Promise<string> {
   if (ownerUrl === "") return "DATABASE_URL_OWNER_ADMIN is not set";

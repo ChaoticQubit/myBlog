@@ -39,7 +39,7 @@ function form(over: Record<string, string>): Request {
     ...over,
   };
   for (const [name, value] of Object.entries(all)) data.set(name, value);
-  return new Request("http://127.0.0.1:4100/writing/edit", { method: "POST", body: data });
+  return new Request("http://admin.localhost:4100/writing/edit", { method: "POST", body: data });
 }
 
 describe("every accepted form is kept", () => {

@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { cookieValue, generateKey, judgeAccess, keyMatches } from "./access-key.ts";
+import {
+  cookieValue,
+  generateKey,
+  judgeAccess,
+  KEY_COOKIE_ATTRIBUTES,
+  keyMatches,
+} from "./access-key.ts";
 
 const KEY = generateKey();
 
@@ -52,5 +58,13 @@ describe("judgeAccess", () => {
   });
   test("with no configured key everything is denied", () => {
     expect(judgeAccess("GET", "admin_key=", "", "")).toBe("deny");
+  });
+});
+
+describe("KEY_COOKIE_ATTRIBUTES", () => {
+  test("the cookie is host-only, HttpOnly, SameSite=Strict and Path=/", () => {
+    const parts = KEY_COOKIE_ATTRIBUTES.split("; ").map((part) => part.toLowerCase());
+    expect(parts).toEqual(["httponly", "samesite=strict", "path=/"]);
+    expect(parts.some((part) => part.startsWith("domain"))).toBe(false);
   });
 });

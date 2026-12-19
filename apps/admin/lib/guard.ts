@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 export const ADMIN_PORT = 4100;
+export const ADMIN_HOST = "admin.localhost";
 
 /**
  * Refuses to run on Vercel.
