@@ -1,0 +1,363 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  customType,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  pgView,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  vector,
+} from "drizzle-orm/pg-core";
+
+const tsvector = customType<{ data: string }>({
+  dataType() {
+    return "tsvector";
+  },
+});
+
+const bytea = customType<{ data: Uint8Array }>({
+  dataType() {
+    return "bytea";
+  },
+});
+
+const id = () => bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity();
+const stamp = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const createdAt = () => stamp("created_at").notNull().defaultNow();
+const updatedAt = () => stamp("updated_at").notNull().defaultNow();
+
+export const contactLinks = pgTable("contact_links", {
+  id: id(),
+  kind: text("kind").notNull(),
+  label: text("label").notNull(),
+  url: text("url").notNull(),
+  position: integer("position").notNull().default(0),
+  public: boolean("public").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const syncBatches = pgTable("sync_batches", {
+  id: id(),
+  status: text("status").notNull().default("running"),
+  startedAt: stamp("started_at").notNull().defaultNow(),
+  finishedAt: stamp("finished_at"),
+  repositoryCount: integer("repository_count").notNull().default(0),
+  error: text("error"),
+});
+
+export const repositories = pgTable(
+  "repositories",
+  {
+    id: id(),
+    githubId: bigint("github_id", { mode: "number" })
+      .notNull()
+      .unique("repositories_github_id_key"),
+    owner: text("owner").notNull(),
+    name: text("name").notNull(),
+    fullName: text("full_name").notNull(),
+    htmlUrl: text("html_url").notNull(),
+    description: text("description"),
+    language: text("language"),
+    isFork: boolean("is_fork").notNull().default(false),
+    isArchived: boolean("is_archived").notNull().default(false),
+    topics: text("topics").array().notNull().default(sql`'{}'`),
+    observedVisibility: text("observed_visibility").notNull().default("unknown"),
+    lastVerifiedAt: stamp("last_verified_at"),
+    fetchedAt: stamp("fetched_at").notNull().defaultNow(),
+    syncBatchId: bigint("sync_batch_id", { mode: "number" }).references(() => syncBatches.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("repositories_sync_batch_idx").on(t.syncBatchId)],
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: id(),
+    slug: text("slug").notNull().unique("projects_slug_key"),
+    repositoryId: bigint("repository_id", { mode: "number" })
+      .unique("projects_repository_id_key")
+      .references(() => repositories.id, { onDelete: "restrict" }),
+    titleOverride: text("title_override"),
+    summaryOverride: text("summary_override"),
+    description: text("description"),
+    publicStatus: text("public_status").notNull().default("active"),
+    position: integer("position").notNull().default(0),
+    hidden: boolean("hidden").notNull().default(true),
+    withdrawnAt: stamp("withdrawn_at"),
+    demoUrl: text("demo_url"),
+    links: jsonb("links").notNull().default(sql`'[]'`),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("projects_position_idx").on(t.position)],
+);
+
+export const projectArticles = pgTable(
+  "project_articles",
+  {
+    projectId: bigint("project_id", { mode: "number" })
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    articleSlug: text("article_slug").notNull(),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.articleSlug] })],
+);
+
+export const mediaEntries = pgTable(
+  "media_entries",
+  {
+    id: id(),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    creator: text("creator"),
+    url: text("url"),
+    note: text("note"),
+    startedOn: date("started_on", { mode: "string" }),
+    finishedOn: date("finished_on", { mode: "string" }),
+    private: boolean("private").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("media_entries_kind_idx").on(t.kind, t.finishedOn.desc().nullsFirst())],
+);
+
+export const resumePdfs = pgTable(
+  "resume_pdfs",
+  {
+    id: id(),
+    filename: text("filename").notNull(),
+    content: bytea("content").notNull(),
+    sha256: text("sha256").generatedAlwaysAs(sql`encode(sha256(content), 'hex')`),
+    sizeBytes: integer("size_bytes").generatedAlwaysAs(sql`octet_length(content)`),
+    uploadedAt: stamp("uploaded_at").notNull().defaultNow(),
+    approvedAt: stamp("approved_at"),
+    active: boolean("active").notNull().default(false),
+    activatedAt: stamp("activated_at"),
+  },
+  (t) => [uniqueIndex("resume_pdfs_one_active_idx").on(sql`(true)`).where(sql`${t.active}`)],
+);
+
+export const personaVersions = pgTable(
+  "persona_versions",
+  {
+    id: id(),
+    voice: text("voice").notNull(),
+    styleExamples: jsonb("style_examples").notNull().default(sql`'[]'`),
+    boundaries: text("boundaries").notNull().default(""),
+    published: boolean("published").notNull().default(false),
+    publishedAt: stamp("published_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("persona_versions_one_published_idx").on(sql`(true)`).where(sql`${t.published}`),
+  ],
+);
+
+export const personaFacts = pgTable("persona_facts", {
+  id: id(),
+  label: text("label").notNull(),
+  body: text("body").notNull(),
+  audience: text("audience").notNull().default("private"),
+  source: text("source"),
+  effectiveFrom: stamp("effective_from"),
+  effectiveTo: stamp("effective_to"),
+  approvedAt: stamp("approved_at"),
+  expiresAt: stamp("expires_at"),
+  revokedAt: stamp("revoked_at"),
+  generation: integer("generation").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const searchPassages = pgTable(
+  "search_passages",
+  {
+    id: id(),
+    sourceType: text("source_type").notNull(),
+    sourceId: text("source_id").notNull(),
+    revision: text("revision").notNull().default(""),
+    anchor: text("anchor").notNull().default(""),
+    url: text("url").notNull(),
+    title: text("title").notNull(),
+    text: text("text").notNull(),
+    tsv: tsvector("tsv").generatedAlwaysAs(
+      sql`setweight(to_tsvector('english', coalesce(title, '')), 'A') || setweight(to_tsvector('english', coalesce(text, '')), 'B')`,
+    ),
+    embedding: vector("embedding", { dimensions: 384 }),
+    embeddingVersion: text("embedding_version"),
+    audience: text("audience").notNull().default("private"),
+    generation: integer("generation").notNull().default(1),
+    valid: boolean("valid").notNull().default(true),
+    indexedAt: stamp("indexed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("search_passages_source_idx").on(t.sourceType, t.sourceId, t.revision, t.anchor),
+    index("search_passages_tsv_idx").using("gin", t.tsv),
+    index("search_passages_title_trgm_idx").using("gin", t.title.op("gin_trgm_ops")),
+    index("search_passages_text_trgm_idx").using("gin", t.text.op("gin_trgm_ops")),
+    index("search_passages_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
+  ],
+);
+
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  public: boolean("public").notNull().default(false),
+  updatedAt: updatedAt(),
+});
+
+export const chatBudget = pgTable(
+  "chat_budget",
+  {
+    scope: text("scope").notNull(),
+    windowStart: stamp("window_start").notNull(),
+    requests: integer("requests").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.scope, t.windowStart] }),
+    index("chat_budget_window_idx").on(t.windowStart),
+  ],
+);
+
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: id(),
+    occurredAt: stamp("occurred_at").notNull().defaultNow(),
+    actor: text("actor").notNull().default("owner"),
+    action: text("action").notNull(),
+    subjectType: text("subject_type"),
+    subjectId: text("subject_id"),
+    detail: jsonb("detail").notNull().default(sql`'{}'`),
+  },
+  (t) => [index("audit_events_occurred_idx").on(t.occurredAt.desc())],
+);
+
+export const tables = {
+  contactLinks,
+  syncBatches,
+  repositories,
+  projects,
+  projectArticles,
+  mediaEntries,
+  resumePdfs,
+  personaVersions,
+  personaFacts,
+  searchPassages,
+  settings,
+  chatBudget,
+  auditEvents,
+};
+
+const bigintNumber = (name: string) => bigint(name, { mode: "number" });
+
+export const publicContactLinks = pgView("public_contact_links", {
+  id: bigintNumber("id").notNull(),
+  kind: text("kind").notNull(),
+  label: text("label").notNull(),
+  url: text("url").notNull(),
+  position: integer("position").notNull(),
+}).existing();
+
+export const publicProjects = pgView("public_projects", {
+  id: bigintNumber("id").notNull(),
+  slug: text("slug").notNull(),
+  title: text("title").notNull(),
+  summary: text("summary"),
+  description: text("description"),
+  publicStatus: text("public_status").notNull(),
+  position: integer("position").notNull(),
+  demoUrl: text("demo_url"),
+  links: jsonb("links").notNull(),
+  repositoryUrl: text("repository_url"),
+  language: text("language"),
+  topics: text("topics").array(),
+}).existing();
+
+export const publicProjectArticles = pgView("public_project_articles", {
+  projectId: bigintNumber("project_id").notNull(),
+  articleSlug: text("article_slug").notNull(),
+  position: integer("position").notNull(),
+}).existing();
+
+export const publicMedia = pgView("public_media", {
+  id: bigintNumber("id").notNull(),
+  kind: text("kind").notNull(),
+  title: text("title").notNull(),
+  creator: text("creator"),
+  url: text("url"),
+  note: text("note"),
+  startedOn: date("started_on", { mode: "string" }),
+  finishedOn: date("finished_on", { mode: "string" }),
+}).existing();
+
+export const activeResumePdf = pgView("active_resume_pdf", {
+  id: bigintNumber("id").notNull(),
+  filename: text("filename").notNull(),
+  content: bytea("content").notNull(),
+  sha256: text("sha256").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  uploadedAt: stamp("uploaded_at").notNull(),
+  activatedAt: stamp("activated_at"),
+}).existing();
+
+export const publicPersonaVersion = pgView("public_persona_version", {
+  id: bigintNumber("id").notNull(),
+  voice: text("voice").notNull(),
+  styleExamples: jsonb("style_examples").notNull(),
+  boundaries: text("boundaries").notNull(),
+  publishedAt: stamp("published_at"),
+}).existing();
+
+export const publicPersonaFacts = pgView("public_persona_facts", {
+  id: bigintNumber("id").notNull(),
+  label: text("label").notNull(),
+  body: text("body").notNull(),
+  source: text("source"),
+  effectiveFrom: stamp("effective_from"),
+  effectiveTo: stamp("effective_to"),
+  generation: integer("generation").notNull(),
+}).existing();
+
+export const publicSearchPassages = pgView("public_search_passages", {
+  id: bigintNumber("id").notNull(),
+  sourceType: text("source_type").notNull(),
+  sourceId: text("source_id").notNull(),
+  revision: text("revision").notNull(),
+  anchor: text("anchor").notNull(),
+  url: text("url").notNull(),
+  title: text("title").notNull(),
+  text: text("text").notNull(),
+  generation: integer("generation").notNull(),
+}).existing();
+
+export const publicSettings = pgView("public_settings", {
+  key: text("key").notNull(),
+  value: jsonb("value").notNull(),
+}).existing();
+
+export const views = {
+  publicContactLinks,
+  publicProjects,
+  publicProjectArticles,
+  publicMedia,
+  activeResumePdf,
+  publicPersonaVersion,
+  publicPersonaFacts,
+  publicSearchPassages,
+  publicSettings,
+};

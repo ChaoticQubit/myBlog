@@ -15,6 +15,7 @@ services:
       - web_node_modules:/work/apps/web/node_modules
       - web_next:/work/apps/web/.next
       - ui_node_modules:/work/packages/ui/node_modules
+      - db_pkg_node_modules:/work/packages/db/node_modules
     environment:
       BEND_NO_TELEMETRY: "1"
       DATABASE_URL_LOCAL: postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres
@@ -22,6 +23,12 @@ services:
       EMBED_SECRET: ${EMBED_SECRET:-}
       DB_PASSWORD: ${DB_PASSWORD:-}
       PROD_DATABASE_URL: ${PROD_DATABASE_URL:-}
+      WEB_READER_PASSWORD: ${WEB_READER_PASSWORD:-}
+      INDEXER_PASSWORD: ${INDEXER_PASSWORD:-}
+      OWNER_ADMIN_PASSWORD: ${OWNER_ADMIN_PASSWORD:-}
+      DATABASE_URL_WEB_READER: postgres://web_reader:${WEB_READER_PASSWORD:-}@db:5432/postgres
+      DATABASE_URL_INDEXER: postgres://indexer:${INDEXER_PASSWORD:-}@db:5432/postgres
+      DATABASE_URL_OWNER_ADMIN: postgres://owner_admin:${OWNER_ADMIN_PASSWORD:-}@db:5432/postgres
     tty: true
     stdin_open: true
 
@@ -76,5 +83,6 @@ volumes:
   web_node_modules:
   web_next:
   ui_node_modules:
+  db_pkg_node_modules:
   db_data:
   functions_cache:

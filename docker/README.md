@@ -61,6 +61,8 @@ Setup: copy `.env.example` to `.env`, fill `DB_PASSWORD` (use `openssl rand -hex
 
     docker compose --profile supabase up -d --wait
 
+Also fill `WEB_READER_PASSWORD`, `INDEXER_PASSWORD` and `OWNER_ADMIN_PASSWORD` (16 to 128 letters, digits, `_` or `-`; `openssl rand -hex 24` works). `0000_init.sql` creates the three login roles without a password; `db:migrate` then sets the passwords from these variables over stdin, on every run. The dev container gets `DATABASE_URL_WEB_READER`, `DATABASE_URL_INDEXER` and `DATABASE_URL_OWNER_ADMIN` for the compose network. For prod, set the same three passwords and build the three URLs for Vercel and the admin by hand.
+
 Then, inside the dev container:
 
     scripts/dev.sh bun run db:migrate --target local
@@ -72,7 +74,7 @@ Then, inside the dev container:
 - `backup` writes `backups/<target>-<UTC stamp>.sql` (gitignored, mode 600) with `pg_dump --schema=public --no-owner`.
 - `restore` is local only. It loads into a new database (default `restore_<stamp>`), recreating the `extensions` schema with `vector` and `pg_trgm`. An existing database with tables is refused without `--replace`. Default privileges owned by other roles are skipped because `postgres` cannot set them.
 
-Test: `scripts/dev.sh bun run test:db` runs the migrate, backup, restore round trip and the embed function checks against the running stack.
+Test: `scripts/dev.sh bun run test:db` runs the migrate, backup, restore round trip, the embed function checks and the row level security suite (`packages/db/src/rls.test.ts`, in a scratch database) against the running stack. `bun test` runs the security suite too and skips it with a message when the database is not configured or not reachable.
 
 Embed call:
 
