@@ -46,9 +46,9 @@ export type ParseOptions = { readonly filename?: string };
 export const MAX_SOURCE_CHARS = 200_000;
 export const MAX_FRONT_MATTER_CHARS = 20_000;
 const MAX_ALIASES = 20;
-const MAX_SLUG = 80;
-const MAX_TITLE = 200;
-const MAX_SUMMARY = 500;
+export const MAX_SLUG = 80;
+export const MAX_TITLE = 200;
+export const MAX_SUMMARY = 500;
 const MAX_TAGS = 20;
 const MAX_TAG = 40;
 const MAX_LIST = 50;
@@ -62,7 +62,7 @@ const MAX_OFFSET_HOURS = 14;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 
-const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CONTROL_CHARS = /\p{Cc}/u;
 const SITE_BASE = "https://site.invalid";
 
@@ -70,7 +70,7 @@ const SITE_BASE = "https://site.invalid";
 export { RESERVED_SLUGS };
 
 const SECTION_PATTERN = /^[\p{L}\p{N}_-]{1,100}$/u;
-const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+export const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const DATE_PATTERN =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?\s*(Z|[+-]\d{2}:\d{2})?)?$/;
 
@@ -113,15 +113,20 @@ export class FrontMatterError extends Error {
   }
 }
 
-function fail(field: string, reason: string): never {
+export function fail(field: string, reason: string): never {
   throw new FrontMatterError(field, reason);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function text(source: Record<string, unknown>, field: string, path: string, max: number): string {
+export function text(
+  source: Record<string, unknown>,
+  field: string,
+  path: string,
+  max: number,
+): string {
   const value = source[field];
   if (typeof value !== "string" || value.trim() === "") {
     fail(`${path}${field}`, "must be a non-empty string");
@@ -131,7 +136,7 @@ function text(source: Record<string, unknown>, field: string, path: string, max:
   return value;
 }
 
-function optionalText(
+export function optionalText(
   source: Record<string, unknown>,
   field: string,
   path: string,
@@ -171,7 +176,7 @@ function tagList(source: Record<string, unknown>): string[] {
   return items as string[];
 }
 
-function keysOutside(
+export function keysOutside(
   source: Record<string, unknown>,
   known: readonly string[],
   path: string,
@@ -275,7 +280,7 @@ function parseSession(raw: unknown, unknownKeys: string[]): EssaySession {
   return { sources, ...Object.fromEntries(copies) };
 }
 
-function parseLinks(raw: Record<string, unknown>, path: string): string[] {
+export function parseLinks(raw: Record<string, unknown>, path: string): string[] {
   const items = list(raw, "links", path);
   if (items.length > MAX_LINKS) fail(`${path}links`, `must hold at most ${MAX_LINKS} links`);
   return items.map((item) => {
@@ -340,7 +345,7 @@ function parseUpdates(raw: unknown, unknownKeys: string[]): EssayUpdate[] {
   return updates;
 }
 
-function parseYamlBlock(block: string): Record<string, unknown> {
+export function parseYamlBlock(block: string): Record<string, unknown> {
   if (block.length > MAX_FRONT_MATTER_CHARS) {
     throw new FrontMatterError("block", `exceeds ${MAX_FRONT_MATTER_CHARS} characters`);
   }
