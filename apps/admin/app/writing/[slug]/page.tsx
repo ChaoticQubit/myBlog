@@ -7,11 +7,13 @@ import {
   assembleSource,
   contentRoot,
   fieldsFromSource,
+  isNewKey,
   isPlace,
   isSlug,
   NEW_KEY,
   NO_FILE,
   type Notice,
+  newKey,
   type Place,
   readBuffer,
   readEssay,
@@ -63,20 +65,21 @@ async function buildPreview(values: EditorValues): Promise<Preview | string> {
 }
 
 export default async function EditEssay({ params, searchParams }: Props) {
-  const { slug } = await params;
+  const { slug: asked_slug } = await params;
   const query = await searchParams;
-  if (!isSlug(slug)) notFound();
+  if (!isSlug(asked_slug)) notFound();
+  const slug = asked_slug === NEW_KEY ? newKey() : asked_slug;
   const root = contentRoot();
-  const buffer = query.preview === "1" ? readBuffer(root, slug) : undefined;
   const asked = query.place;
-  let place: Place = buffer?.place ?? (isPlace(asked) ? asked : "drafts");
+  let place: Place = isNewKey(slug) ? "drafts" : isPlace(asked) ? asked : "drafts";
+  const buffer = query.preview === "1" ? readBuffer(root, place, slug) : undefined;
   let values: EditorValues = BLANK;
   let base = NO_FILE;
   let notice: Notice | undefined = buffer?.notice;
   if (buffer) {
     values = buffer.fields;
     base = buffer.base;
-  } else if (slug !== NEW_KEY) {
+  } else if (!isNewKey(slug)) {
     const essay = readEssay(root, place, slug);
     if (!essay) notFound();
     base = essay.hash;
@@ -93,7 +96,7 @@ export default async function EditEssay({ params, searchParams }: Props) {
   return (
     <PageFrame>
       <section className="writing-edit">
-        <h1>{slug === NEW_KEY ? "New essay" : "Edit essay"}</h1>
+        <h1>{isNewKey(slug) ? "New essay" : "Edit essay"}</h1>
         <p>
           <a href="/writing">All essays</a>
         </p>
