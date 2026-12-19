@@ -237,3 +237,24 @@ describe("unsupported content", () => {
     expect(html).not.toContain("data-footnote-ref");
   });
 });
+
+describe("essay footnotes do not read the homepage order", () => {
+  const SOURCE = "A.[^a] B.[^b]\n\n[^a]: First.\n\n[^b]: Second.";
+
+  test("renderEssay takes the Markdown alone", () => {
+    expect(renderEssay.length).toBe(1);
+  });
+
+  test("render.ts imports nothing from the ui package or the numbering module", () => {
+    const source = readFileSync(join(import.meta.dir, "render.ts"), "utf8");
+    expect(source).not.toMatch(/@myblog\/ui/);
+    expect(source).not.toMatch(/numbering/);
+  });
+
+  test("footnotes keep their own order across renders", () => {
+    const first = renderEssay(SOURCE);
+    const second = renderEssay(SOURCE);
+    expect(second).toEqual(first);
+    expect(first.footnotes).toEqual(["First.", "Second."]);
+  });
+});

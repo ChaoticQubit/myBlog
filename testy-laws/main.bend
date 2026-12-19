@@ -2,7 +2,7 @@ import Base
 import ./model.bend as M
 
 def usage() -> String:
-  "usage:\n  oracle line_range START END_LINE LINE_COUNT\n  oracle theme_of CODE"
+  "usage:\n  oracle line_range START END_LINE LINE_COUNT\n  oracle theme_of CODE\n  oracle ref_of POS"
 
 def fail(msg: String) -> IO(Unit):
   IO.die(Unit, 2, "oracle: " ++ msg)
@@ -78,12 +78,37 @@ def run.theme(m: Maybe<&2, List<&2, Nat>>) -> IO(Unit):
         case other:
           fail("theme_of takes 1 argument: CODE")
 
-def run.other(is_theme: Bool, cmd: String, rest: List<String>) -> IO(Unit):
+def show.ref(r: M.Ref) -> String:
+  match r:
+    case M.Numbered{+n}:
+      "REF " ++ Nat.show(n)
+    case M.Unnumbered{}:
+      "NONE"
+
+def run.ref(m: Maybe<&2, List<&2, Nat>>) -> IO(Unit):
+  match m:
+    case None{}:
+      bad_number()
+    case Some{xs}:
+      match xs:
+        case Con{p, Nil{}}:
+          IO.print(show.ref(M.ref_of(p)))
+        case other:
+          fail("ref_of takes 1 argument: POS")
+
+def run.last(is_ref: Bool, cmd: String, rest: List<String>) -> IO(Unit):
+  match is_ref:
+    case True{}:
+      run.ref(args.parse(rest))
+    case False{}:
+      fail("unknown function '" ++ cmd ++ "'\n" ++ usage())
+
+def run.other(is_theme: Bool, +cmd: String, rest: List<String>) -> IO(Unit):
   match is_theme:
     case True{}:
       run.theme(args.parse(rest))
     case False{}:
-      fail("unknown function '" ++ cmd ++ "'\n" ++ usage())
+      run.last(String.eq(cmd, "ref_of"), cmd, rest)
 
 def run.cmd(is_range: Bool, +cmd: String, rest: List<String>) -> IO(Unit):
   match is_range:
