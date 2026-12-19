@@ -61,6 +61,7 @@ export const repositories = pgTable(
       .notNull()
       .unique("repositories_github_id_key"),
     owner: text("owner").notNull(),
+    ownerId: bigint("owner_id", { mode: "number" }),
     name: text("name").notNull(),
     fullName: text("full_name").notNull(),
     htmlUrl: text("html_url").notNull(),
@@ -78,7 +79,10 @@ export const repositories = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("repositories_sync_batch_idx").on(t.syncBatchId)],
+  (t) => [
+    index("repositories_sync_batch_idx").on(t.syncBatchId),
+    index("repositories_owner_id_idx").on(t.ownerId),
+  ],
 );
 
 export const projects = pgTable(

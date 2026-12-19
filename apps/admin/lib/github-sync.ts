@@ -14,6 +14,7 @@ const NAME_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
 const TOPIC_PATTERN = /^[a-z0-9][a-z0-9-]{0,49}$/;
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_SLUG = 80;
+const MAX_SLUG_ATTEMPTS = 1000;
 
 export type RepositoryRecord = {
   githubId: number;
@@ -277,9 +278,13 @@ export function uniqueSlug(name: string, githubId: number, taken: ReadonlySet<st
     .replace(/^-+|-+$/g, "")
     .slice(0, MAX_SLUG)
     .replace(/-+$/g, "");
-  const numbered = `${base.slice(0, MAX_SLUG - 21)}-${githubId}`;
-  const candidates =
+  const stem = base.slice(0, MAX_SLUG - 21).replace(/-+$/g, "");
+  const numbered = `${stem}-${githubId}`;
+  const first =
     base === "" ? [`repo-${githubId}`] : RESERVED_SLUGS.has(base) ? [numbered] : [base, numbered];
+  const fallback = base === "" ? `repo-${githubId}` : numbered;
+  const candidates = [...first];
+  for (let n = 2; n <= MAX_SLUG_ATTEMPTS; n += 1) candidates.push(`${fallback}-${n}`);
   for (const candidate of candidates) {
     const slug = candidate.replace(/^-+/, "");
     if (SLUG_PATTERN.test(slug) && slug.length <= MAX_SLUG && !taken.has(slug)) return slug;
@@ -291,6 +296,7 @@ function stagedRows(records: readonly RepositoryRecord[]) {
   return records.map((r) => ({
     github_id: r.githubId,
     owner: r.owner,
+    owner_id: r.ownerId,
     name: r.name,
     full_name: r.fullName,
     html_url: r.htmlUrl,
@@ -311,7 +317,7 @@ function failureText(error: unknown): string {
  * Pulls the login's public repositories and swaps them in as one batch.
  * Remote data is fetched in full first. The swap then runs in one transaction: the records form
  * a staged set (one JSON parameter), are upserted by GitHub id, repositories absent from a
- * complete listing of the same owner become unknown, and each new repository gets a hidden project
+ * complete listing of the same numeric owner id (login only while no id is stored) become unknown, and each new repository gets a hidden project
  * with a position of at most MAX_POSITION. An empty listing, a listing that a newer completed sync
  * overtook, or any other failure changes nothing and a failed batch row records the error.
  * Existing projects are never touched, so a rename or a partial listing keeps every curated value.
@@ -355,28 +361,31 @@ export async function syncRepositories(
         returning id::text as id`;
       assert(batch !== undefined, "a batch row must be created");
       const batchId = Number(batch.id);
-      const staged = tx`(select s.github_id, s.owner, s.name, s.full_name, s.html_url,
+      const staged = tx`(select s.github_id, s.owner, s.owner_id, s.name, s.full_name, s.html_url,
           s.description, s.language, s.is_fork, s.is_archived,
           array(select jsonb_array_elements_text(s.topics)) as topics
         from jsonb_to_recordset(${JSON.stringify(stagedRows(fetched.records))}::jsonb) as s(
-          github_id bigint, owner text, name text, full_name text, html_url text,
+          github_id bigint, owner text, owner_id bigint, name text, full_name text, html_url text,
           description text, language text, is_fork boolean, is_archived boolean, topics jsonb))`;
-      await tx`insert into repositories (github_id, owner, name, full_name, html_url, description,
+      await tx`insert into repositories (github_id, owner, owner_id, name, full_name, html_url, description,
           language, is_fork, is_archived, topics, observed_visibility, last_verified_at,
           fetched_at, sync_batch_id)
-        select github_id, owner, name, full_name, html_url, description, language, is_fork,
+        select github_id, owner, owner_id, name, full_name, html_url, description, language, is_fork,
           is_archived, topics, 'public', now(), now(), ${batchId} from ${staged} as staged
-        on conflict (github_id) do update set owner = excluded.owner, name = excluded.name,
+        on conflict (github_id) do update set owner = excluded.owner,
+          owner_id = excluded.owner_id, name = excluded.name,
           full_name = excluded.full_name, html_url = excluded.html_url,
           description = excluded.description, language = excluded.language,
           is_fork = excluded.is_fork, is_archived = excluded.is_archived,
           topics = excluded.topics, observed_visibility = 'public', last_verified_at = now(),
           fetched_at = now(), sync_batch_id = excluded.sync_batch_id`;
       await options.beforeSwap?.();
+      const ownerId = fetched.records[0]?.ownerId;
+      assert(ownerId !== undefined, "a non-empty listing must carry an owner id");
       const gone = await tx`update repositories set observed_visibility = 'unknown'
         where observed_visibility = 'public'
           and sync_batch_id is distinct from ${batchId}
-          and lower(owner) = lower(${options.login})`;
+          and (owner_id = ${ownerId} or (owner_id is null and lower(owner) = lower(${options.login})))`;
       const missing = gone.count;
       const slugRows = await tx<{ slug: string }[]>`select slug from projects`;
       const taken = new Set(slugRows.map((row) => row.slug));
