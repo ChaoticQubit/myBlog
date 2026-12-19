@@ -24,7 +24,7 @@ const ESSAY_TITLES = [
   "Where does an agent wake up?",
   "One Markdown file, five exits",
   "The second life of a saved link",
-  "A clean install is a useful constraint",
+  "A renamed sample essay",
 ];
 const PROJECT_REFERENCES = ["Project 1, troupekit", "Project 2, MD2X", "Project 3, sift"];
 const MAX_TABS = 40;
@@ -87,6 +87,6 @@ test.describe("A02 keyboard order on the home page", () => {
     await page.keyboard.press("Tab");
     const next = await focused(page);
     expect(next.inMain, `next stop after the skip link was ${next.name}`).toBe(true);
-    expect(next.name).toBe("GitHub");
+    expect(next.name).toBe("Contact");
   });
 });

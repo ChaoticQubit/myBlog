@@ -183,11 +183,11 @@ describe("loadUnfinished", () => {
     expect(set.published).toHaveLength(1);
   });
 
-  test("a production build never falls back to fixtures", () => {
+  test("a production build with no entries is empty and never reads fixtures", () => {
     put("fixtures/unfinished", "sample-a.md", entry("sample-a"));
-    expect(() => loadUnfinished({ root, env: { VERCEL_ENV: "production" } })).toThrow(
-      "fixtures/ must not be imported",
-    );
+    const set = loadUnfinished({ root, env: { VERCEL_ENV: "production" } });
+    expect(set.origin).toBe("content");
+    expect(set.published).toEqual([]);
   });
 
   test("MYBLOG_CONTENT=fixtures forces fixtures and production refuses it", () => {

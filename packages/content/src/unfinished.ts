@@ -217,7 +217,8 @@ function byNewest(a: Unfinished, b: Unfinished): number {
  * A symbolic link at or above `content/unfinished` is refused. Outside a
  * production build an empty `content/unfinished` falls back to
  * `fixtures/unfinished`; `MYBLOG_CONTENT=fixtures` forces that source and a
- * production build refuses it. Every invalid file, hidden or not, throws one
+ * production build refuses it; a production build with no entries is an
+ * empty set. Every invalid file, hidden or not, throws one
  * ContentError that lists them all.
  */
 export function loadUnfinished(options: UnfinishedOptions): UnfinishedSet {
@@ -234,7 +235,8 @@ export function loadUnfinished(options: UnfinishedOptions): UnfinishedSet {
   }
   const forced = source === "fixtures";
   let entries = forced ? [] : readAll(contentDir, "content/unfinished", problems);
-  if (forced || (entries.length === 0 && problems.length === 0)) {
+  const emptyContent = entries.length === 0 && problems.length === 0;
+  if (forced || (emptyContent && env.VERCEL_ENV !== "production")) {
     assertNotProduction(env);
     origin = "fixtures";
     entries = readAll(
