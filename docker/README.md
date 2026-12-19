@@ -1,3 +1,11 @@
+# Local preview
+
+`scripts/preview.sh` needs only Docker: it makes `.env` when missing, starts the local database, migrates it, builds and serves the site and starts the admin.
+It prints `site: http://127.0.0.1:3000` and the admin `admin: open http://127.0.0.1:4100/?key=...` line (the key changes on every start).
+The site shows the Sample fixtures; `scripts/preview.sh --real` reads `content/` instead.
+The first run builds both apps and takes several minutes.
+`scripts/preview.sh --stop` stops the site and the admin and keeps every volume.
+
 # Dev container
 
 The Linux container where every test and every testOS run happens. Nothing is installed on the host.
