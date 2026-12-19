@@ -16,7 +16,7 @@
     "db:migrate": "bun scripts/db.ts migrate",
     "db:backup": "bun scripts/db.ts backup",
     "db:restore": "bun scripts/db.ts restore",
-    "test:db": "bun test ./scripts/db.integration.ts"
+    "test:db": "REQUIRE_DB=1 bun test ./scripts/db.integration.ts ./packages/db/src/rls.test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

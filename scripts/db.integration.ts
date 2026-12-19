@@ -1,4 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,16 +13,25 @@ writeFileSync(
   "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;\nCREATE TABLE probe (id int PRIMARY KEY, label text NOT NULL, e extensions.vector(3));\nINSERT INTO probe VALUES (1, 'alpha', '[1,2,3]');\n",
 );
 
+const url = process.env.DATABASE_URL_LOCAL ?? "";
+const scratch = `it_${randomBytes(6).toString("hex")}`;
+
+function scratchUrl(): string {
+  if (url === "") return "";
+  const u = new URL(url);
+  u.pathname = `/${scratch}`;
+  return u.toString();
+}
+
 const logs: string[] = [];
 const deps: Deps = {
   run: realRun,
-  env: process.env,
+  env: { ...process.env, DATABASE_URL_LOCAL: scratchUrl() },
   now: () => new Date(),
   root,
   log: (l) => logs.push(l),
 };
 
-const url = process.env.DATABASE_URL_LOCAL ?? "";
 const embedUrl = process.env.EMBED_URL ?? "";
 const embedSecret = process.env.EMBED_SECRET ?? "";
 
@@ -46,19 +56,21 @@ function pg(database: string): Record<string, string> {
 
 const created: string[] = [];
 let dumpFile = "";
+beforeAll(() => {
+  sql("postgres", `CREATE DATABASE ${scratch}`);
+});
 afterAll(() => {
   for (const d of created) sql("postgres", `DROP DATABASE IF EXISTS "${d}" WITH (FORCE)`);
-  sql("postgres", "DROP TABLE IF EXISTS public.probe, public.schema_migrations");
+  sql("postgres", `DROP DATABASE IF EXISTS ${scratch} WITH (FORCE)`);
   rmSync(root, { recursive: true, force: true });
 });
 
 describe("local database round trip", () => {
   test("migrate applies once and is idempotent", () => {
-    sql("postgres", "DROP TABLE IF EXISTS public.probe, public.schema_migrations");
-    sql("postgres", "CREATE SCHEMA IF NOT EXISTS extensions");
+    sql(scratch, "CREATE SCHEMA IF NOT EXISTS extensions");
     expect(migrate(deps, "local", dir)).toEqual(["0001_probe.sql"]);
     expect(migrate(deps, "local", dir)).toEqual([]);
-    expect(sql("postgres", "SELECT count(*) FROM schema_migrations")).toBe("1");
+    expect(sql(scratch, "SELECT count(*) FROM schema_migrations")).toBe("1");
   });
 
   test("a failing migration rolls back and records nothing", () => {
@@ -67,8 +79,8 @@ describe("local database round trip", () => {
     writeFileSync(join(bad, "0001_probe.sql"), readFileSync(join(dir, "0001_probe.sql"), "utf8"));
     writeFileSync(join(bad, "0002_broken.sql"), "CREATE TABLE half (id int);\nSELECT nope();\n");
     expect(() => migrate(deps, "local", bad)).toThrow(/0002_broken/);
-    expect(sql("postgres", "SELECT to_regclass('public.half') IS NULL")).toBe("t");
-    expect(sql("postgres", "SELECT count(*) FROM schema_migrations")).toBe("1");
+    expect(sql(scratch, "SELECT to_regclass('public.half') IS NULL")).toBe("t");
+    expect(sql(scratch, "SELECT count(*) FROM schema_migrations")).toBe("1");
   });
 
   test("backup then restore into a fresh database reproduces the data", () => {

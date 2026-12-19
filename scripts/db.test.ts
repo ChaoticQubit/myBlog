@@ -232,3 +232,48 @@ describe("migrate planning", () => {
     rmSync(h.root, { recursive: true, force: true });
   });
 });
+
+describe("role passwords", () => {
+  const PASSWORDS = {
+    WEB_READER_PASSWORD: "a".repeat(32),
+    INDEXER_PASSWORD: "b".repeat(32),
+    OWNER_ADMIN_PASSWORD: "c".repeat(32),
+  };
+
+  test("sets each given password over stdin, never in argv", () => {
+    const h = harness({ ...LOCAL, ...PASSWORDS });
+    const dir = join(h.root, "m");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "0001_a.sql"), "select 1;");
+    execute(parseArgs(["migrate", "--target", "local", "--dir", "m"]), h.deps);
+    const last = h.calls.at(-1);
+    expect(last?.input).toContain(`ALTER ROLE web_reader PASSWORD '${"a".repeat(32)}'`);
+    expect(last?.input).toContain(`ALTER ROLE indexer PASSWORD '${"b".repeat(32)}'`);
+    expect(last?.input).toContain(`ALTER ROLE owner_admin PASSWORD '${"c".repeat(32)}'`);
+    expect(JSON.stringify(h.calls.map((c) => c.args))).not.toContain("aaaa");
+    expect(JSON.stringify(h.logs)).not.toContain("aaaa");
+    rmSync(h.root, { recursive: true, force: true });
+  });
+
+  test("an unsafe password stops the run before any database call", () => {
+    const h = harness({ ...LOCAL, WEB_READER_PASSWORD: "x'; DROP ROLE postgres; --" });
+    const dir = join(h.root, "m");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "0001_a.sql"), "select 1;");
+    expect(() =>
+      execute(parseArgs(["migrate", "--target", "local", "--dir", "m"]), h.deps),
+    ).toThrow(/WEB_READER_PASSWORD/);
+    expect(h.calls).toEqual([]);
+    rmSync(h.root, { recursive: true, force: true });
+  });
+
+  test("no password variables means no password statement", () => {
+    const h = harness(LOCAL);
+    const dir = join(h.root, "m");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "0001_a.sql"), "select 1;");
+    execute(parseArgs(["migrate", "--target", "local", "--dir", "m"]), h.deps);
+    expect(h.calls.some((c) => c.input?.includes("ALTER ROLE"))).toBe(false);
+    rmSync(h.root, { recursive: true, force: true });
+  });
+});

@@ -43,6 +43,12 @@ const DATABASE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const EXTENSIONS_SCHEMA = "extensions";
 const REQUIRED_EXTENSIONS = ["vector", "pg_trgm"];
 const DEFAULT_MIGRATIONS_DIR = "packages/db/migrations";
+const ROLE_PASSWORDS = [
+  ["web_reader", "WEB_READER_PASSWORD"],
+  ["indexer", "INDEXER_PASSWORD"],
+  ["owner_admin", "OWNER_ADMIN_PASSWORD"],
+] as const;
+const PASSWORD_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
 
 function takeFlags(
   args: string[],
@@ -234,11 +240,32 @@ function listMigrations(dir: string): { name: string; sql: string; checksum: str
   });
 }
 
+function rolePasswordSql(env: Deps["env"]): string {
+  const statements: string[] = [];
+  for (const [role, name] of ROLE_PASSWORDS) {
+    const password = env[name] ?? "";
+    if (password === "") continue;
+    if (!PASSWORD_SHAPE.test(password)) {
+      throw new UsageError(`${name} must be 16 to 128 letters, digits, "_" or "-"`);
+    }
+    statements.push(
+      `DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = '${role}') THEN ALTER ROLE ${role} PASSWORD '${password}'; END IF; END $$;`,
+    );
+  }
+  return statements.join("\n");
+}
+
 export function migrate(deps: Deps, target: Target, dir: string): string[] {
   const url = resolveUrl(target, deps.env);
   const migrations = listMigrations(resolve(deps.root, dir));
+  const passwords = rolePasswordSql(deps.env);
   if (target === "prod") backup(deps, "prod");
-  return applyMigrations(deps, url, migrations);
+  const done = applyMigrations(deps, url, migrations);
+  if (passwords !== "") {
+    psqlOrThrow(deps, url, ["-q", "-f", "-"], "set role passwords", passwords);
+    deps.log("role passwords set");
+  }
+  return done;
 }
 
 function applyMigrations(
