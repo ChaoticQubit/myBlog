@@ -1,6 +1,7 @@
 import { afterPublicSave } from "../../../lib/deploy.ts";
 import { syncRepositories } from "../../../lib/github-sync.ts";
 import { returnPath } from "../../../lib/request-guard.ts";
+import { afterProjectSave } from "../../../lib/search-prune.ts";
 import { connectResolved } from "../../../lib/target.ts";
 import { gate, refuse } from "../guard.ts";
 
@@ -50,6 +51,7 @@ export async function POST(request: Request): Promise<Response> {
   });
   if (result.status === "failed") return back(request, `Sync failed: ${result.error}`);
   afterPublicSave(gated.resolved);
+  await afterProjectSave(connection);
   return back(
     request,
     `Synced ${result.fetched} repositories: ${result.created} new, ${result.missing} no longer public, ${result.skipped} skipped.`,

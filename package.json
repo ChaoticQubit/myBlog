@@ -12,6 +12,7 @@
     "test:unit": "bun test",
     "pins:check": "bun scripts/check-pins.ts",
     "publish": "bun scripts/publish.ts",
+    "reindex": "bun scripts/reindex.ts",
     "test:e2e": "bun run --filter @myblog/web test:e2e",
     "test:testos": "testos run --app . --workflow check --yes --budget-usd 0.01 && bun scripts/testos-gate.ts",
     "preview": "scripts/preview.sh",
@@ -21,7 +22,7 @@
     "db:migrate": "bun scripts/db.ts migrate",
     "db:backup": "bun scripts/db.ts backup",
     "db:restore": "bun scripts/db.ts restore",
-    "test:db": "REQUIRE_DB=1 bun test ./scripts/db.integration.ts ./packages/db/src/rls.test.ts ./packages/db/src/client.test.ts"
+    "test:db": "REQUIRE_DB=1 bun test ./scripts/db.integration.ts ./packages/db/src/rls.test.ts ./packages/db/src/client.test.ts ./scripts/reindex.test.ts ./apps/admin/lib/search-prune.db.test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
