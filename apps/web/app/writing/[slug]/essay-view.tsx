@@ -1,8 +1,10 @@
+import { footnoteIdsOf, resolveNotes } from "@myblog/content/footnotes";
 import { calendarDay, type EssayFrontMatter } from "@myblog/content/frontmatter";
 import { commitUrl, pinUrl } from "@myblog/content/pin";
 import type { Heading } from "@myblog/content/render";
 import { markPassages, resolveUpdates, UPDATE_LABELS, updateAnchor } from "@myblog/content/updates";
 import { FocusToggle } from "@myblog/ui/FocusToggle";
+import { FootnoteLayer } from "@myblog/ui/Footnote";
 import { SessionAside, type SessionSource } from "@myblog/ui/SessionAside";
 import { type UpdateEntry, UpdateHistory, UpdateNotice } from "@myblog/ui/Updates";
 
@@ -53,6 +55,7 @@ export function EssayView({ front, html, headings }: EssayViewProps) {
     session.sources.length > 0 ||
     Boolean(session.book || session.film || session.game || session.note) ||
     project !== undefined;
+  const notes = resolveNotes(front.notes, footnoteIdsOf(html), front.session.sources);
   const date = front.date === undefined ? undefined : calendarDay(front.date);
   const { updates, warnings } = resolveUpdates(front.updates, headings);
   for (const warning of warnings) console.warn(`[essay ${front.slug}] ${warning}`);
@@ -106,10 +109,13 @@ export function EssayView({ front, html, headings }: EssayViewProps) {
         ) : null}
       </header>
       <div className={hasMargin ? "reading-layout" : "reading-layout reading-solo"}>
-        <div
-          className="reading-body prose"
-          dangerouslySetInnerHTML={{ __html: markPassages(html, updates) }}
-        />
+        <div className="reading-body prose">
+          <div
+            className="prose-html"
+            dangerouslySetInnerHTML={{ __html: markPassages(html, updates) }}
+          />
+          <FootnoteLayer rootId="essay" notes={notes} />
+        </div>
         {hasMargin ? (
           <SessionAside
             id="session"

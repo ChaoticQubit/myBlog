@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 const SLUG = "where-does-an-agent-wake-up";
@@ -5,6 +6,7 @@ const ESSAY = `/writing/${SLUG}`;
 const SHA = "530398b55ea0a82d34f536fed7d9ca768bbbf490";
 const PIN = `https://github.com/ChaoticQubit/troupekit/blob/${SHA}/crates/troupekit/examples/kill_resume.rs#L180-L186`;
 const NARROW_MAX = 600;
+const WIDE_MIN = 1200;
 
 test.describe("A03 pinned essay", () => {
   test.beforeEach(async ({ page }) => {
@@ -68,18 +70,12 @@ test.describe("A03 pinned essay", () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
 
-  test("the footnote link and its back reference work", async ({ page }) => {
-    const reference = page.locator("a[data-footnote-ref]");
-    const refHref = await reference.getAttribute("href");
-    expect(refHref).toMatch(/^#/);
-    await reference.click();
-    await expect(page).toHaveURL(new RegExp(`${refHref}$`));
-    const note = page.locator(`[id="${refHref?.slice(1)}"]`);
-    await expect(note).toBeVisible();
-
+  test("the footnote list links back to its reference", async ({ page }) => {
+    const note = page.locator("#user-content-fn-restart");
     const back = note.locator("a[data-footnote-backref]");
     const backHref = await back.getAttribute("href");
     expect(backHref).toMatch(/^#/);
+    await note.scrollIntoViewIfNeeded();
     await back.click();
     await expect(page).toHaveURL(new RegExp(`${backHref}$`));
     await expect(page.locator(`[id="${backHref?.slice(1)}"]`)).toBeInViewport();
@@ -113,5 +109,206 @@ test.describe("A03 pinned essay", () => {
   test("an unknown slug returns HTTP 404", async ({ page }) => {
     const response = await page.goto("/writing/no-such-essay");
     expect(response?.status()).toBe(404);
+  });
+});
+
+const sourceRef = (page: Page) => page.locator('a[data-footnote-ref][href$="fn-restart"]');
+const compareRef = (page: Page) => page.locator('a[data-footnote-ref][href$="fn-layouts"]');
+const panel = (page: Page) => page.locator("#note-panel");
+
+async function boxOf(locator: ReturnType<Page["locator"]>) {
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error("expected a visible box");
+  return box;
+}
+
+function overlaps(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+test.describe("A10 working footnotes with a mouse", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto(ESSAY);
+  });
+
+  test("a source note shows the file, lines, commit, GitHub link and a way back", async ({
+    page,
+  }) => {
+    await sourceRef(page).click();
+    const note = panel(page);
+    await expect(note).toBeVisible();
+    await expect(note).toContainText("kill_resume.rs");
+    await expect(note).toContainText("lines 180-186");
+    await expect(note).toContainText(SHA.slice(0, 7));
+    await expect(note).toContainText("Inspect the two worker processes");
+    await expect(note.getByRole("link", { name: "Open these lines on GitHub" })).toHaveAttribute(
+      "href",
+      PIN,
+    );
+    await expect(sourceRef(page)).toHaveAttribute("aria-expanded", "true");
+
+    await note.getByRole("link", { name: "Back to the text" }).click();
+    await expect(note).toHaveCount(0);
+    await expect(sourceRef(page)).toBeFocused();
+    await expect(sourceRef(page)).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the close button closes it and nothing needs hover", async ({ page }) => {
+    await sourceRef(page).click();
+    await panel(page).getByRole("button", { name: "Close note" }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(sourceRef(page)).toBeFocused();
+  });
+
+  test("the browser's back and forward buttons close and reopen the note", async ({ page }) => {
+    await sourceRef(page).click();
+    await expect(page).toHaveURL(/#note-restart$/);
+    await page.goBack();
+    await expect(panel(page)).toHaveCount(0);
+    await page.goForward();
+    await expect(panel(page)).toBeVisible();
+  });
+
+  test("a link to #note-restart opens that note on load", async ({ page }) => {
+    await page.goto("/");
+    await page.goto(`${ESSAY}#note-restart`);
+    await expect(panel(page)).toContainText("kill_resume.rs");
+  });
+
+  test("opening a second note closes the first, so notes never stack", async ({ page }) => {
+    await sourceRef(page).click();
+    await compareRef(page).click();
+    await expect(panel(page)).toHaveCount(1);
+    await expect(panel(page)).toContainText("The same job graph, two layouts");
+  });
+
+  test("an output comparison switches between two captioned outputs and keeps its text", async ({
+    page,
+  }) => {
+    await compareRef(page).click();
+    const note = panel(page);
+    await expect(note).toContainText("Print drops the margin and keeps the step order");
+    await expect(note.getByText("Wide layout with the margin open.")).toBeVisible();
+    await expect(note.getByText("Narrow layout, one step per line.")).toBeHidden();
+    await note.getByRole("button", { name: "Print" }).click();
+    await expect(note.getByText("Narrow layout, one step per line.")).toBeVisible();
+    await expect(note.getByText("Wide layout with the margin open.")).toBeHidden();
+    await expect(note.getByRole("button", { name: "Print" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  test("beside the open margin the note sits in the gutter and covers no text", async ({
+    page,
+  }) => {
+    test.skip((page.viewportSize()?.width ?? 0) < WIDE_MIN, "the margin needs a wide screen");
+    await page.getByRole("button", { name: "Just the essay" }).click();
+    await sourceRef(page).click();
+    const note = await boxOf(panel(page));
+    const body = await boxOf(page.locator(".prose-html"));
+    expect(note.x).toBeGreaterThanOrEqual(body.x + body.width - 1);
+    for (const paragraph of await page.locator(".prose-html > p").all()) {
+      expect(overlaps(note, await boxOf(paragraph))).toBe(false);
+    }
+  });
+
+  test("when the margin is occupied the note opens inline and covers no text", async ({ page }) => {
+    await sourceRef(page).click();
+    const note = await boxOf(panel(page));
+    const aside = await boxOf(page.getByRole("complementary", { name: "Saved with this essay" }));
+    expect(overlaps(note, aside)).toBe(false);
+    for (const paragraph of await page.locator(".prose-html > p").all()) {
+      expect(overlaps(note, await boxOf(paragraph))).toBe(false);
+    }
+    const width = page.viewportSize()?.width ?? 0;
+    expect(note.x + note.width).toBeLessThanOrEqual(width);
+  });
+});
+
+test.describe("A10 working footnotes with the keyboard", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto(ESSAY);
+  });
+
+  test("Enter opens, Tab reaches the note's links, Escape closes and returns focus", async ({
+    page,
+  }) => {
+    await sourceRef(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel(page)).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      panel(page).getByRole("link", { name: "Open these lines on GitHub" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(sourceRef(page)).toBeFocused();
+  });
+
+  test("Space opens and Space on the same reference closes", async ({ page }) => {
+    await compareRef(page).focus();
+    await page.keyboard.press("Space");
+    await expect(panel(page)).toBeVisible();
+    await compareRef(page).focus();
+    await page.keyboard.press("Space");
+    await expect(panel(page)).toHaveCount(0);
+  });
+
+  test("the switch in a comparison works from the keyboard", async ({ page }) => {
+    await compareRef(page).focus();
+    await page.keyboard.press("Enter");
+    await panel(page).getByRole("button", { name: "Print" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel(page).getByText("Narrow layout, one step per line.")).toBeVisible();
+  });
+});
+
+test.describe("A10 working footnotes by touch", () => {
+  test.use({ hasTouch: true });
+
+  test("a tap opens the note and a tap on the close button closes it", async ({ page }) => {
+    await page.goto(ESSAY);
+    await sourceRef(page).tap();
+    await expect(panel(page)).toBeVisible();
+    const target = await boxOf(sourceRef(page));
+    expect(target.width).toBeGreaterThanOrEqual(24);
+    expect(target.height).toBeGreaterThanOrEqual(24);
+    await panel(page).getByRole("button", { name: "Close note" }).tap();
+    await expect(panel(page)).toHaveCount(0);
+  });
+});
+
+test.describe("A10 working footnotes without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("every note stays readable with its reference, explanation, evidence and return link", async ({
+    page,
+  }) => {
+    await page.goto(ESSAY);
+    const blocks = page.locator(".fn-blocks");
+    await expect(blocks).toBeVisible();
+    await expect(blocks.getByRole("link", { name: "Open these lines on GitHub" })).toHaveAttribute(
+      "href",
+      PIN,
+    );
+    await expect(blocks.getByText("Wide layout with the margin open.")).toBeVisible();
+    await expect(blocks.getByText("Narrow layout, one step per line.")).toBeVisible();
+    await expect(blocks.getByText("Print drops the margin and keeps the step order")).toBeVisible();
+    await expect(page.locator("#user-content-fn-restart")).toContainText("Inspect the two worker");
+    await expect(page.locator("#user-content-fn-layouts")).toContainText("Compare the browser");
+
+    await blocks.getByRole("link", { name: "Back to the text" }).first().click();
+    await expect(page).toHaveURL(/#user-content-fnref-restart$/);
+  });
+
+  test("a reference jumps to its ordinary footnote", async ({ page }) => {
+    await page.goto(ESSAY);
+    await sourceRef(page).click();
+    await expect(page).toHaveURL(/#user-content-fn-restart$/);
+    await expect(page.locator("#user-content-fn-restart")).toBeInViewport();
   });
 });

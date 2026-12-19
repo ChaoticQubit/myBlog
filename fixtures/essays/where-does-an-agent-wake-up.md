@@ -17,6 +17,22 @@ session:
       label: "Stop the first worker and start the second"
   book: "The Dispossessed"
   film: "After Yang"
+notes:
+  - id: restart
+    kind: source
+    source: restart-worker
+    excerpt: "Sample excerpt: stop worker one, start worker two."
+  - id: layouts
+    kind: compare
+    title: "The same job graph, two layouts"
+    explanation: "Print drops the margin and keeps the step order; nothing else changes."
+    outputs:
+      - label: "Browser"
+        caption: "Wide layout with the margin open."
+        text: "step 1 --> step 2 --> step 3"
+      - label: "Print"
+        caption: "Narrow layout, one step per line."
+        text: "step 1\n  |\nstep 2\n  |\nstep 3"
 ---
 
 Sample essay: illustrative text for development, not published writing.
@@ -24,7 +40,10 @@ Sample essay: illustrative text for development, not published writing.
 Start a three-step job. Interrupt its second step. What can the next
 worker safely repeat?[^restart]
 
+The same graph reads differently on a page and on paper.[^layouts]
+
 [^restart]: Inspect the two worker processes in the pinned source.
+[^layouts]: Compare the browser and print layouts of one job graph.
 
 ## A question for the boundary
 
