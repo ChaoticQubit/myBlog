@@ -1,4 +1,5 @@
 import { ProjectCurator } from "@myblog/ui/ProjectCurator";
+import { defaultGithubLogin } from "../../lib/github-login.ts";
 import { listProjects } from "../../lib/projects.ts";
 import { connectResolved, resolveTarget } from "../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
@@ -32,6 +33,7 @@ export default async function ProjectsPage({
           syncAction="/projects/sync"
           curateAction="/projects/curate"
           notice={text}
+          defaultLogin={defaultGithubLogin(process.env)}
         />
       </PageFrame>
     );

@@ -16,7 +16,7 @@ import {
   syncRepositories,
   uniqueSlug,
 } from "./github-sync.ts";
-import { curateProject, listProjects } from "./projects.ts";
+import { curateProject, listProjects, parseFeatured } from "./projects.ts";
 
 const LOGIN = "fixture-owner";
 const OWNER_ID = 4242;
@@ -301,6 +301,48 @@ describe("fetching from a fake GitHub", () => {
     await expect(
       fetchRepositories({ login: LOGIN, baseUrl: base, maxAttempts: 0 }),
     ).rejects.toThrow("maxAttempts");
+  });
+});
+
+describe("featured checkbox", () => {
+  test("parseFeatured reads a checkbox value as a boolean and refuses anything else", () => {
+    for (const on of ["on", "true"]) expect(parseFeatured(on)).toEqual({ ok: true, value: true });
+    for (const off of [null, undefined, "", "false"]) {
+      expect(parseFeatured(off)).toEqual({ ok: true, value: false });
+    }
+    for (const bad of ["yes", "1", "ON", "<b>", 1, true, {}]) {
+      expect(parseFeatured(bad).ok).toBe(false);
+    }
+  });
+
+  test("the curation form renders a labelled Featured on home checkbox", () => {
+    const project = {
+      id: 1,
+      slug: "alpha",
+      position: 1,
+      hidden: false,
+      featured: true,
+      titleOverride: null,
+      summaryOverride: null,
+      repoName: "alpha",
+      repoDescription: null,
+      repoUrl: null,
+      visibility: "public",
+      lastVerifiedAt: null,
+    };
+    const html = (featured: boolean) =>
+      renderToStaticMarkup(
+        ProjectCurator({
+          projects: [{ ...project, featured }],
+          displayedTarget: "local",
+          syncAction: "/projects/sync",
+          curateAction: "/projects/curate",
+        }),
+      );
+    expect(html(true)).toMatch(
+      /<input type="checkbox" name="featured" checked=""\/>\s*Featured on home/,
+    );
+    expect(html(false)).toMatch(/<input type="checkbox" name="featured"\/>\s*Featured on home/);
   });
 });
 
@@ -687,6 +729,31 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain('name="displayedTarget" value="local"');
+  });
+
+  test("curation saves the featured flag, audits it, and refuses a bad value", async () => {
+    pages = [[repo(1, "alpha")]];
+    await run();
+    const [alpha] = await listProjects(admin);
+    const base = {
+      id: alpha?.id,
+      slug: "alpha",
+      position: "1",
+      titleOverride: "",
+      summaryOverride: "",
+    };
+    expect(alpha?.featured).toBe(false);
+    expect(await curateProject(admin, { ...base, hidden: "", featured: "on" })).toEqual({
+      ok: true,
+    });
+    expect((await listProjects(admin))[0]?.featured).toBe(true);
+    const bad = await curateProject(admin, { ...base, hidden: "", featured: "maybe" });
+    expect(bad.ok).toBe(false);
+    expect((await listProjects(admin))[0]?.featured).toBe(true);
+    expect(await curateProject(admin, { ...base, hidden: "" })).toEqual({ ok: true });
+    expect((await listProjects(admin))[0]?.featured).toBe(false);
+    const audit = await superSql`select detail from audit_events order by id desc limit 1`;
+    expect(audit[0]?.detail).toMatchObject({ featured: false });
   });
 
   test("curation refuses a taken slug, a bad slug and a bad position, and audits a change", async () => {

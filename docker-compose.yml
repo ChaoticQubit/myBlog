@@ -50,6 +50,7 @@ services:
       DATABASE_URL_OWNER_ADMIN: postgres://owner_admin:${OWNER_ADMIN_PASSWORD:-}@db:5432/postgres
       PROD_OWNER_ADMIN_URL: ${PROD_OWNER_ADMIN_URL:-}
       VERCEL_DEPLOY_HOOK_URL: ${VERCEL_DEPLOY_HOOK_URL:-}
+      GITHUB_LOGIN: ${GITHUB_LOGIN:-}
       PGSSLROOTCERT: ${DB_CA_FILE:+/run/secrets/db_ca}
     secrets:
       - db_ca

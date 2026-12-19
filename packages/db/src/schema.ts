@@ -99,6 +99,7 @@ export const projects = pgTable(
     publicStatus: text("public_status").notNull().default("active"),
     position: integer("position").notNull().default(0),
     hidden: boolean("hidden").notNull().default(true),
+    featured: boolean("featured").notNull().default(false),
     withdrawnAt: stamp("withdrawn_at"),
     demoUrl: text("demo_url"),
     links: jsonb("links").notNull().default(sql`'[]'`),
@@ -294,6 +295,7 @@ export const publicProjects = pgView("public_projects", {
   repositoryUrl: text("repository_url"),
   language: text("language"),
   topics: text("topics").array(),
+  featured: boolean("featured").notNull(),
 }).existing();
 
 export const publicProjectArticles = pgView("public_project_articles", {

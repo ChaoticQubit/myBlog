@@ -26,7 +26,7 @@ const ESSAY_TITLES = [
   "The second life of a saved link",
   "A renamed sample essay",
 ];
-const PROJECT_REFERENCES = ["Project 1, troupekit", "Project 2, MD2X", "Project 3, sift"];
+const PROJECT_REFERENCES = ["Project 2, troupekit", "Project 3, MD2X"];
 const MAX_TABS = 40;
 
 function focused(page: Page): Promise<Stop> {

@@ -6,6 +6,7 @@ export type CuratedProject = {
   slug: string;
   position: number;
   hidden: boolean;
+  featured: boolean;
   titleOverride: string | null;
   summaryOverride: string | null;
   repoName: string | null;
@@ -21,6 +22,7 @@ type Props = {
   syncAction: string;
   curateAction: string;
   notice?: string;
+  defaultLogin?: string;
 };
 
 /**
@@ -35,6 +37,7 @@ export function ProjectCurator({
   syncAction,
   curateAction,
   notice,
+  defaultLogin,
 }: Props) {
   return (
     <section className="project-curator">
@@ -43,7 +46,14 @@ export function ProjectCurator({
       <TargetForm action={syncAction} displayedTarget={displayedTarget} className="project-sync">
         <label>
           GitHub login
-          <input type="text" name="login" required maxLength={39} autoComplete="off" />
+          <input
+            type="text"
+            name="login"
+            required
+            maxLength={39}
+            autoComplete="off"
+            defaultValue={defaultLogin ?? ""}
+          />
         </label>
         <button type="submit">Sync public repositories</button>
       </TargetForm>
@@ -89,6 +99,10 @@ export function ProjectCurator({
               <label>
                 <input type="checkbox" name="hidden" defaultChecked={project.hidden} />
                 Hidden
+              </label>
+              <label>
+                <input type="checkbox" name="featured" defaultChecked={project.featured} />
+                Featured on home
               </label>
               <label>
                 Title override

@@ -3,7 +3,9 @@ import type { Profile } from "@myblog/content/about";
 import { calendarDay } from "@myblog/content/frontmatter";
 import type { ContentSet } from "@myblog/content/load";
 import type { Essay } from "@myblog/ui/EssayList";
+import { MAX_REFERENCES } from "@myblog/ui/lib/numbering";
 import type { SiteLinks } from "@myblog/ui/Notebook";
+import type { PublicProject } from "./data";
 
 const SITE_NAME = "armansinghal.com";
 const GITHUB_HOSTS = new Set(["github.com", "www.github.com"]);
@@ -60,4 +62,15 @@ export function essaysForHome(set: ContentSet): Essay[] {
     });
   }
   return essays;
+}
+
+/**
+ * The projects the home page shows: featured ones first, then the rest, each group
+ * in the owner order it arrives in, cut to the number the home page numbers.
+ * The input is not changed.
+ */
+export function homeProjects(projects: readonly PublicProject[]): PublicProject[] {
+  const featured = projects.filter((project) => project.featured);
+  const rest = projects.filter((project) => !project.featured);
+  return [...featured, ...rest].slice(0, MAX_REFERENCES);
 }

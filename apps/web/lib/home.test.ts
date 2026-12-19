@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Profile } from "@myblog/content/about";
 import type { ContentSet, Essay } from "@myblog/content/load";
-import { buildHome, essaysForHome } from "./home";
+import type { PublicProject } from "./data";
+import { buildHome, essaysForHome, homeProjects } from "./home";
 
 const EMPTY_PROFILE: Profile = {
   handles: [],
@@ -90,5 +91,53 @@ describe("essaysForHome", () => {
 
   test("an empty set gives no essays", () => {
     expect(essaysForHome(set([]))).toEqual([]);
+  });
+});
+
+function project(slug: string, featured = false): PublicProject {
+  return {
+    slug,
+    title: slug,
+    summary: null,
+    description: null,
+    status: "active",
+    position: 0,
+    featured,
+    demoUrl: null,
+    repositoryUrl: null,
+    language: null,
+    topics: [],
+    links: [],
+  };
+}
+
+const slugsOf = (list: readonly PublicProject[]) => list.map((p) => p.slug);
+
+describe("homeProjects", () => {
+  const owner = ["a", "b", "c", "d", "e", "f"];
+
+  test("none featured keeps the first three in owner order", () => {
+    expect(slugsOf(homeProjects(owner.map((s) => project(s))))).toEqual(["a", "b", "c"]);
+  });
+
+  test("one featured at position 5 comes first and the next two fill", () => {
+    const list = owner.map((s) => project(s, s === "e"));
+    expect(slugsOf(homeProjects(list))).toEqual(["e", "a", "b"]);
+  });
+
+  test("four featured: the first three featured, in owner order", () => {
+    const list = owner.map((s) => project(s, ["b", "c", "e", "f"].includes(s)));
+    expect(slugsOf(homeProjects(list))).toEqual(["b", "c", "e"]);
+  });
+
+  test("fewer than three public projects returns them all", () => {
+    expect(slugsOf(homeProjects([project("a"), project("b", true)]))).toEqual(["b", "a"]);
+    expect(homeProjects([])).toEqual([]);
+  });
+
+  test("does not change the list it is given", () => {
+    const list = owner.map((s) => project(s, s === "e"));
+    homeProjects(list);
+    expect(slugsOf(list)).toEqual(owner);
   });
 });
