@@ -19,6 +19,23 @@
         "yaml": "2.9.1",
       },
     },
+    "apps/admin": {
+      "name": "@myblog/admin",
+      "dependencies": {
+        "@myblog/db": "workspace:*",
+        "@myblog/ui": "workspace:*",
+        "next": "16.5.3",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+      },
+      "devDependencies": {
+        "@playwright/test": "1.66.1",
+        "@types/bun": "1.4.5",
+        "@types/node": "26.6.12",
+        "@types/react": "19.3.4",
+        "@types/react-dom": "19.3.0",
+      },
+    },
     "apps/web": {
       "name": "@myblog/web",
       "dependencies": {
@@ -204,6 +221,8 @@
     "@img/sharp-win32-ia32": ["@img/sharp-win32-ia32@0.35.6", "", { "os": "win32", "cpu": "ia32" }, "sha512-c/6yly6sQDY0C4f95WJ798K6pkzVETMrxCoWeaZAS7G/GKdQAgJXZZ410KhTle0xsmVYn1APJgiuSERRIgX4FQ=="],
 
     "@img/sharp-win32-x64": ["@img/sharp-win32-x64@0.35.6", "", { "os": "win32", "cpu": "x64" }, "sha512-EUgDbmorr4LYwGXHxhioVad3HkCu3kFVuuDzIQqEKrk6XwOCxXEIgqQchMdZpzfb1rnWLa/jDlC2ZLU5hz6zNQ=="],
+
+    "@myblog/admin": ["@myblog/admin@workspace:apps/admin"],
 
     "@myblog/content": ["@myblog/content@workspace:packages/content"],
 

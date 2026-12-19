@@ -1,0 +1,77 @@
+.admin {
+  font-family: system-ui, sans-serif;
+  min-height: 100vh;
+  color: #e8e8e8;
+  background: #121212;
+}
+
+[data-theme="light"] .admin {
+  color: #1a1a1a;
+  background: #fafafa;
+}
+
+.admin[data-target="prod"] {
+  outline: 4px solid #ff1744;
+  outline-offset: -4px;
+}
+
+.admin-banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 0.75rem 1rem;
+  text-align: center;
+  font-size: 1.125rem;
+  color: #ffffff;
+  background: #b00020;
+  border-bottom: 4px solid #ffffff;
+  box-shadow: 0 2px 0 #000000;
+}
+
+.admin-banner strong {
+  letter-spacing: 0.15em;
+  margin-inline-end: 0.5rem;
+}
+
+.admin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid currentColor;
+}
+
+.admin-bar nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.admin-bar ul,
+.admin-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin a {
+  color: inherit;
+}
+
+.admin-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.admin-main {
+  margin-inline: auto;
+  max-width: 72rem;
+  padding: 1rem;
+}

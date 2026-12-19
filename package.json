@@ -13,6 +13,7 @@
     "pins:check": "bun scripts/check-pins.ts",
     "test:e2e": "bun run --filter @myblog/web test:e2e",
     "test:testos": "testos run --app . --workflow check --yes --budget-usd 0.01 && bun scripts/testos-gate.ts",
+    "admin:dev": "docker compose --profile admin up admin",
     "build": "bun run --filter '*' build",
     "db:up": "bun scripts/db.ts up",
     "db:migrate": "bun scripts/db.ts migrate",

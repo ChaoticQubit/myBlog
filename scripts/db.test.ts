@@ -467,7 +467,7 @@ describe("prod secrets stay out of the process environment", () => {
 
   test("the compose dev service receives no PROD_ variable", () => {
     const compose = readFileSync(join(import.meta.dir, "../docker-compose.yml"), "utf8");
-    const dev = compose.slice(compose.indexOf("  dev:"), compose.indexOf("  db:"));
+    const dev = compose.slice(compose.indexOf("  dev:"), compose.indexOf("  admin:"));
     expect(dev).not.toMatch(/PROD_/);
   });
 });
