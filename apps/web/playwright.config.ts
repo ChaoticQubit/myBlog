@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
-const PORT = 3100;
+const EMPTY = process.env.E2E_PROFILE === "empty";
+const PORT = EMPTY ? 3101 : 3100;
 const NARROW = { width: 390, height: 844 };
 const WIDE = { width: 1440, height: 900 };
 const BUILD_TIMEOUT_MS = 600_000;
@@ -15,10 +16,15 @@ const matrix = [
 /**
  * Runs every spec against the production build in Chromium and WebKit at
  * 390 and 1440 px. The build is the package build script, because the CSP
- * hashes only exist after its two passes.
+ * hashes only exist after its two passes. `MYBLOG_CONTENT=fixtures` pins the
+ * content to `fixtures/essays`, so real essays never change what e2e asserts.
+ * `E2E_PROFILE=empty` is the second invocation: it drops `MYBLOG_CONTENT`, so
+ * there is no profile, and runs only the profile spec. `DATABASE_URL_WEB_READER`
+ * is blanked in both so contact links never depend on a database.
  */
 export default defineConfig({
   testDir: "./e2e",
+  ...(EMPTY ? { testMatch: /profile\.spec\.ts/ } : {}),
   outputDir: "./test-results/artifacts",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
@@ -34,5 +40,9 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: BUILD_TIMEOUT_MS,
+    env: {
+      DATABASE_URL_WEB_READER: "",
+      ...(EMPTY ? { MYBLOG_CONTENT: "" } : { MYBLOG_CONTENT: "fixtures" }),
+    },
   },
 });

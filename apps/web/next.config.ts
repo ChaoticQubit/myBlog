@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadEssays } from "@myblog/content/load";
 import { THEME_BOOTSTRAP_CSP_SOURCE } from "@myblog/ui/lib/theme-bootstrap";
 import type { NextConfig } from "next";
 
@@ -67,10 +68,21 @@ function cspRules(hashes: Hashes) {
   return rules;
 }
 
+const content = loadEssays({ root: join(process.cwd(), "..", ".."), env: process.env });
+
 const config: NextConfig = {
+  env: { MYBLOG_WITHDRAWN: JSON.stringify(content.withdrawn) },
   reactStrictMode: true,
+  transpilePackages: ["@myblog/db"],
   generateBuildId: pinnedBuildId,
   experimental: { caseSensitiveRoutes: true },
+  async redirects() {
+    return [...content.redirects].map(([old, live]) => ({
+      source: `/writing/${old}`,
+      destination: `/writing/${live}`,
+      permanent: true,
+    }));
+  },
   async headers() {
     const csp = process.env.NODE_ENV === "production" ? cspRules(loadHashes()) : [];
     return [{ source: "/:path*", headers: SECURITY_HEADERS }, ...csp];

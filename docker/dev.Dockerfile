@@ -91,5 +91,21 @@ RUN npm install -g "playwright@${PLAYWRIGHT_VERSION}" \
     && playwright install --with-deps chromium webkit \
     && rm -rf /var/lib/apt/lists/* /root/.npm
 
+ARG PG_MAJOR=17
+ARG PGDG_KEY_FPR=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+
+RUN set -eu; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends gnupg; \
+    curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc; \
+    got=$(gpg --show-keys --with-colons /tmp/pgdg.asc | awk -F: '/^fpr/ {print $10; exit}'); \
+    test "$got" = "$PGDG_KEY_FPR"; \
+    gpg --dearmor -o /usr/share/keyrings/pgdg.gpg /tmp/pgdg.asc; \
+    echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}=${PG_MAJOR}.*"; \
+    apt-get purge -y --auto-remove gnupg; \
+    rm -rf /var/lib/apt/lists/* /tmp/pgdg.asc
+
 WORKDIR /work
 CMD ["bash"]

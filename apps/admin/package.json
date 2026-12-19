@@ -1,0 +1,27 @@
+{
+  "name": "@myblog/admin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --bun next dev -p 4100 -H 127.0.0.1",
+    "serve": "bun --bun next build && bun --bun next start -p 4100 -H 0.0.0.0",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "bunx playwright test"
+  },
+  "dependencies": {
+    "@myblog/content": "workspace:*",
+    "@myblog/db": "workspace:*",
+    "@myblog/ui": "workspace:*",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/bun": "1.4.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "postgres": "4.3.0"
+  }
+}

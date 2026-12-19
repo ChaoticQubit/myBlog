@@ -1,0 +1,131 @@
+.update-notice {
+  max-width: 43rem;
+  margin: var(--space-3) 0 0;
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--accent);
+  font-family: var(--font-sans);
+  font-size: var(--text-nav);
+  color: var(--ink);
+}
+
+.update-notice-link,
+.update-mark a,
+.update-passage a,
+.update-links a {
+  color: var(--accent);
+}
+
+.update-notice-link {
+  display: inline-block;
+  min-height: 2.75rem;
+  line-height: 2.75rem;
+}
+
+.update-mark {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--text-date);
+}
+
+.update-history {
+  max-width: 43rem;
+  margin-top: var(--space-7);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--rule);
+  scroll-margin-top: var(--space-6);
+}
+
+.update-history-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.update-history-note {
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-date);
+  color: var(--muted);
+}
+
+.update-list {
+  margin: var(--space-5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.update-item {
+  margin: 0 0 var(--space-6);
+  padding: var(--space-4);
+  border: 1px solid var(--edge);
+  border-left-width: 4px;
+  background: var(--raised);
+  font-family: var(--font-sans);
+  color: var(--ink);
+  scroll-margin-top: var(--space-6);
+}
+
+.update-item[data-update-type="correction"] {
+  border-left-style: double;
+}
+
+.update-item[data-update-type="judgement"] {
+  border-left-style: solid;
+}
+
+.update-item:target {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+.update-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-date);
+  color: var(--muted-raised);
+}
+
+.update-label {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.update-body {
+  margin: 0;
+}
+
+.update-body dt {
+  margin-top: var(--space-3);
+  font-size: var(--text-date);
+  font-weight: 700;
+  color: var(--muted-raised);
+}
+
+.update-body dd {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-summary);
+  line-height: 1.5;
+}
+
+.update-previous {
+  color: var(--muted-raised);
+}
+
+.update-links {
+  margin: var(--space-3) 0 0;
+  padding-left: var(--space-5);
+  font-size: var(--text-date);
+  overflow-wrap: anywhere;
+}
+
+.update-passage {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-date);
+}

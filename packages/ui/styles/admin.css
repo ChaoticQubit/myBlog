@@ -1,0 +1,223 @@
+.admin {
+  font-family: system-ui, sans-serif;
+  min-height: 100vh;
+  color: #e8e8e8;
+  background: #121212;
+}
+
+[data-theme="light"] .admin {
+  color: #1a1a1a;
+  background: #fafafa;
+}
+
+.admin[data-target="prod"] {
+  outline: 4px solid #ff1744;
+  outline-offset: -4px;
+}
+
+.admin-banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 0.75rem 1rem;
+  text-align: center;
+  font-size: 1.125rem;
+  color: #ffffff;
+  background: #b00020;
+  border-bottom: 4px solid #ffffff;
+  box-shadow: 0 2px 0 #000000;
+}
+
+.admin-banner strong {
+  letter-spacing: 0.15em;
+  margin-inline-end: 0.5rem;
+}
+
+.admin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid currentColor;
+}
+
+.admin-bar nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.admin-bar ul,
+.admin-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin a {
+  color: inherit;
+}
+
+.admin-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.admin-main {
+  margin-inline: auto;
+  max-width: 72rem;
+  padding: 1rem;
+}
+
+.admin-error {
+  padding: 1rem;
+  color: #ffffff;
+  background: #b00020;
+}
+
+.essay-editor label {
+  display: grid;
+  gap: 0.25rem;
+  margin-block: 0.5rem;
+}
+
+.essay-editor input,
+.essay-editor select,
+.essay-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  padding: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+}
+
+.essay-editor textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.editor-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0 1rem;
+}
+
+.pin-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0 1rem;
+  margin-block: 1rem;
+  padding: 0.75rem;
+  border: 1px solid currentColor;
+}
+
+.pin-picker button,
+.editor-actions button {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  cursor: pointer;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+
+.editor-notice {
+  padding: 0.75rem;
+  border: 1px solid currentColor;
+}
+
+.editor-notice[data-kind="error"] {
+  border-width: 3px;
+}
+
+.essay-preview {
+  margin-block: 2rem;
+  padding: 1rem;
+  overflow-x: auto;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+}
+
+.essay-preview a {
+  color: var(--accent);
+}
+
+.writing-list table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.writing-list th,
+.writing-list td {
+  padding: 0.5rem;
+  text-align: start;
+  border-bottom: 1px solid currentColor;
+}
+
+.project-curator label {
+  display: block;
+  margin-block: 0.5rem;
+}
+
+.project-curator input[type="text"],
+.project-curator input[type="number"],
+.project-curator textarea {
+  display: block;
+  width: 100%;
+  max-width: 36rem;
+}
+
+.project-list {
+  padding: 0;
+  list-style: none;
+}
+
+.project-list li {
+  margin-block: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid currentColor;
+}
+
+.shelf-editor label {
+  display: block;
+  margin-block: 0.5rem;
+}
+
+.shelf-editor input[type="text"],
+.shelf-editor input[type="url"],
+.shelf-editor input[type="number"],
+.shelf-editor input[type="date"],
+.shelf-editor select,
+.shelf-editor textarea {
+  display: block;
+  width: 100%;
+  max-width: 36rem;
+}
+
+.shelf-entries {
+  padding: 0;
+  list-style: none;
+}
+
+.shelf-entries li {
+  margin-block: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid currentColor;
+}

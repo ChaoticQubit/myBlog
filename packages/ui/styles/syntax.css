@@ -1,0 +1,73 @@
+:root {
+  --syntax-keyword: #f2a98f;
+  --syntax-string: #a8cf9a;
+  --syntax-function: #8fc7e8;
+  --syntax-constant: #e8c58a;
+  --syntax-parameter: #d9d2c2;
+  --syntax-comment: #b8b3a7;
+  --syntax-punctuation: #c9c4b8;
+}
+
+:root[data-theme="dark"] {
+  --syntax-keyword: #f2a98f;
+  --syntax-string: #a8cf9a;
+  --syntax-function: #8fc7e8;
+  --syntax-constant: #e8c58a;
+  --syntax-parameter: #d9d2c2;
+  --syntax-comment: #b8b3a7;
+  --syntax-punctuation: #c9c4b8;
+}
+
+:root[data-theme="light"] {
+  --syntax-keyword: #9a3320;
+  --syntax-string: #2f6b2a;
+  --syntax-function: #1d5f8c;
+  --syntax-constant: #7a5200;
+  --syntax-parameter: #3a3a30;
+  --syntax-comment: #6a645a;
+  --syntax-punctuation: #4a4a40;
+}
+
+@media print {
+  :root,
+  :root[data-theme] {
+    --syntax-keyword: #9a3320;
+    --syntax-string: #2f6b2a;
+    --syntax-function: #1d5f8c;
+    --syntax-constant: #7a5200;
+    --syntax-parameter: #3a3a30;
+    --syntax-comment: #6a645a;
+    --syntax-punctuation: #4a4a40;
+  }
+}
+
+.prose pre .tok-keyword {
+  color: var(--syntax-keyword);
+}
+
+.prose pre .tok-string,
+.prose pre .tok-string-expression {
+  color: var(--syntax-string);
+}
+
+.prose pre .tok-function,
+.prose pre .tok-link {
+  color: var(--syntax-function);
+}
+
+.prose pre .tok-constant {
+  color: var(--syntax-constant);
+}
+
+.prose pre .tok-parameter {
+  color: var(--syntax-parameter);
+}
+
+.prose pre .tok-comment {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.prose pre .tok-punctuation {
+  color: var(--syntax-punctuation);
+}

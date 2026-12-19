@@ -1,30 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pinUrl } from "./pin";
-import { MAX_SOURCE_CHARS, parseFrontMatter, renderEssay, slugify } from "./render";
-
-const FIXTURE = join(import.meta.dir, "../../../fixtures/essays/where-does-an-agent-wake-up.md");
-const SPEC_URL =
-  "https://github.com/ChaoticQubit/troupekit/blob/530398b55ea0a82d34f536fed7d9ca768bbbf490/crates/troupekit/examples/kill_resume.rs#L180-L186";
-
-const VALID = `---
-title: "T"
-slug: "t"
-summary: "S"
----
-
-body
-`;
+import { MAX_SOURCE_CHARS } from "./frontmatter";
+import {
+  MAX_RENDERED_CHARS,
+  MAX_TABLE_CELLS,
+  RESERVED_IDS,
+  RenderError,
+  renderEssay,
+  slugify,
+} from "./render";
 
 describe("renderEssay", () => {
-  test("renders paragraphs, emphasis and code", () => {
-    const { html } = renderEssay("Hello *world* and `code`.");
+  test("renders paragraphs, emphasis and code", async () => {
+    const { html } = await renderEssay("Hello *world* and `code`.");
     expect(html).toBe("<p>Hello <em>world</em> and <code>code</code>.</p>");
   });
 
-  test("removes raw html and scripts", () => {
-    const { html } = renderEssay(
+  test("removes raw html and scripts", async () => {
+    const { html } = await renderEssay(
       "Hi <script>alert(1)</script> <b onclick=x>b</b>\n\n<div>raw</div>",
     );
     expect(html).not.toContain("<script");
@@ -32,14 +26,16 @@ describe("renderEssay", () => {
     expect(html).not.toContain("<div");
   });
 
-  test("drops event handler attributes from images", () => {
-    const { html } = renderEssay('<img src=x onerror="alert(1)">\n\n![a](https://e.com/a.png)');
+  test("drops event handler attributes from images", async () => {
+    const { html } = await renderEssay(
+      '<img src=x onerror="alert(1)">\n\n![a](https://e.com/a.png)',
+    );
     expect(html).not.toContain("onerror");
     expect(html).not.toContain("<img");
   });
 
-  test("drops javascript and data link targets", () => {
-    const { html } = renderEssay(
+  test("drops javascript and data link targets", async () => {
+    const { html } = await renderEssay(
       "[a](javascript:alert(1)) [b](data:text/html;base64,AA) [c](https://e.com)",
     );
     expect(html).not.toContain("javascript:");
@@ -47,13 +43,13 @@ describe("renderEssay", () => {
     expect(html).toContain('href="https://e.com"');
   });
 
-  test("drops obfuscated javascript link targets", () => {
-    const { html } = renderEssay("[a](JaVaScRiPt:alert(1)) [b](&#106;avascript:alert(1))");
+  test("drops obfuscated javascript link targets", async () => {
+    const { html } = await renderEssay("[a](JaVaScRiPt:alert(1)) [b](&#106;avascript:alert(1))");
     expect(html.toLowerCase()).not.toContain("javascript");
   });
 
-  test("keeps footnote references and back references linked by id", () => {
-    const { html, footnotes } = renderEssay("Claim.[^a]\n\n[^a]: The note.");
+  test("keeps footnote references and back references linked by id", async () => {
+    const { html, footnotes } = await renderEssay("Claim.[^a]\n\n[^a]: The note.");
     const ref = /href="#(user-content-fn-a)"/.exec(html);
     expect(ref).not.toBeNull();
     expect(html).toContain('id="user-content-fn-a"');
@@ -64,117 +60,274 @@ describe("renderEssay", () => {
     expect(footnotes).toEqual(["The note."]);
   });
 
-  test("gives duplicate headings distinct ids", () => {
-    const { html } = renderEssay("## Same\n\n## Same\n\n## Same");
+  test("gives duplicate headings distinct ids", async () => {
+    const { html } = await renderEssay("## Same\n\n## Same\n\n## Same");
     const ids = [...html.matchAll(/<h2 id="([^"]+)"/g)].map((m) => m[1]);
     expect(ids).toEqual(["same", "same-2", "same-3"]);
   });
 
-  test("does not reuse the footnote label id for a heading", () => {
-    const { html } = renderEssay("x[^a]\n\n## Footnote label\n\n[^a]: n");
+  test("does not reuse the footnote label id for a heading", async () => {
+    const { html } = await renderEssay("x[^a]\n\n## Footnote label\n\n[^a]: n");
     expect(html.match(/id="footnote-label"/g)).toHaveLength(1);
     expect(html).toContain('id="footnote-label-2"');
   });
 
-  test("keeps heading ids stable between runs", () => {
+  test("keeps heading ids stable between runs", async () => {
     const source = "# A b\n\n## A b";
-    expect(renderEssay(source).html).toBe(renderEssay(source).html);
+    expect((await renderEssay(source)).html).toBe((await renderEssay(source)).html);
   });
 
-  test("handles Unicode text and headings", () => {
-    const { html } = renderEssay("## Dónde despierta?\n\n日本語の文章 and emoji \u{1F600}.");
+  test("handles Unicode text and headings", async () => {
+    const { html } = await renderEssay("## Dónde despierta?\n\n日本語の文章 and emoji \u{1F600}.");
     expect(html).toContain('id="dónde-despierta"');
     expect(html).toContain("日本語の文章");
     expect(html).toContain("\u{1F600}");
   });
 
-  test("makes code blocks focusable so they scroll by keyboard", () => {
-    expect(renderEssay("```rs\nlet x = 1;\n```").html).toContain('<pre tabindex="0">');
+  test("makes code blocks focusable so they scroll by keyboard", async () => {
+    expect((await renderEssay("```rs\nlet x = 1;\n```")).html).toContain('tabindex="0"');
   });
 
-  test("escapes angle brackets in text", () => {
-    expect(renderEssay("a &lt;script&gt; b").html).toBe("<p>a &#x3C;script> b</p>");
+  test("escapes angle brackets in text", async () => {
+    expect((await renderEssay("a &lt;script&gt; b")).html).toBe("<p>a &#x3C;script> b</p>");
   });
 
-  test("renders tables with alignment and no style attribute", () => {
-    const { html } = renderEssay("| a | b |\n|:-|-:|\n| 1 | 2 |");
+  test("renders tables with alignment and no style attribute", async () => {
+    const { html } = await renderEssay("| a | b |\n|:-|-:|\n| 1 | 2 |");
     expect(html).toContain("<table>");
     expect(html).not.toContain("style=");
   });
 
-  test("rejects oversized input", () => {
-    expect(() => renderEssay("a".repeat(MAX_SOURCE_CHARS + 1))).toThrow("exceeds");
+  test("rejects oversized input", async () => {
+    await expect(renderEssay("a".repeat(MAX_SOURCE_CHARS + 1))).rejects.toThrow("exceeds");
   });
 });
 
 describe("slugify", () => {
-  test("joins words and falls back for empty text", () => {
+  test("joins words and falls back for empty text", async () => {
     expect(slugify("  Hello, World!  ")).toBe("hello-world");
     expect(slugify("!!!")).toBe("section");
   });
 });
 
-describe("parseFrontMatter", () => {
-  test("parses the fixture and its primary pin url", () => {
-    const { front, body } = parseFrontMatter(readFileSync(FIXTURE, "utf8"));
-    expect(front.title).toBe("Where does an agent wake up?");
-    expect(front.slug).toBe("where-does-an-agent-wake-up");
-    expect(front.tags).toEqual(["agents", "rust", "durability"]);
-    expect(front.status).toBe("draft");
-    expect(front.projects).toEqual(["troupekit"]);
-    expect(front.session.book).toBe("The Dispossessed");
-    expect(front.session.film).toBe("After Yang");
-    expect(front.unknownKeys).toEqual([]);
-    const primary = front.session.sources.find((source) => source.primary);
-    expect(primary).toBeDefined();
-    if (primary) expect(pinUrl(primary)).toBe(SPEC_URL);
-    expect(body).toContain("Sample essay");
-    expect(body).not.toContain("slug:");
+describe("syntax highlighting", () => {
+  test("wraps tokens in classes and never emits a style attribute", async () => {
+    const { html } = await renderEssay("```rust\nlet x: u32 = 1; // note\n```");
+    expect(html).toContain('class="shiki"');
+    expect(html).toContain('class="language-rust"');
+    expect(html).toMatch(/<span class="tok-keyword">let<\/span>/);
+    expect(html).toContain("tok-comment");
+    expect(html).not.toContain("style=");
+    expect(html).not.toContain("var(--");
   });
 
-  test("lists unknown keys instead of dropping them", () => {
-    const source = VALID.replace("---\n\nbody", "mood: odd\nsession:\n  weather: wet\n---\n\nbody");
-    expect(parseFrontMatter(source).front.unknownKeys).toEqual(["mood", "session.weather"]);
+  test("keeps the code text intact, escaped, and one line span per line", async () => {
+    const { html } = await renderEssay("```ts\nconst a = '<b>';\nconst c = 2;\n```");
+    expect(html.match(/class="line"/g)).toHaveLength(2);
+    expect(html).toContain("&#x3C;b>");
+    expect(html).not.toContain("<b>");
   });
 
-  test("names the field of an invalid value", () => {
-    expect(() => parseFrontMatter(VALID.replace('slug: "t"', 'slug: "Bad Slug"'))).toThrow("slug");
-    expect(() => parseFrontMatter(VALID.replace('title: "T"\n', ""))).toThrow("title");
-    expect(() =>
-      parseFrontMatter(VALID.replace("---\n\nbody", "status: gone\n---\n\nbody")),
-    ).toThrow("status");
+  test("leaves an unknown language and a fence with no language as plain text", async () => {
+    const unknown = await renderEssay("```no-such-language\nplain <x>\n```");
+    expect(unknown.html).not.toContain("tok-");
+    expect(unknown.html).toContain("plain &#x3C;x>");
+    const bare = await renderEssay("```\nplain\n```");
+    expect(bare.html).not.toContain("tok-");
   });
 
-  test("names the source and pin field of a bad pin", () => {
-    const bad = VALID.replace(
-      "---\n\nbody",
-      "session:\n  sources:\n    - id: a\n      repository: o/r\n      commit: abc\n      path: a.rs\n      label: l\n---\n\nbody",
+  test("highlights several languages in one document", async () => {
+    const { html } = await renderEssay('```json\n{"a": 1}\n```\n\n```python\ndef f(): pass\n```');
+    expect(html.match(/<pre/g)).toHaveLength(2);
+    expect(html).toContain("tok-");
+    expect(html).not.toContain("style=");
+  });
+
+  test("highlighting keeps the script and event attribute defenses", async () => {
+    const { html } = await renderEssay('```html\n<script>alert(1)</script><a onclick="x">\n```');
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("<a ");
+    expect(html).toContain("&#x3C;");
+  });
+});
+
+describe("headings", () => {
+  test("extracts depth, id and text in document order", async () => {
+    const { headings } = await renderEssay("# One\n\ntext\n\n## Two *em*\n\n### Three `code`");
+    expect(headings).toEqual([
+      { depth: 1, id: "one", text: "One" },
+      { depth: 2, id: "two-em", text: "Two em" },
+      { depth: 3, id: "three-code", text: "Three code" },
+    ]);
+  });
+
+  test("a heading can never take a reserved page id", async () => {
+    const ids = [...RESERVED_IDS];
+    expect(ids).toEqual(expect.arrayContaining(["essay", "session", "sources", "main"]));
+    const { html, headings } = await renderEssay(
+      "## Essay\n\n## Session\n\n## Sources\n\n## Main\n\n## Session heading",
     );
-    expect(() => parseFrontMatter(bad)).toThrow("session.sources[0]");
-    expect(() => parseFrontMatter(bad)).toThrow("pin.commit");
+    expect(headings.map((h) => h.id)).toEqual([
+      "essay-2",
+      "session-2",
+      "sources-2",
+      "main-2",
+      "session-heading-2",
+    ]);
+    for (const reserved of RESERVED_IDS) expect(html).not.toContain(`id="${reserved}"`);
   });
 
-  test("rejects malformed YAML", () => {
-    expect(() => parseFrontMatter("---\ntitle: [unclosed\n---\n\nbody")).toThrow("not valid YAML");
+  test("repeated reserved headings keep counting up", async () => {
+    const { headings } = await renderEssay("## Session\n\n## Session\n\n## Session");
+    expect(headings.map((h) => h.id)).toEqual(["session-2", "session-3", "session-4"]);
   });
 
-  test("rejects duplicate keys and missing front matter", () => {
-    expect(() => parseFrontMatter(VALID.replace('slug: "t"', 'slug: "t"\nslug: "u"'))).toThrow();
-    expect(() => parseFrontMatter("no front matter")).toThrow("missing");
+  test("a natural heading that looks like a suffix never collides", async () => {
+    const { headings } = await renderEssay("## Same\n\n## Same\n\n## Same 2\n\n## Same");
+    const ids = headings.map((h) => h.id);
+    expect(ids).toEqual(["same", "same-2", "same-2-2", "same-3"]);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
-  test("rejects oversized input", () => {
-    expect(() => parseFrontMatter(`${VALID}${"a".repeat(MAX_SOURCE_CHARS)}`)).toThrow("exceeds");
+  test("thousands of repeated headings stay fast and unique", async () => {
+    const count = 20_000;
+    const started = performance.now();
+    const { headings } = await renderEssay(
+      Array.from({ length: count }, () => "## Same").join("\n\n"),
+    );
+    expect(new Set(headings.map((h) => h.id)).size).toBe(count);
+    expect(headings[count - 1]?.id).toBe(`same-${count}`);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+});
+
+describe("unsupported content", () => {
+  test("interactive HTML, embeds and unknown directives never reach the page", async () => {
+    const source = [
+      '<iframe src="https://evil.test"></iframe>',
+      "",
+      '<button onclick="x()">go</button>',
+      "",
+      '<object data="x"></object> <embed src="x"> <form action="x"><input name="q"></form>',
+      "",
+      '<a href="https://ok.test" onmouseover="x()">link</a>',
+      "",
+      ':::widget{kind="script"}',
+      "x",
+      ":::",
+    ].join("\n");
+    const { html } = await renderEssay(source);
+    for (const banned of [
+      "<iframe",
+      "<button",
+      "<object",
+      "<embed",
+      "<form",
+      "onmouseover",
+      "onclick",
+    ]) {
+      expect(html).not.toContain(banned);
+    }
+    expect(html).not.toContain("<script");
   });
 
-  test("rejects an alias bomb", () => {
-    const refs = Array.from({ length: 30 }, () => "*a").join(", ");
-    const bomb = `---\ntitle: &a "x"\nslug: t\nsummary: s\ntags: [${refs}]\n---\n\nbody`;
-    expect(() => parseFrontMatter(bomb)).toThrow();
+  test("a footnote of any kind stays its Markdown text as the fallback", async () => {
+    const { html, footnotes } = await renderEssay(
+      'Claim.[^restart]\n\n[^restart]: {kind: "source", sourceId: "x"} Inspect the pinned source.',
+    );
+    expect(footnotes[0]).toContain("Inspect the pinned source.");
+    expect(html).toContain("data-footnote-ref");
+    expect(html).toContain('href="#user-content-fn-restart"');
   });
 
-  test("handles CRLF line endings and a byte order mark", () => {
-    const { front } = parseFrontMatter(`\uFEFF${VALID.replaceAll("\n", "\r\n")}`);
-    expect(front.slug).toBe("t");
+  test("a footnote reference with no definition stays plain text", async () => {
+    const { html } = await renderEssay("Claim.[^missing]");
+    expect(html).toContain("[^missing]");
+    expect(html).not.toContain("data-footnote-ref");
+  });
+});
+
+describe("essay footnotes do not read the homepage order", () => {
+  const SOURCE = "A.[^a] B.[^b]\n\n[^a]: First.\n\n[^b]: Second.";
+
+  test("renderEssay takes the Markdown alone", () => {
+    expect(renderEssay.length).toBe(1);
+  });
+
+  test("render.ts imports nothing from the ui package or the numbering module", () => {
+    const source = readFileSync(join(import.meta.dir, "render.ts"), "utf8");
+    expect(source).not.toMatch(/@myblog\/ui/);
+    expect(source).not.toMatch(/numbering/);
+  });
+
+  test("footnotes keep their own order across renders", async () => {
+    const first = await renderEssay(SOURCE);
+    const second = await renderEssay(SOURCE);
+    expect(second).toEqual(first);
+    expect(first.footnotes).toEqual(["First.", "Second."]);
+  });
+});
+
+function table(columns: number, rows: number): string {
+  const header = `|${Array.from({ length: columns }, () => " h |").join("")}`;
+  const rule = `|${Array.from({ length: columns }, () => " - |").join("")}`;
+  const row = `|${Array.from({ length: columns }, () => " c |").join("")}`;
+  return [header, rule, ...Array.from({ length: rows }, () => row)].join("\n");
+}
+
+async function fieldOfRender(run: () => Promise<unknown>): Promise<string> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof RenderError) return error.field;
+    throw error;
+  }
+  throw new Error("expected a RenderError");
+}
+
+describe("rendering bounds", () => {
+  test("the bounds leave headroom over the largest fixture", async () => {
+    const fixture = readFileSync(
+      join(import.meta.dir, "../../../fixtures/essays/where-does-an-agent-wake-up.md"),
+      "utf8",
+    );
+    const { html } = await renderEssay(fixture);
+    expect(html.length * 100).toBeLessThan(MAX_RENDERED_CHARS);
+  });
+
+  test("a table at the cell bound renders and one cell more fails", async () => {
+    const columns = 10;
+    const rows = MAX_TABLE_CELLS / columns - 1;
+    const { html } = await renderEssay(table(columns, rows));
+    expect(html.match(/<td/g)?.length).toBe(columns * rows);
+    expect(await fieldOfRender(() => renderEssay(table(columns, rows + 1)))).toBe("body");
+  });
+
+  test("a small table that pads to a huge grid fails before it is built", async () => {
+    const wide = table(100, 100);
+    expect(wide.length).toBeLessThan(MAX_SOURCE_CHARS);
+    expect(await fieldOfRender(() => renderEssay(wide))).toBe("body");
+    const ragged = `${table(100, 0)}\n${Array.from({ length: 200 }, () => "| x |").join("\n")}`;
+    expect(await fieldOfRender(() => renderEssay(ragged))).toBe("body");
+  });
+
+  test("cells add up across tables", async () => {
+    const half = table(10, MAX_TABLE_CELLS / 10 / 2);
+    expect(await fieldOfRender(() => renderEssay(`${half}\n\ntext\n\n${half}`))).toBe("body");
+  });
+
+  test("output above the size bound fails the essay", async () => {
+    const source = "word *em* ".repeat(1000);
+    const { html } = await renderEssay(source);
+    expect(
+      await fieldOfRender(() => renderEssay(source, { maxRenderedChars: html.length - 1 })),
+    ).toBe("body");
+    expect((await renderEssay(source, { maxRenderedChars: html.length })).html).toBe(html);
+  });
+
+  test("the default output bound sits above the highlighted worst case", async () => {
+    const code = `\`\`\`js\n${"const a = b.c(d) + 1;\n".repeat(8000)}\`\`\``;
+    const { html } = await renderEssay(code);
+    expect(html.length).toBeLessThan(MAX_RENDERED_CHARS);
   });
 });

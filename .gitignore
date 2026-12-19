@@ -8,12 +8,15 @@ coverage/
 .env
 .env.*
 !.env.example
+secrets/
 drafts/
 !testy-laws/drafts/
 backups/
 graphify-out/
 .testy/
 playwright-report/
+.admin-target
+.admin-target.*
 test-results/
 .claude/worktrees/
 .claude/settings.local.json
@@ -26,3 +29,6 @@ CLAUDE.md
 CLAUDE.local.md
 AGENTS.md
 /docs/
+.drizzle/
+apps/web/public/resume.pdf
+apps/web/public/resume.pdf.tmp

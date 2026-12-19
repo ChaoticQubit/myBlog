@@ -1,0 +1,80 @@
+import { describe, expect, test } from "bun:test";
+import { hasDuplicateHost, judgeRequest, returnPath, SECURITY_HEADERS } from "./request-guard.ts";
+
+const ok = { allowed: true } as const;
+
+describe("judgeRequest", () => {
+  test("GET and HEAD need only a loopback Host", () => {
+    expect(judgeRequest("GET", "127.0.0.1:4100", null)).toEqual(ok);
+    expect(judgeRequest("HEAD", "localhost:4100", null)).toEqual(ok);
+  });
+  test("rejects every other Host", () => {
+    for (const host of [
+      "evil.example:4100",
+      "127.0.0.1",
+      "127.0.0.1:4101",
+      "[::1]:4100",
+      "",
+      null,
+    ]) {
+      expect(judgeRequest("GET", host, null).allowed).toBe(false);
+    }
+  });
+  test("a write needs an Origin equal to http:// plus the Host", () => {
+    expect(judgeRequest("POST", "127.0.0.1:4100", "http://127.0.0.1:4100")).toEqual(ok);
+    expect(judgeRequest("POST", "localhost:4100", "http://localhost:4100")).toEqual(ok);
+  });
+  test("a write with a missing, foreign, null or mismatched Origin is refused", () => {
+    for (const origin of [
+      null,
+      "http://evil.example",
+      "null",
+      "http://localhost:4100",
+      "https://127.0.0.1:4100",
+    ]) {
+      expect(judgeRequest("POST", "127.0.0.1:4100", origin).allowed).toBe(false);
+    }
+  });
+  test("PUT, PATCH, DELETE and OPTIONS count as writes", () => {
+    for (const method of ["PUT", "PATCH", "DELETE", "OPTIONS", "post"]) {
+      expect(judgeRequest(method, "127.0.0.1:4100", null).allowed).toBe(false);
+    }
+  });
+  test("a bad Host loses even with a matching Origin", () => {
+    expect(judgeRequest("POST", "evil.example:4100", "http://evil.example:4100").allowed).toBe(
+      false,
+    );
+  });
+});
+
+describe("SECURITY_HEADERS", () => {
+  test("Referrer-Policy is same-origin so a native form POST carries its Origin", () => {
+    expect(SECURITY_HEADERS["Referrer-Policy"]).toBe("same-origin");
+  });
+});
+
+describe("returnPath", () => {
+  test("keeps the path and query of a same-origin Referer", () => {
+    expect(returnPath("http://127.0.0.1:4100/writing?a=1", "127.0.0.1:4100")).toBe("/writing?a=1");
+  });
+  test("falls back to the index for a foreign, missing or malformed Referer", () => {
+    expect(returnPath("http://evil.example/x", "127.0.0.1:4100")).toBe("/");
+    expect(returnPath(null, "127.0.0.1:4100")).toBe("/");
+    expect(returnPath("::::", "127.0.0.1:4100")).toBe("/");
+  });
+  test("never returns a protocol-relative path", () => {
+    expect(returnPath("http://127.0.0.1:4100//evil.example/x", "127.0.0.1:4100")).toBe("/");
+  });
+});
+
+describe("hasDuplicateHost", () => {
+  test("is true when the raw headers carry Host twice, in any case", () => {
+    expect(hasDuplicateHost(["Host", "a", "Accept", "*/*", "host", "b"])).toBe(true);
+    expect(hasDuplicateHost(["HOST", "a", "Host", "a"])).toBe(true);
+  });
+  test("is false for one Host and for values that merely read host", () => {
+    expect(hasDuplicateHost(["Host", "a", "X-Forwarded-Host", "b"])).toBe(false);
+    expect(hasDuplicateHost(["Accept", "host", "Host", "host"])).toBe(false);
+    expect(hasDuplicateHost([])).toBe(false);
+  });
+});

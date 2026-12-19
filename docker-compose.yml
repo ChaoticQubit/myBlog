@@ -1,3 +1,14 @@
+x-work-volumes: &work-volumes
+  - .:/work
+  - ${MYBLOG_GIT_COMMON:-./.git}:${MYBLOG_GIT_COMMON:-/work/.git}
+  - node_modules:/work/node_modules
+  - web_node_modules:/work/apps/web/node_modules
+  - web_next:/work/apps/web/.next
+  - admin_node_modules:/work/apps/admin/node_modules
+  - admin_next:/work/apps/admin/.next
+  - ui_node_modules:/work/packages/ui/node_modules
+  - db_pkg_node_modules:/work/packages/db/node_modules
+
 services:
   dev:
     profiles: ["dev"]
@@ -8,24 +19,105 @@ services:
       secrets:
         - gh_token
     working_dir: /work
-    volumes:
-      - .:/work
-      - ${MYBLOG_GIT_COMMON:-./.git}:${MYBLOG_GIT_COMMON:-/work/.git}
-      - node_modules:/work/node_modules
-      - web_node_modules:/work/apps/web/node_modules
-      - web_next:/work/apps/web/.next
-      - ui_node_modules:/work/packages/ui/node_modules
+    volumes: *work-volumes
     environment:
       BEND_NO_TELEMETRY: "1"
+      DATABASE_URL_LOCAL: postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres
+      EMBED_URL: http://functions:9000
+      EMBED_SECRET: ${EMBED_SECRET:-}
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      WEB_READER_PASSWORD: ${WEB_READER_PASSWORD:-}
+      INDEXER_PASSWORD: ${INDEXER_PASSWORD:-}
+      OWNER_ADMIN_PASSWORD: ${OWNER_ADMIN_PASSWORD:-}
+      DATABASE_URL_WEB_READER: postgres://web_reader:${WEB_READER_PASSWORD:-}@db:5432/postgres
+      DATABASE_URL_INDEXER: postgres://indexer:${INDEXER_PASSWORD:-}@db:5432/postgres
+      DATABASE_URL_OWNER_ADMIN: postgres://owner_admin:${OWNER_ADMIN_PASSWORD:-}@db:5432/postgres
     tty: true
     stdin_open: true
+
+  admin:
+    profiles: ["admin"]
+    image: myblog-dev:local
+    working_dir: /work
+    command:
+      - sh
+      - -c
+      - cd /work && bun install --frozen-lockfile && cd apps/admin && bun --bun next build && exec bun --bun next start -p 4100 -H 0.0.0.0
+    ports:
+      - "127.0.0.1:4100:4100"
+    volumes: *work-volumes
+    environment:
+      DATABASE_URL_OWNER_ADMIN: postgres://owner_admin:${OWNER_ADMIN_PASSWORD:-}@db:5432/postgres
+      PROD_OWNER_ADMIN_URL: ${PROD_OWNER_ADMIN_URL:-}
+      VERCEL_DEPLOY_HOOK_URL: ${VERCEL_DEPLOY_HOOK_URL:-}
+      PGSSLROOTCERT: ${DB_CA_FILE:+/run/secrets/db_ca}
+    secrets:
+      - db_ca
+    networks:
+      - admin
+    restart: "no"
+
+  db:
+    profiles: ["supabase"]
+    image: supabase/postgres:17.12.0.010@sha256:5831b31b5bf0b9f26106b370fd05c3675880eb5278e16776db453ecb8bc99b75
+    entrypoint:
+      - sh
+      - -c
+      - 'test -n "$$POSTGRES_PASSWORD" || { echo "DB_PASSWORD is empty; set it in .env" >&2; exit 1; }; exec docker-entrypoint.sh "$$@"'
+      - --
+    command: ["postgres", "-D", "/etc/postgresql"]
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:54322:5432"
+    networks:
+      - default
+      - admin
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  functions:
+    profiles: ["supabase"]
+    image: supabase/edge-runtime:v1.83.0@sha256:d32ddd1cc4e9f050997e31093c3708536a21b697594824fc3a10d2e715fd829b
+    command: ["start", "--main-service", "/home/deno/functions/main"]
+    environment:
+      EMBED_SECRET: ${EMBED_SECRET:-}
+    ports:
+      - "127.0.0.1:54321:9000"
+    volumes:
+      - ./supabase/functions:/home/deno/functions:ro
+      - functions_cache:/root/.cache
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+networks:
+  admin:
 
 secrets:
   gh_token:
     environment: GH_TOKEN
+  db_ca:
+    file: ${DB_CA_FILE:-/dev/null}
 
 volumes:
   node_modules:
   web_node_modules:
   web_next:
+  admin_node_modules:
+  admin_next:
   ui_node_modules:
+  db_pkg_node_modules:
+  db_data:
+  functions_cache:

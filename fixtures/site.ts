@@ -47,9 +47,4 @@ export const site = {
       tag: "Sample",
     },
   ],
-  shelf: {
-    book: "Sample book",
-    film: "Sample film",
-    game: "Sample game",
-  },
 };
