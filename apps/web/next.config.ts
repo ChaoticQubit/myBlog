@@ -73,6 +73,7 @@ const content = loadEssays({ root: join(process.cwd(), "..", ".."), env: process
 const config: NextConfig = {
   env: { MYBLOG_WITHDRAWN: JSON.stringify(content.withdrawn) },
   reactStrictMode: true,
+  transpilePackages: ["@myblog/db"],
   generateBuildId: pinnedBuildId,
   experimental: { caseSensitiveRoutes: true },
   async redirects() {

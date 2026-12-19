@@ -3,6 +3,7 @@
   "compilerOptions": {
     "jsx": "preserve",
     "allowJs": false,
+    "allowImportingTsExtensions": true,
     "types": ["bun"],
     "incremental": true,
     "plugins": [{ "name": "next" }]

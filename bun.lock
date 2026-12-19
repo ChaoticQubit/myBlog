@@ -41,6 +41,7 @@
       "name": "@myblog/web",
       "dependencies": {
         "@myblog/content": "workspace:*",
+        "@myblog/db": "workspace:*",
         "@myblog/ui": "workspace:*",
         "next": "16.5.3",
         "react": "19.3.1",
