@@ -236,3 +236,30 @@ describe("pinUrl invariants", () => {
     expect(() => commitUrl({ ...pin, commit: "abc" as never })).toThrow();
   });
 });
+
+describe("review fixes", () => {
+  const base = {
+    id: "p",
+    owner: "ChaoticQubit",
+    repo: "troupekit",
+    commit: "530398b55ea0a82d34f536fed7d9ca768bbbf490",
+    label: "l",
+    primary: false,
+  };
+
+  test("rejects a path with an unpaired surrogate", () => {
+    expect(() => parsePin({ ...base, path: "src/\uD800.rs" })).toThrow("pin.path");
+  });
+
+  test("accepts the front matter [start, end] form", () => {
+    expect(parsePin({ ...base, path: "a.rs", lines: [180, 186] }).lines).toEqual({ start: 180, end: 186 });
+    expect(() => parsePin({ ...base, path: "a.rs", lines: [1, 2, 3] })).toThrow("pin.lines");
+  });
+
+  test("adds plain=1 for .mdown and .mkdn line pins", () => {
+    for (const path of ["docs/guide.mdown", "docs/guide.mkdn"]) {
+      const url = pinUrl(parsePin({ ...base, path, lines: [1, 2] }));
+      expect(url.endsWith("?plain=1#L1-L2")).toBe(true);
+    }
+  });
+});

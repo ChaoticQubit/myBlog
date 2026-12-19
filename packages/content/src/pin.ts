@@ -16,7 +16,7 @@ export type SourcePin = {
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const OWNER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 const REPO_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
-const MARKDOWN_PATTERN = /\.(?:md|markdown)$/i;
+const MARKDOWN_PATTERN = /\.(?:md|markdown|mdown|mkdn)$/i;
 
 function fail(field: string, reason: string): never {
   throw new Error(`pin.${field} ${reason}`);
@@ -44,6 +44,7 @@ function hasForbiddenChar(path: string): boolean {
 
 function pathProblem(path: string): string | null {
   if (path.startsWith("/")) return "must be relative, not absolute";
+  if (!path.isWellFormed()) return "must be well-formed Unicode";
   if (hasForbiddenChar(path)) return "must not contain backslashes or control characters";
   for (const segment of path.split("/")) {
     if (segment === "") return "must not contain an empty segment";
@@ -53,8 +54,9 @@ function pathProblem(path: string): string | null {
 }
 
 function parseLines(value: unknown): LineRange {
-  if (!isRecord(value)) fail("lines", "must be an object with start and end");
-  const { start, end } = value;
+  const pair = Array.isArray(value) && value.length === 2 ? { start: value[0], end: value[1] } : value;
+  if (!isRecord(pair)) fail("lines", "must be [start, end] or an object with start and end");
+  const { start, end } = pair;
   if (typeof start !== "number" || !Number.isSafeInteger(start) || start < 1) {
     fail("lines.start", "must be an integer of at least 1");
   }
