@@ -1,8 +1,17 @@
 import { writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
 import postgres from "postgres";
+import {
+  bombPdf,
+  dagPdf,
+  encryptedPdf,
+  LEAK_MARKERS,
+  leakyPdf,
+  sharedSubtreePdf,
+} from "../../../fixtures/resume-adversarial.ts";
 import { samplePdf } from "../../../fixtures/resume-pdf.ts";
-import { TARGET_FILE } from "../playwright.config.ts";
+import { ADMIN_KEY, TARGET_FILE } from "../playwright.config.ts";
 
 const url = process.env.DATABASE_URL_OWNER_ADMIN ?? "";
 const sql = postgres(url, { max: 1, onnotice: () => {} });
@@ -128,4 +137,137 @@ test("a multi megabyte PDF passes the proxy and a file over the cap is refused",
   huge.set(new TextEncoder().encode("%PDF-1.7\n"));
   await upload(page, "huge.pdf", huge);
   await expect(page.getByTestId("resume-notice")).toContainText("larger than");
+});
+
+test("an upload is sanitized: the stored row and the public view hold no marker", async ({
+  page,
+}) => {
+  await upload(page, "leaky.pdf", leakyPdf());
+  await expect(page.getByTestId("resume-notice")).toContainText("Uploaded");
+  await expect(page.getByRole("row", { name: /leaky\.pdf/ })).toContainText("Metadata removed");
+  await page.getByRole("button", { name: "Activate" }).click();
+  await expect(page.getByTestId("resume-notice")).toContainText("Activated");
+  const stored = await sql<{ content: Uint8Array }[]>`select content from resume_pdfs`;
+  const published = await sql<{ content: Uint8Array }[]>`select content from active_resume_pdf`;
+  for (const row of [...stored, ...published]) {
+    const raw = new TextDecoder("latin1").decode(row.content);
+    for (const marker of LEAK_MARKERS) expect(raw).not.toContain(marker);
+    expect(raw).not.toContain("/Info");
+  }
+  expect(published).toHaveLength(1);
+});
+
+test("encrypted, page tree DAG, shared subtree and bomb files are refused and the admin keeps answering", async ({
+  page,
+}) => {
+  await upload(page, "enc.pdf", encryptedPdf());
+  await expect(page.getByTestId("resume-notice")).toContainText(
+    "the PDF is encrypted; upload an unencrypted copy",
+  );
+  for (const [name, bytes] of [
+    ["dag.pdf", dagPdf(40)],
+    ["shared.pdf", sharedSubtreePdf(30)],
+    ["bomb.pdf", bombPdf(1500)],
+  ] as const) {
+    const started = Date.now();
+    await upload(page, name, bytes);
+    await expect(page.getByTestId("resume-notice")).toContainText("Rejected", { timeout: 30_000 });
+    expect(Date.now() - started).toBeLessThan(25_000);
+    expect((await page.request.get("/resume")).status()).toBe(200);
+  }
+  expect((await sql`select count(*)::int as n from resume_pdfs`)[0]?.n).toBe(0);
+});
+
+test("a row with no stored check shows an alert and a page load never parses the PDF", async ({
+  page,
+}) => {
+  await sql`insert into resume_pdfs (filename, content, approved_at, active, activated_at)
+    values ('legacy.pdf', ${Buffer.from("%PDF-1.4\nnot parsed on load\n")}, now(), true, now())`;
+  await page.goto("/resume");
+  await expect(page.getByTestId("resume-mismatch")).toContainText("did not pass the upload check");
+  await expect(page.getByTestId("resume-unchecked")).toBeVisible();
+});
+
+test("delete removes an inactive version with an audit event, and the active one has no delete", async ({
+  page,
+}) => {
+  await upload(page, "keep.pdf", await samplePdf(1, "keep"));
+  await page.getByRole("button", { name: "Activate" }).click();
+  await upload(page, "doomed.pdf", await samplePdf(1, "doomed"));
+  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(1);
+  await page
+    .getByRole("row", { name: /doomed\.pdf/ })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect(page.getByTestId("resume-notice")).toContainText("Deleted");
+  await expect(page.getByRole("row", { name: /doomed\.pdf/ })).toHaveCount(0);
+  expect(
+    (await sql`select count(*)::int as n from audit_events where action = 'resume.delete'`)[0]?.n,
+  ).toBeGreaterThanOrEqual(1);
+  const [active] = await sql<{ id: string }[]>`select id from resume_pdfs where active`;
+  const forged = await page.request.post("/resume/save", {
+    headers: { Origin: "http://127.0.0.1:4100" },
+    form: { displayedTarget: "local", intent: "delete", id: String(active?.id) },
+    maxRedirects: 0,
+  });
+  expect(forged.status()).toBe(303);
+  expect(forged.headers().location).toContain("status=active");
+  expect((await sql`select count(*)::int as n from resume_pdfs where active`)[0]?.n).toBe(1);
+});
+
+test("oversized, chunked and non-multipart posts get the rejection notice, never a 500", async () => {
+  const send = (headers: Record<string, string>, body: Buffer | undefined, chunked: boolean) =>
+    new Promise<{ status: number; location: string }>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: "127.0.0.1",
+          port: 4100,
+          path: "/resume/save",
+          method: "POST",
+          headers: {
+            Host: "127.0.0.1:4100",
+            Origin: "http://127.0.0.1:4100",
+            Cookie: `admin_key=${ADMIN_KEY}`,
+            ...headers,
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () =>
+            resolve({ status: res.statusCode ?? 0, location: String(res.headers.location ?? "") }),
+          );
+        },
+      );
+      req.on("error", reject);
+      if (chunked && body) {
+        req.write(body.subarray(0, 1024));
+        req.write(body.subarray(1024, 2048));
+        req.end();
+      } else {
+        req.end(body);
+      }
+    });
+  const boundary = "----resume";
+  const multipart = { "Content-Type": `multipart/form-data; boundary=${boundary}` };
+  const big = Buffer.alloc(30 * 1024 * 1024, 0x61);
+  const huge = Buffer.alloc(200 * 1024 * 1024, 0x61);
+  const cases: [string, Record<string, string>, Buffer | undefined, boolean][] = [
+    ["30 MB", { ...multipart, "Content-Length": String(big.length) }, big, false],
+    ["200 MB", { ...multipart, "Content-Length": String(huge.length) }, huge, false],
+    ["chunked", { ...multipart, "Transfer-Encoding": "chunked" }, Buffer.alloc(4096, 0x61), true],
+    [
+      "text/plain",
+      { "Content-Type": "text/plain", "Content-Length": "5" },
+      Buffer.from("hello"),
+      false,
+    ],
+  ];
+  for (const [label, headers, body, chunked] of cases) {
+    const reply = await send(headers, body, chunked).catch((error: Error) => ({
+      status: 0,
+      location: error.message,
+    }));
+    expect(`${label}: ${reply.status}`).toBe(`${label}: 303`);
+    expect(reply.location).toContain("status=rejected");
+  }
 });

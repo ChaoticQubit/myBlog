@@ -1,5 +1,5 @@
-import { MAX_PDF_BYTES } from "../../../lib/resume-pdf.ts";
-import { activateVersion, uploadVersion } from "../../../lib/resume-store.ts";
+import { judgeForm } from "../../../lib/resume-request.ts";
+import { activateVersion, deleteVersion, uploadVersion } from "../../../lib/resume-store.ts";
 import {
   checkDisplayedTarget,
   connectResolved,
@@ -9,7 +9,15 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const STATUSES = ["uploaded", "activated", "rejected", "missing", "unreadable"] as const;
+const STATUSES = [
+  "uploaded",
+  "activated",
+  "deleted",
+  "active",
+  "rejected",
+  "missing",
+  "unreadable",
+] as const;
 type Status = (typeof STATUSES)[number];
 
 function refuse(status: number, message: string): Response {
@@ -27,12 +35,25 @@ function back(request: Request, status: Status, detail?: string): Response {
 }
 
 /**
- * The one write path of the résumé page: upload a new version or activate an existing one.
- * The proxy has already checked Host, Origin and the access key. The displayed target is
- * checked before the body is read as a file or the database is touched.
+ * The one write path of the résumé page: upload a new version, activate one, or delete an
+ * inactive one. The proxy has already checked Host, Origin and the access key. Before any
+ * body byte is read, the target must resolve and the headers must declare a form of a
+ * bounded length; the displayed target in the body is checked right after it is parsed and
+ * before the file or the database is touched.
  */
 export async function POST(request: Request): Promise<Response> {
-  const form = await request.formData();
+  if (currentTarget() === "invalid") return refuse(409, "the admin target cannot be resolved");
+  const verdict = judgeForm(
+    request.headers.get("content-type"),
+    request.headers.get("content-length"),
+  );
+  if (!verdict.ok) return back(request, "rejected", verdict.reason);
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return back(request, "rejected", "the request body could not be read");
+  }
   const check = checkDisplayedTarget(form.get("displayedTarget"), currentTarget());
   if (check === "invalid") return refuse(400, "missing displayed target");
   if (check === "stale") return refuse(409, "the target changed since this page was shown");
@@ -41,9 +62,6 @@ export async function POST(request: Request): Promise<Response> {
   if (intent === "upload") {
     const file = form.get("file");
     if (!(file instanceof File)) return refuse(400, "a PDF file is required");
-    if (file.size > MAX_PDF_BYTES) {
-      return back(request, "rejected", `the file is larger than ${MAX_PDF_BYTES} bytes`);
-    }
     const result = await uploadVersion(
       connection.sql,
       file.name,
@@ -51,15 +69,12 @@ export async function POST(request: Request): Promise<Response> {
     );
     return result.ok ? back(request, "uploaded") : back(request, "rejected", result.reason);
   }
-  if (intent === "activate") {
+  if (intent === "activate" || intent === "delete") {
     const raw = form.get("id");
     const id = typeof raw === "string" && /^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : 0;
     if (id === 0) return refuse(400, "a version id is required");
-    return back(request, await activateVersion(connection.sql, id).then(statusOf));
+    if (intent === "activate") return back(request, await activateVersion(connection.sql, id));
+    return back(request, await deleteVersion(connection.sql, id));
   }
   return refuse(400, "unknown intent");
-}
-
-function statusOf(result: "activated" | "missing" | "unreadable"): Status {
-  return result;
 }

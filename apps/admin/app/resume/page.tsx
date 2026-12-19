@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { loadResume } from "@myblog/content/resume";
 import { TargetForm } from "@myblog/ui/TargetForm";
-import { compareResume } from "../../lib/resume-pdf.ts";
+import { compareResume } from "../../lib/resume-check.ts";
 import { activeSummary, listVersions } from "../../lib/resume-store.ts";
 import { connectResolved, currentTarget, resolveTarget } from "../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
@@ -11,9 +11,11 @@ export const dynamic = "force-dynamic";
 const NOTICES: Record<string, string> = {
   uploaded: "Uploaded. The new version is stored but not active.",
   activated: "Activated. It goes public on the next deploy.",
+  deleted: "Deleted. The version and its file are gone.",
+  active: "The active version cannot be deleted. Activate another version first.",
   rejected: "Rejected. Nothing was stored.",
   missing: "That version no longer exists.",
-  unreadable: "That version does not open as a PDF, so it was not activated.",
+  unreadable: "That version has no passing upload check, so it was not activated.",
 };
 
 const REPO_ROOT = join(process.cwd(), "..", "..");
@@ -29,8 +31,15 @@ export default async function ResumePage({
   const sql = connectResolved(resolveTarget()).sql;
   const versions = await listVersions(sql);
   const active = await activeSummary(sql);
-  const resume = loadResume({ root: REPO_ROOT, env: process.env });
-  const mismatches = compareResume(resume?.pdf, active);
+  let resumeError: string | undefined;
+  let declared: { sha256: string; pages: number } | undefined;
+  try {
+    const resume = loadResume({ root: REPO_ROOT, env: process.env });
+    declared = resume?.pdf;
+  } catch (error) {
+    resumeError = (error as Error).message;
+  }
+  const mismatches = resumeError === undefined ? compareResume(declared, active) : [];
   const notice = status !== undefined ? NOTICES[status] : undefined;
   return (
     <PageFrame>
@@ -41,6 +50,12 @@ export default async function ResumePage({
             {notice}
             {status === "rejected" && detail ? ` ${detail}.` : ""}
           </p>
+        ) : null}
+        {resumeError !== undefined ? (
+          <div role="alert" data-testid="resume-yaml-error">
+            <p>content/resume.yaml could not be read, so the pairing check did not run:</p>
+            <pre>{resumeError}</pre>
+          </div>
         ) : null}
         {mismatches.length > 0 ? (
           <div role="alert" data-testid="resume-mismatch">
@@ -77,6 +92,7 @@ export default async function ResumePage({
                 <th>Version</th>
                 <th>File</th>
                 <th>Pages</th>
+                <th>Upload check</th>
                 <th>Size</th>
                 <th>Digest</th>
                 <th>State</th>
@@ -88,7 +104,16 @@ export default async function ResumePage({
                 <tr key={version.id} data-active={version.active}>
                   <td>{version.id}</td>
                   <td>{version.filename}</td>
-                  <td>{version.pages ?? "unreadable"}</td>
+                  <td>{version.pages ?? "not inspected"}</td>
+                  <td>
+                    {version.sanitized && version.pages !== null ? (
+                      "Passed. Metadata removed."
+                    ) : (
+                      <strong data-testid="resume-unchecked">
+                        Not checked. Delete it and upload it again.
+                      </strong>
+                    )}
+                  </td>
                   <td>{version.sizeBytes}</td>
                   <td>
                     <code>{version.sha256}</code>
@@ -101,13 +126,20 @@ export default async function ResumePage({
                       Preview
                     </a>
                     {version.active ? null : (
-                      <TargetForm action="/resume/save" displayedTarget={target}>
-                        <input type="hidden" name="intent" value="activate" />
-                        <input type="hidden" name="id" value={version.id} />
-                        <button type="submit">
-                          {version.activatedAt ? "Roll back to this" : "Activate"}
-                        </button>
-                      </TargetForm>
+                      <>
+                        <TargetForm action="/resume/save" displayedTarget={target}>
+                          <input type="hidden" name="intent" value="activate" />
+                          <input type="hidden" name="id" value={version.id} />
+                          <button type="submit">
+                            {version.activatedAt ? "Roll back to this" : "Activate"}
+                          </button>
+                        </TargetForm>
+                        <TargetForm action="/resume/save" displayedTarget={target}>
+                          <input type="hidden" name="intent" value="delete" />
+                          <input type="hidden" name="id" value={version.id} />
+                          <button type="submit">Delete</button>
+                        </TargetForm>
+                      </>
                     )}
                   </td>
                 </tr>
