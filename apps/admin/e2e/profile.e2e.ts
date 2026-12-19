@@ -6,7 +6,7 @@ import { CONTACT_LOCK_KEY } from "../lib/profile.ts";
 import { CONTENT_ROOT, TARGET_FILE } from "../playwright.config.ts";
 
 const ABOUT = join(CONTENT_ROOT, "content", "about.md");
-const ORIGIN = "http://127.0.0.1:4100";
+const ORIGIN = "http://admin.localhost:4100";
 
 type Row = { kind: string; label: string; url: string; position: number; public: boolean };
 let saved: Row[] = [];

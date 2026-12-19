@@ -122,7 +122,7 @@ test("a write with a stale displayed target is refused with 409 and changes noth
   request,
 }) => {
   const res = await request.post("/resume/save", {
-    headers: { Origin: "http://127.0.0.1:4100" },
+    headers: { Origin: "http://admin.localhost:4100" },
     multipart: {
       displayedTarget: "prod",
       intent: "upload",
@@ -214,7 +214,7 @@ test("delete removes an inactive version with an audit event, and the active one
   ).toBeGreaterThanOrEqual(1);
   const [active] = await sql<{ id: string }[]>`select id from resume_pdfs where active`;
   const forged = await page.request.post("/resume/save", {
-    headers: { Origin: "http://127.0.0.1:4100" },
+    headers: { Origin: "http://admin.localhost:4100" },
     form: { displayedTarget: "local", intent: "delete", id: String(active?.id) },
     maxRedirects: 0,
   });
@@ -233,8 +233,8 @@ test("oversized, chunked and non-multipart posts get the rejection notice, never
           path: "/resume/save",
           method: "POST",
           headers: {
-            Host: "127.0.0.1:4100",
-            Origin: "http://127.0.0.1:4100",
+            Host: "admin.localhost:4100",
+            Origin: "http://admin.localhost:4100",
             Cookie: `admin_key=${ADMIN_KEY}`,
             ...headers,
           },

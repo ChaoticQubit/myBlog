@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import { TARGET_FILE } from "../playwright.config.ts";
 
 const PREFIX = "e2e-shelf";
-const ORIGIN = { Origin: "http://127.0.0.1:4100" };
+const ORIGIN = { Origin: "http://admin.localhost:4100" };
 
 test.beforeEach(() => {
   writeFileSync(TARGET_FILE, "local\n");

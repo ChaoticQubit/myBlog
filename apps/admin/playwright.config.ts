@@ -1,11 +1,15 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 import { generateKey, KEY_COOKIE } from "./lib/access-key.ts";
 
 const localUrl =
   process.env.DATABASE_URL_OWNER_ADMIN || "postgres://owner_admin:x@127.0.0.1:54322/postgres";
 const prodUrl = "postgres://owner_admin:x@prod.invalid:5432/postgres";
+
+const dnsPreload = fileURLToPath(new URL("./e2e/localhost-dns.cjs", import.meta.url));
+process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --require ${dnsPreload}`.trim();
 
 process.env.PW_ADMIN_KEY ??= generateKey();
 export const ADMIN_KEY = process.env.PW_ADMIN_KEY;
@@ -25,19 +29,25 @@ export default defineConfig({
   fullyParallel: false,
   retries: 0,
   reporter: [["list"]],
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    { name: "webkit", use: { browserName: "webkit" }, testMatch: "**/cookie-scope.e2e.ts" },
+  ],
   use: {
-    baseURL: "http://127.0.0.1:4100",
+    baseURL: "http://admin.localhost:4100",
     storageState: {
-      cookies: ["127.0.0.1", "localhost"].map((domain) => ({
-        name: KEY_COOKIE,
-        value: ADMIN_KEY,
-        domain,
-        path: "/",
-        expires: -1,
-        httpOnly: true,
-        secure: false,
-        sameSite: "Strict" as const,
-      })),
+      cookies: [
+        {
+          name: KEY_COOKIE,
+          value: ADMIN_KEY,
+          domain: "admin.localhost",
+          path: "/",
+          expires: -1,
+          httpOnly: true,
+          secure: false,
+          sameSite: "Strict" as const,
+        },
+      ],
       origins: [],
     },
   },

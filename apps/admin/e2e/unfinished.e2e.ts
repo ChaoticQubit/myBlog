@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import { CONTENT_ROOT, TARGET_FILE } from "../playwright.config.ts";
 
 const DIR = join(CONTENT_ROOT, "content", "unfinished");
-const ORIGIN = "http://127.0.0.1:4100";
+const ORIGIN = "http://admin.localhost:4100";
 
 function entry(slug: string, published: boolean, extra = ""): string {
   return `---\ntitle: "Sample ${slug}"\nslug: ${slug}\nquestion: "Sample question?"\nstatus: paused\nlast_touched: 2026-01-01\npublished: ${published}\n${extra}---\n\nSample body.\n`;
