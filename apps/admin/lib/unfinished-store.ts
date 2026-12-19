@@ -1,5 +1,7 @@
+import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -8,15 +10,18 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   FRONT_MATTER,
   FrontMatterError,
   MAX_SLUG,
   MAX_SOURCE_CHARS,
+  MAX_SUMMARY,
+  MAX_TITLE,
   SLUG_PATTERN,
 } from "@myblog/content/frontmatter";
-import { parseUnfinished } from "@myblog/content/unfinished";
+import { slugify } from "@myblog/content/render";
+import { parseUnfinished, UNFINISHED_STATUSES } from "@myblog/content/unfinished";
 
 export type EntryView = {
   readonly slug: string;
@@ -42,6 +47,14 @@ export class ConflictError extends StoreError {
   constructor() {
     super("the entry changed since this page was shown");
     this.name = "ConflictError";
+  }
+}
+
+/** A create was asked for a slug that already has a file. */
+export class ExistsError extends StoreError {
+  constructor(slug: string) {
+    super(`an entry named ${slug} already exists; nothing was written`);
+    this.name = "ExistsError";
   }
 }
 
@@ -222,4 +235,102 @@ export function setPublished(
     throw new StoreError(`could not set published to ${published}; edit the entry by hand`);
   }
   write(root, slug, next, version);
+}
+
+export type NewEntry = {
+  readonly title: string;
+  readonly question: string;
+  readonly status?: string;
+  readonly body?: string;
+};
+
+/**
+ * The slug the site derives from a title (the essay heading slugger). A title with no
+ * letters or digits, or one that does not reduce to a lowercase ASCII slug of at most
+ * MAX_SLUG characters, is refused so the caller never guesses.
+ */
+export function slugFromTitle(title: string): string {
+  if (!/[\p{L}\p{N}]/u.test(title)) throw new StoreError("the title needs letters or digits");
+  const slug = slugify(title);
+  if (slug.length > MAX_SLUG || !SLUG_PATTERN.test(slug)) {
+    throw new StoreError("the title must reduce to a slug of latin letters, digits and hyphens");
+  }
+  return slug;
+}
+
+function isLineBreakOrControl(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0;
+  return code < 0x20 || code === 0x7f || code === 0x2028 || code === 0x2029;
+}
+
+function oneLine(value: string, name: string, max: number): string {
+  const clean = value.trim();
+  if (clean === "") throw new StoreError(`the ${name} is required`);
+  if (clean.length > max) throw new StoreError(`the ${name} is longer than ${max} characters`);
+  if ([...clean].some(isLineBreakOrControl)) {
+    throw new StoreError(`the ${name} must be one line`);
+  }
+  return clean;
+}
+
+function isoDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Create a hidden entry content/unfinished/<slug>.md from a title, question, status and
+ * body. The slug comes from slugFromTitle; any existing file with that slug (.md or
+ * .markdown) refuses with ExistsError and the write itself uses exclusive create, so an
+ * entry is never overwritten. The text must pass the loader's parser before it is written.
+ */
+export function createEntry(root: string, input: NewEntry, today: Date = new Date()): string {
+  const title = oneLine(input.title, "title", MAX_TITLE);
+  const question = oneLine(input.question, "question", MAX_SUMMARY);
+  const status = input.status === undefined || input.status === "" ? "exploring" : input.status;
+  if (!(UNFINISHED_STATUSES as readonly string[]).includes(status)) {
+    throw new StoreError(`the status must be one of ${UNFINISHED_STATUSES.join(", ")}`);
+  }
+  const slug = slugFromTitle(title);
+  const body = (input.body ?? "").replace(/\r\n/g, "\n").trim();
+  const text = [
+    "---",
+    `title: ${JSON.stringify(title)}`,
+    `slug: ${slug}`,
+    `question: ${JSON.stringify(question)}`,
+    `status: ${status}`,
+    `last_touched: ${isoDay(today)}`,
+    "published: false",
+    "---",
+    "",
+    body === "" ? "" : `${body}\n`,
+  ].join("\n");
+  if (text.length > MAX_SOURCE_CHARS) throw new StoreError("the entry is too long");
+  let parsed: ReturnType<typeof parseUnfinished>["front"];
+  try {
+    parsed = parseUnfinished(text).front;
+  } catch (error) {
+    throw new StoreError((error as Error).message);
+  }
+  assert(parsed.slug === slug && parsed.title === title, "created entry must round-trip");
+  assert(!parsed.published, "a created entry must be hidden");
+  const dir = entriesDir(root);
+  const existing = filesIn(dir).find((file) => ENTRY_FILE.exec(file)?.[1] === slug);
+  if (existing !== undefined) throw new ExistsError(slug);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${slug}.md`);
+  assert(
+    dirname(resolve(path)) === resolve(dir),
+    "the new entry must sit directly in content/unfinished",
+  );
+  assert(
+    resolve(dir) === resolve(root, "content", "unfinished"),
+    "entries live in content/unfinished",
+  );
+  try {
+    writeFileSync(path, text, { flag: "wx", mode: 0o644 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new ExistsError(slug);
+    throw error;
+  }
+  return slug;
 }

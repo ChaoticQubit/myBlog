@@ -1,3 +1,4 @@
+import { UNFINISHED_STATUSES } from "@myblog/content/unfinished";
 import { TargetForm } from "@myblog/ui/TargetForm";
 import { currentTarget } from "../../lib/target.ts";
 import { contentRoot, listEntries, StoreError } from "../../lib/unfinished-store.ts";
@@ -24,6 +25,35 @@ export default function UnfinishedAdmin() {
       <section aria-labelledby="unfinished-admin-heading">
         <h1 id="unfinished-admin-heading">Unfinished</h1>
         <p>Entries in content/unfinished. Only published entries appear on the site.</p>
+        <details>
+          <summary>New entry</summary>
+          <TargetForm action={ACTION} displayedTarget={displayed}>
+            <input type="hidden" name="action" value="create" />
+            <label>
+              Title
+              <input type="text" name="title" required maxLength={200} />
+            </label>
+            <label>
+              Question
+              <input type="text" name="question" required maxLength={500} />
+            </label>
+            <label>
+              Status
+              <select name="status" defaultValue="exploring">
+                {UNFINISHED_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Body
+              <textarea name="text" rows={10} cols={80} />
+            </label>
+            <button type="submit">Create entry</button>
+          </TargetForm>
+        </details>
         {problem ? <p role="alert">{problem}</p> : null}
         {list.length === 0 && !problem ? <p>No entries yet.</p> : null}
         {list.map((entry) => (
