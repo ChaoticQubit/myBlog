@@ -105,14 +105,14 @@ describe("parseArgs", () => {
 
 describe("connection handling", () => {
   test("splits the url into libpq variables without argv exposure", () => {
-    const env = connectionEnv("postgres://us%40r:p%2Fw@host.example:6543/app?sslmode=require");
+    const env = connectionEnv("postgres://us%40r:p%2Fw@host.example:6543/app?sslmode=verify-full");
     expect(env).toMatchObject({
       PGHOST: "host.example",
       PGPORT: "6543",
       PGUSER: "us@r",
       PGPASSWORD: "p/w",
       PGDATABASE: "app",
-      PGSSLMODE: "require",
+      PGSSLMODE: "verify-full",
     });
   });
 
@@ -394,7 +394,11 @@ describe("role hardening", () => {
     );
     const sql = hardening[0]?.input ?? "";
     expect(hardening[0]?.args).toContain("--single-transaction");
-    expect(sql).toContain("NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT");
+    expect(sql).toContain("NOCREATEROLE NOINHERIT");
+    expect(sql).toContain("IF (SELECT rolcreatedb FROM pg_roles WHERE rolname = r) THEN");
+    expect(sql).toContain("IF (SELECT rolreplication FROM pg_roles WHERE rolname = r) THEN");
+    expect(sql).toContain("IF (SELECT rolbypassrls FROM pg_roles WHERE rolname = r) THEN");
+    expect(sql).not.toContain("NOREPLICATION NOBYPASSRLS");
     expect(sql).toContain("RESET ALL");
     expect(sql).toContain("RAISE EXCEPTION 'an app role has BYPASSRLS'");
     expect(sql).toContain("REVOKE TEMPORARY ON DATABASE");
@@ -476,21 +480,50 @@ describe("prod TLS", () => {
   const url = (query: string) => `postgres://u:p@aws-0.pooler.supabase.com:5432/postgres${query}`;
 
   test("a prod url without sslmode connects with verify-full and the system CA", () => {
-    const env = connectionEnv(url(""));
+    const env = connectionEnv(url(""), undefined, "");
     expect(env.PGSSLMODE).toBe("verify-full");
     expect(env.PGSSLROOTCERT).toBe("system");
   });
 
   test("verify-ca is raised to verify-full because libpq refuses it with the system CA", () => {
-    const env = connectionEnv(url("?sslmode=verify-ca"));
+    const env = connectionEnv(url("?sslmode=verify-ca"), undefined, "");
     expect(env.PGSSLMODE).toBe("verify-full");
     expect(env.PGSSLROOTCERT).toBe("system");
   });
 
-  test("require is kept and gets no root certificate", () => {
-    const env = connectionEnv(url("?sslmode=require"));
-    expect(env.PGSSLMODE).toBe("require");
-    expect(env.PGSSLROOTCERT).toBeUndefined();
+  test("require is refused on a remote host unless a private CA file is supplied", () => {
+    expect(() => connectionEnv(url("?sslmode=require"), undefined, "")).toThrow(UsageError);
+    const dir = mkdtempSync(join(tmpdir(), "db-ca-"));
+    const ca = join(dir, "ca.pem");
+    writeFileSync(ca, "ca");
+    const env = connectionEnv(url("?sslmode=require"), undefined, ca);
+    expect(env.PGSSLMODE).toBe("verify-full");
+    expect(env.PGSSLROOTCERT).toBe(ca);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("PGSSLROOTCERT follows the client rule: system is system roots, a directory is refused", () => {
+    expect(connectionEnv(url(""), undefined, "system").PGSSLROOTCERT).toBe("system");
+    const dir = mkdtempSync(join(tmpdir(), "db-ca-"));
+    expect(() => connectionEnv(url(""), undefined, dir)).toThrow(UsageError);
+    expect(() => connectionEnv(url(""), undefined, join(dir, "missing"))).toThrow(UsageError);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a trust or routing url parameter is refused by name, and an unencoded password is refused", () => {
+    expect(() => connectionEnv(url("?sslrootcert=/x/ca.pem"), undefined, "")).toThrow(
+      /"sslrootcert"/,
+    );
+    expect(() => connectionEnv(url("?port=1"), undefined, "")).toThrow(/"port"/);
+    expect(() =>
+      connectionEnv("postgres://u:p@w@aws-0.pooler.supabase.com:5432/postgres#x@h", undefined, ""),
+    ).toThrow(/percent-encode the password/);
+  });
+
+  test("an unknown sslmode is not echoed in the error", () => {
+    expect(() => connectionEnv(url("?sslmode=require;password=Zq9"), undefined, "")).toThrow(
+      /an unknown sslmode/,
+    );
   });
 
   test("disable, allow and prefer are refused before any command runs", () => {

@@ -11,7 +11,14 @@ import {
   statSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { decideSslMode, isLocalHost, TlsPolicyError } from "../packages/db/src/tls.ts";
+import {
+  decideSslMode,
+  forbiddenParameter,
+  isLocalHost,
+  misencodedPassword,
+  resolveTrust,
+  TlsPolicyError,
+} from "../packages/db/src/tls.ts";
 
 export type Target = "local" | "prod";
 
@@ -162,7 +169,11 @@ export function parseArgs(argv: string[]): Command {
   }
 }
 
-export function connectionEnv(url: string, database?: string): Record<string, string> {
+export function connectionEnv(
+  url: string,
+  database?: string,
+  rootCert: string = process.env.PGSSLROOTCERT ?? "",
+): Record<string, string> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -171,6 +182,15 @@ export function connectionEnv(url: string, database?: string): Record<string, st
   }
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
     throw new UsageError("database url must start with postgres:// or postgresql://");
+  }
+  if (misencodedPassword(url, parsed)) {
+    throw new UsageError("database url is not a valid URL; percent-encode the password");
+  }
+  const forbidden = forbiddenParameter(parsed.searchParams);
+  if (forbidden !== null) {
+    throw new UsageError(
+      `database url must not carry the "${forbidden}" parameter; set it in the environment or the url authority`,
+    );
   }
   const env: Record<string, string> = {
     PGHOST: parsed.hostname.replace(/^\[|\]$/g, ""),
@@ -182,15 +202,22 @@ export function connectionEnv(url: string, database?: string): Record<string, st
   };
   assert(env.PGHOST !== "", "connection host is empty");
   let sslmode: string | null;
+  let trustPath = "system";
   try {
-    sslmode = decideSslMode(env.PGHOST ?? "", parsed.searchParams.get("sslmode"));
+    const trust = resolveTrust(rootCert);
+    if (trust.kind === "file") trustPath = trust.path;
+    sslmode = decideSslMode(
+      env.PGHOST ?? "",
+      parsed.searchParams.get("sslmode"),
+      trust.kind === "file",
+    );
   } catch (error) {
     if (error instanceof TlsPolicyError) throw new UsageError(error.message);
     throw error;
   }
   if (sslmode === "verify-full" || sslmode === "verify-ca") {
     env.PGSSLMODE = "verify-full";
-    env.PGSSLROOTCERT = "system";
+    env.PGSSLROOTCERT = trustPath;
   } else if (sslmode !== null) {
     env.PGSSLMODE = sslmode;
   }
@@ -383,7 +410,16 @@ BEGIN
       IF (SELECT rolsuper FROM pg_roles WHERE rolname = r) THEN
         EXECUTE format('ALTER ROLE %I NOSUPERUSER', r);
       END IF;
-      EXECUTE format('ALTER ROLE %I NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT', r);
+      EXECUTE format('ALTER ROLE %I NOCREATEROLE NOINHERIT', r);
+      IF (SELECT rolcreatedb FROM pg_roles WHERE rolname = r) THEN
+        EXECUTE format('ALTER ROLE %I NOCREATEDB', r);
+      END IF;
+      IF (SELECT rolreplication FROM pg_roles WHERE rolname = r) THEN
+        EXECUTE format('ALTER ROLE %I NOREPLICATION', r);
+      END IF;
+      IF (SELECT rolbypassrls FROM pg_roles WHERE rolname = r) THEN
+        EXECUTE format('ALTER ROLE %I NOBYPASSRLS', r);
+      END IF;
       EXECUTE format('ALTER ROLE %I RESET ALL', r);
       FOR d IN
         SELECT db.datname FROM pg_db_role_setting s
