@@ -55,13 +55,13 @@ Two services, bound to 127.0.0.1 only, with named volumes `db_data` and `functio
 - `db`: `supabase/postgres:17.12.0.010` (pgvector 0.8.2 and pg_trgm 1.6 available), host port 54322, container port 5432.
 - `functions`: `supabase/edge-runtime:v1.83.0` serving `supabase/functions/` (`main` routes `/embed` to `embed`), host port 54321, container port 9000. No Supabase CLI. The gte-small model runs in the runtime; the first request downloads its ONNX runtime into `functions_cache` (needs network once).
 
-Both images are pinned by tag and digest in `docker-compose.yml`. The dev container reaches them at `db:5432` and `functions:9000` over the compose network and gets `DATABASE_URL_LOCAL`, `EMBED_URL`, `EMBED_SECRET`, `DB_PASSWORD` and `PROD_DATABASE_URL` from the environment.
+Both images are pinned by tag and digest in `docker-compose.yml`. The dev container reaches them at `db:5432` and `functions:9000` over the compose network and gets `DATABASE_URL_LOCAL`, `EMBED_URL`, `EMBED_SECRET`, `DB_PASSWORD` from the environment. No `PROD_*` value is passed to it.
 
 Setup: copy `.env.example` to `.env`, fill `DB_PASSWORD` (use `openssl rand -hex 24`, so the URL needs no escaping) and `EMBED_SECRET`. Start from the host, because the dev container has no Docker socket:
 
     docker compose --profile supabase up -d --wait
 
-Also fill `WEB_READER_PASSWORD`, `INDEXER_PASSWORD` and `OWNER_ADMIN_PASSWORD` (16 to 128 letters, digits, `_` or `-`; `openssl rand -hex 24` works). `0000_init.sql` creates the three login roles without a password; `db:migrate` then sets the passwords from these variables over stdin, on every run. The dev container gets `DATABASE_URL_WEB_READER`, `DATABASE_URL_INDEXER` and `DATABASE_URL_OWNER_ADMIN` for the compose network. For prod, set the same three passwords and build the three URLs for Vercel and the admin by hand.
+Also fill `WEB_READER_PASSWORD`, `INDEXER_PASSWORD` and `OWNER_ADMIN_PASSWORD` (16 to 128 letters, digits, `_` or `-`; `openssl rand -hex 24` works). `0000_init.sql` creates the three login roles without a password; `db:migrate --target local` then sets the passwords from these variables on every run, as client-computed SCRAM-SHA-256 verifiers over stdin, so the plaintext never reaches `pg_stat_statements` or a log. The dev container gets `DATABASE_URL_WEB_READER`, `DATABASE_URL_INDEXER` and `DATABASE_URL_OWNER_ADMIN` for the compose network. For prod, fill `PROD_DATABASE_URL`, `PROD_WEB_READER_PASSWORD`, `PROD_INDEXER_PASSWORD` and `PROD_OWNER_ADMIN_PASSWORD` in `.env` (never the local values) and build the three URLs for Vercel and the admin by hand. `db.ts --target prod` reads these only from the `.env` file at that moment; they are not in the compose environment. `migrate --target prod` sets prod passwords only with `--set-passwords`.
 
 Then, inside the dev container:
 
@@ -70,9 +70,11 @@ Then, inside the dev container:
     scripts/dev.sh bun run db:restore --from backups/local-<stamp>.sql [--database NAME] [--replace]
 
 - `migrate` applies `packages/db/migrations/NNNN_name.sql` in order, each in one transaction with its `schema_migrations` row. It refuses a changed or missing applied file and an out-of-order new file. Migration files must not contain their own BEGIN or COMMIT.
-- `migrate --target prod` needs `PROD_DATABASE_URL`, always runs `backup --target prod` first and stops if the backup fails. A prod or local URL pointing at the wrong kind of host is refused.
+- Every `migrate` run re-applies the role attributes, connection limits and per-role settings from `0001_role_limits.sql` and fails if an app role has `BYPASSRLS`. A role can change its own password and settings in Postgres; the re-apply on each run undoes that.
+- A non-local host always uses TLS: `sslmode=verify-full` with the system CA unless the URL says `require`, `verify-ca` or `verify-full`; `disable`, `allow` and `prefer` are refused. The same rule applies in `packages/db/src/client.ts`.
+- `migrate --target prod` needs `PROD_DATABASE_URL` in `.env`, always runs `backup --target prod` first and stops if the backup fails. A prod or local URL pointing at the wrong kind of host is refused.
 - `backup` writes `backups/<target>-<UTC stamp>.sql` (gitignored, mode 600) with `pg_dump --schema=public --no-owner`.
-- `restore` is local only. It loads into a new database (default `restore_<stamp>`), recreating the `extensions` schema with `vector` and `pg_trgm`. An existing database with tables is refused without `--replace`. Default privileges owned by other roles are skipped because `postgres` cannot set them.
+- `restore` is local only. It loads into a scratch database and renames it over the target only after the dump loads, so a failing dump leaves the target untouched. The target defaults to `restore_<stamp>`; the scratch database gets the `extensions` schema with `vector` and `pg_trgm`. An existing database with tables is refused without `--replace`. Default privileges owned by other roles are skipped because `postgres` cannot set them.
 
 Test: `scripts/dev.sh bun run test:db` runs the migrate, backup, restore round trip, the embed function checks and the row level security suite (`packages/db/src/rls.test.ts`, in a scratch database) against the running stack. `bun test` runs the security suite too and skips it with a message when the database is not configured or not reachable.
 

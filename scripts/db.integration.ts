@@ -27,6 +27,7 @@ const logs: string[] = [];
 const deps: Deps = {
   run: realRun,
   env: { ...process.env, DATABASE_URL_LOCAL: scratchUrl() },
+  dotenv: () => ({}),
   now: () => new Date(),
   root,
   log: (l) => logs.push(l),
@@ -97,6 +98,52 @@ describe("local database round trip", () => {
     const name = created[0] ?? "";
     expect(() => restore(deps, dumpFile, name, false)).toThrow(/--replace/);
     expect(restore(deps, dumpFile, name, true)).toBe(name);
+  });
+});
+
+describe("restore failure", () => {
+  const broken = () => {
+    const file = join(root, "broken.sql");
+    writeFileSync(file, "CREATE TABLE t2 (id int);\nSELECT 1/0;\n");
+    return file;
+  };
+  const databases = () => sql("postgres", "SELECT count(*) FROM pg_database");
+
+  test("a failing dump leaves the replaced database untouched", () => {
+    const victim = `it_${randomBytes(4).toString("hex")}`;
+    created.push(victim);
+    sql("postgres", `CREATE DATABASE ${victim}`);
+    sql(
+      victim,
+      "CREATE SCHEMA keep; CREATE TABLE keep.k (id int); CREATE TABLE precious (id int); INSERT INTO precious VALUES (7)",
+    );
+    const before = databases();
+    expect(() => restore(deps, broken(), victim, true)).toThrow(/restore failed/);
+    expect(sql(victim, "SELECT id FROM precious")).toBe("7");
+    expect(sql(victim, "SELECT to_regclass('public.t2') IS NULL")).toBe("t");
+    expect(sql(victim, "SELECT to_regclass('keep.k') IS NOT NULL")).toBe("t");
+    expect(databases()).toBe(before);
+  });
+
+  test("a failing dump into a new name creates nothing", () => {
+    const name = `it_${randomBytes(4).toString("hex")}`;
+    const before = databases();
+    expect(() => restore(deps, broken(), name, false)).toThrow(/restore failed/);
+    expect(sql("postgres", `SELECT count(*) FROM pg_database WHERE datname = '${name}'`)).toBe("0");
+    expect(databases()).toBe(before);
+  });
+
+  test("a good dump replaces the public data and keeps the other schemas and database grants", () => {
+    const name = created[0] ?? "";
+    sql(name, "CREATE SCHEMA keep; CREATE TABLE keep.k (id int)");
+    sql(name, "INSERT INTO probe VALUES (2, 'stale', '[1,1,1]')");
+    sql("postgres", `REVOKE TEMPORARY ON DATABASE "${name}" FROM PUBLIC`);
+    expect(restore(deps, dumpFile, name, true)).toBe(name);
+    expect(sql(name, "SELECT count(*) FROM probe")).toBe("1");
+    expect(sql(name, "SELECT to_regclass('keep.k') IS NOT NULL")).toBe("t");
+    expect(sql("postgres", `SELECT has_database_privilege('public', '${name}', 'TEMPORARY')`)).toBe(
+      "f",
+    );
   });
 });
 
