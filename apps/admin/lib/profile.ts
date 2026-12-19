@@ -1,21 +1,24 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
+  decodeProfileBytes,
   type Handle,
-  loadProfile,
   type Profile,
   type ProfileInput,
+  parseProfileText,
   serializeProfile,
 } from "@myblog/content/about";
 import { FrontMatterError } from "@myblog/content/frontmatter";
@@ -42,6 +45,7 @@ export const MAX_CONTACT_LINKS = 20;
 const MAX_LABEL = 100;
 const MAX_URL = 500;
 const MAX_FILE_BYTES = 1_000_000;
+export const CONTACT_LOCK_KEY = 726_951_302;
 const CONTACT_URL = /^(https:\/\/|mailto:)\S+$/u;
 const CONTACT_FIELDS = ["contactKind", "contactLabel", "contactUrl", "contactPublic"] as const;
 const MISSING_TOKEN = `0:${createHash("sha256").update("").digest("hex")}`;
@@ -87,40 +91,73 @@ export function assertPlainPath(root: string): void {
   }
 }
 
-/** The file's version as mtime:sha256, or a fixed token while it does not exist. */
+export type FileSnapshot = { readonly bytes: Buffer; readonly mtimeMs: number };
+
+/**
+ * Reads the file once through one descriptor, so the bytes and the modification time describe the
+ * same version. Undefined while the file does not exist; anything but a plain file throws.
+ */
+export function snapshotFile(file: string): FileSnapshot | undefined {
+  let fd: number;
+  try {
+    fd = openSync(file, "r");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new Error("content/about.md is not a regular file");
+    if (stat.size > MAX_FILE_BYTES) {
+      throw new Error(`content/about.md is larger than ${MAX_FILE_BYTES} bytes`);
+    }
+    return { bytes: readFileSync(fd), mtimeMs: stat.mtimeMs };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** A snapshot's version as mtime:sha256, or a fixed token while the file does not exist. */
+export function tokenOf(snapshot: FileSnapshot | undefined): string {
+  if (snapshot === undefined) return MISSING_TOKEN;
+  return `${Math.trunc(snapshot.mtimeMs)}:${createHash("sha256").update(snapshot.bytes).digest("hex")}`;
+}
+
+/** The file's current version token. */
 export function fileToken(file: string): string {
-  if (!existsSync(file)) return MISSING_TOKEN;
-  const bytes = readFileSync(file);
-  return `${Math.trunc(statSync(file).mtimeMs)}:${createHash("sha256").update(bytes).digest("hex")}`;
+  return tokenOf(snapshotFile(file));
 }
 
 export type ProfileState =
-  | { readonly state: "ok"; readonly profile: Profile; readonly token: string }
+  | {
+      readonly state: "ok";
+      readonly profile: Profile;
+      readonly token: string;
+      readonly source: string | undefined;
+    }
   | { readonly state: "unreadable"; readonly error: string };
 
 /**
- * Reads the profile the way the page and the save both must: a missing file is an empty
- * profile, a file that exists but fails to load is "unreadable" and never gets a token.
+ * Reads the profile the way the page and the save both must: one snapshot of the file gives the
+ * parsed profile, the text to serialize from and the token, so none of them can disagree. A missing
+ * file is an empty profile; a file that fails to load is "unreadable" and never gets a token.
  */
-export function inspectProfile(root: string): ProfileState {
+export function inspectProfile(
+  root: string,
+  read: (file: string) => FileSnapshot | undefined = snapshotFile,
+): ProfileState {
   try {
-    const profile = loadProfile({ root, env: {} });
-    return { state: "ok", profile, token: fileToken(profilePath(root)) };
+    assertPlainPath(root);
+    const snapshot = read(profilePath(root));
+    const source = snapshot === undefined ? undefined : decodeProfileBytes(snapshot.bytes);
+    return {
+      state: "ok",
+      profile: parseProfileText(source),
+      token: tokenOf(snapshot),
+      source,
+    };
   } catch (error) {
     return { state: "unreadable", error: error instanceof Error ? error.message : "unknown error" };
-  }
-}
-
-/** The current file text, or undefined while the file does not exist. */
-export function readProfileSource(file: string): string | undefined {
-  if (!existsSync(file)) return undefined;
-  if (statSync(file).size > MAX_FILE_BYTES) {
-    throw new RequestError(400, `content/about.md is larger than ${MAX_FILE_BYTES} bytes`);
-  }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(file));
-  } catch {
-    throw new RequestError(400, "content/about.md is not valid UTF-8");
   }
 }
 
@@ -215,9 +252,10 @@ export function linksToken(rows: readonly ContactLink[]): string {
 }
 
 /**
- * Replaces every contact link, in order, inside one transaction as owner_admin. With
- * expectedToken the current rows are read inside the transaction first; a mismatch throws
- * RequestError 409 and nothing is deleted.
+ * Replaces every contact link, in order, inside one transaction as owner_admin. The transaction
+ * first takes a fixed advisory lock, which exists even while the table is empty. With
+ * expectedToken the current rows are read after that; a mismatch throws RequestError 409 and
+ * nothing is deleted.
  */
 export async function replaceContactLinks(
   connection: Connection,
@@ -227,9 +265,10 @@ export async function replaceContactLinks(
   assert(connection.role === "owner_admin", "contact links are written as owner_admin only");
   assert(links.length <= MAX_CONTACT_LINKS, "too many contact links");
   await connection.sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(${CONTACT_LOCK_KEY})`;
     if (expectedToken !== undefined) {
       const current = await tx<ContactLink[]>`
-        select kind, label, url, public from contact_links order by position, id for update`;
+        select kind, label, url, public from contact_links order by position, id`;
       if (linksToken([...current]) !== expectedToken) {
         throw new RequestError(409, "the contact links changed since this page was shown");
       }
@@ -253,6 +292,73 @@ function refuse(status: number, message: string): Response {
   return new Response(message, { status, headers: { "Content-Type": "text/plain" } });
 }
 
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
+}
+
+function hidden(name: string, value: string): string {
+  return `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+}
+
+function textarea(form: FormData, name: string, label: string, rows: number): string {
+  return `<p><label>${label} <textarea name="${name}" rows="${rows}">${escapeHtml(field(form, name))}</textarea></label></p>`;
+}
+
+function handleRows(form: FormData): string {
+  const labels = fields(form, "handleLabel");
+  const urls = fields(form, "handleUrl");
+  const rows = Math.max(labels.length, urls.length);
+  return Array.from({ length: rows }, (_, i) => {
+    const label = escapeHtml(labels[i] ?? "");
+    const url = escapeHtml(urls[i] ?? "");
+    return `<p><input name="handleLabel" value="${label}" maxlength="100" aria-label="Handle ${i + 1} label"><input name="handleUrl" value="${url}" maxlength="500" aria-label="Handle ${i + 1} url"></p>`;
+  }).join("");
+}
+
+function contactRows(form: FormData): string {
+  const kinds = fields(form, "contactKind");
+  const labels = fields(form, "contactLabel");
+  const urls = fields(form, "contactUrl");
+  const flagged = new Set(fields(form, "contactPublic"));
+  return kinds
+    .map((kind, i) => {
+      const options = CONTACT_KINDS.map(
+        (k) => `<option value="${k}"${k === kind ? " selected" : ""}>${k}</option>`,
+      ).join("");
+      const n = i + 1;
+      return `<p><select name="contactKind" aria-label="Contact ${n} kind">${options}</select><input name="contactLabel" value="${escapeHtml(labels[i] ?? "")}" maxlength="100" aria-label="Contact ${n} label"><input name="contactUrl" value="${escapeHtml(urls[i] ?? "")}" maxlength="500" aria-label="Contact ${n} url"><label><input type="checkbox" name="contactPublic" value="${i}"${flagged.has(String(i)) ? " checked" : ""}> Public</label></p>`;
+    })
+    .join("");
+}
+
+/**
+ * The page answered after the contact links were committed but the file was not written: the
+ * notice, then the submitted form with the new file token and the new links token, so a resubmit
+ * finishes the file save.
+ */
+function recoveryPage(
+  status: 409 | 500,
+  form: FormData,
+  reason: string,
+  token: string,
+  committed: readonly ContactLink[],
+): Response {
+  const notice = `The contact links were saved, but the profile text was not saved: ${reason}. Your text is kept below; save again to finish.`;
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Profile</title></head><body><main><h1>Profile</h1><p role="alert">${escapeHtml(notice)}</p><form method="post" action="/profile/save">${hidden("displayedTarget", field(form, "displayedTarget"))}${hidden("token", token)}${hidden("linksToken", linksToken(committed))}<p><label>Name <input name="name" value="${escapeHtml(field(form, "name"))}" maxlength="100" required></label></p>${textarea(form, "shortBio", "Short bio", 3)}${textarea(form, "longBio", "Long bio", 4)}${textarea(form, "body", "Body", 8)}<fieldset><legend>Handles</legend>${handleRows(form)}</fieldset><fieldset><legend>Contact links</legend>${contactRows(form)}</fieldset><button type="submit">Save</button></form></main></body></html>`;
+  return new Response(body, {
+    status,
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  });
+}
+
 function tryResolve(env: Env): Resolved | undefined {
   try {
     return resolveTarget(env);
@@ -265,7 +371,8 @@ function tryResolve(env: Env): Resolved | undefined {
  * Handles one profile form POST. The request guard runs first, then the target is resolved
  * once and compared with the one the page displayed. Validation and the file conflict check
  * happen before anything is written; contact links are written in one transaction, then the file
- * by atomic rename.
+ * by atomic rename. When the links are committed and the file is not, the answer is a form with the
+ * user's text and the new tokens, so a resubmit finishes the save.
  */
 export async function handleProfileSave(
   request: Request,
@@ -283,6 +390,7 @@ export async function handleProfileSave(
   if (check === "invalid") return refuse(400, "missing displayed target");
   if (check === "stale") return refuse(409, "the target changed since this page was shown");
   if (resolved === undefined) return refuse(400, "the admin target cannot be resolved");
+  let committed: readonly ContactLink[] | undefined;
   try {
     const root = contentRoot(env);
     assertPlainPath(root);
@@ -296,7 +404,7 @@ export async function handleProfileSave(
       return refuse(409, "content/about.md changed since this page was shown");
     let content: string;
     try {
-      content = serializeProfile(readProfileSource(file), parseProfileForm(form));
+      content = serializeProfile(state.source, parseProfileForm(form));
     } catch (error) {
       if (error instanceof FrontMatterError) throw new RequestError(400, error.message);
       throw error;
@@ -307,13 +415,32 @@ export async function handleProfileSave(
     if (seen === "" && sentLinks) {
       return refuse(409, "the contact links were not read by this page, so they are not replaced");
     }
-    if (seen !== "") await replaceContactLinks(connectResolved(resolved, env), links, seen);
-    if (token !== fileToken(file)) return refuse(409, "content/about.md changed while saving");
+    if (seen !== "") {
+      await replaceContactLinks(connectResolved(resolved, env), links, seen);
+      committed = links;
+    }
+    const current = fileToken(file);
+    if (token !== current) {
+      if (committed !== undefined) {
+        return recoveryPage(409, form, "content/about.md changed while saving", current, committed);
+      }
+      return refuse(409, "content/about.md changed while saving");
+    }
     writeAtomic(file, content);
   } catch (error) {
+    if (committed !== undefined) {
+      return recoveryPage(
+        500,
+        form,
+        "content/about.md could not be written",
+        field(form, "token"),
+        committed,
+      );
+    }
     if (error instanceof RequestError) return refuse(error.status, error.message);
     return refuse(500, "the profile could not be saved");
   }
-  const location = returnPath(request.headers.get("referer"), request.headers.get("host") ?? "");
+  const back = returnPath(request.headers.get("referer"), request.headers.get("host") ?? "");
+  const location = back === "/profile/save" ? "/profile" : back;
   return new Response(null, { status: 303, headers: { Location: location } });
 }

@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +16,7 @@ import { loadProfile } from "@myblog/content/about";
 import { closeAll, connect } from "@myblog/db/client";
 import {
   assertPlainPath,
+  CONTACT_LOCK_KEY,
   type ContactLink,
   contentRoot,
   fileToken,
@@ -28,6 +30,8 @@ import {
   RequestError,
   readContactLinks,
   replaceContactLinks,
+  snapshotFile,
+  tokenOf,
   writeAtomic,
 } from "./profile.ts";
 
@@ -298,6 +302,53 @@ describe("a profile the editor could not read is never overwritten", () => {
   });
 });
 
+describe("the profile and its token come from one snapshot", () => {
+  const first = '---\nname: "First"\nkeep_me: yes\n---\n\nFirst body.\n';
+  const second = '---\nname: "Second"\n---\n\nSecond body.\n';
+
+  test("a file replaced after the read cannot change the profile or its token", () => {
+    const file = profilePath(dir);
+    writeFileSync(file, first);
+    let taken: ReturnType<typeof snapshotFile>;
+    const state = inspectProfile(dir, (path) => {
+      taken = snapshotFile(path);
+      writeFileSync(path, second);
+      return taken;
+    });
+    expect(state.state).toBe("ok");
+    if (state.state !== "ok") return;
+    expect(state.profile.name).toBe("First");
+    expect(state.source).toBe(first);
+    expect(state.token).toBe(tokenOf(taken));
+    expect(state.token).not.toBe(fileToken(file));
+  });
+
+  test("a save serializes from the snapshot it checked the token against", async () => {
+    const file = profilePath(dir);
+    writeFileSync(file, first);
+    const response = await handleProfileSave(
+      post(
+        form({
+          ...goodFields(fileToken(file)),
+          contactKind: [],
+          contactLabel: [],
+          contactUrl: [],
+          contactPublic: [],
+        }),
+      ),
+      env(),
+    );
+    expect(response.status).toBe(303);
+    expect(readFileSync(file, "utf8")).toContain("keep_me: yes");
+  });
+
+  test("a directory in place of the file is unreadable, never a token", () => {
+    mkdirSync(profilePath(dir));
+    expect(inspectProfile(dir).state).toBe("unreadable");
+    expect(() => fileToken(profilePath(dir))).toThrow();
+  });
+});
+
 describe("contact links the page did not read are never replaced", () => {
   test("contact rows without a links token answer 409 and write nothing", async () => {
     const file = profilePath(dir);
@@ -428,5 +479,108 @@ describe("contact links against the real database", () => {
     expect(await readContactLinks(owner)).toEqual([keep]);
     await expect(replaceContactLinks(owner, [], stale)).rejects.toBeInstanceOf(RequestError);
     expect(await readContactLinks(owner)).toEqual([keep]);
+  });
+
+  dbTest("two saves that both read an empty table cannot both succeed", async () => {
+    const owner = connect("owner_admin");
+    const mine = (label: string): ContactLink[] => [
+      { kind: "web", label, url: "https://example.test/", public: true },
+    ];
+    for (let round = 0; round < 8; round += 1) {
+      await replaceContactLinks(owner, []);
+      const empty = linksToken([]);
+      const results = await Promise.allSettled([
+        replaceContactLinks(owner, mine("A"), empty),
+        replaceContactLinks(owner, mine("B"), empty),
+      ]);
+      const failed = results.filter((r) => r.status === "rejected");
+      expect(failed.length).toBe(1);
+      expect((failed[0] as PromiseRejectedResult).reason).toBeInstanceOf(RequestError);
+      expect((await readContactLinks(owner)).length).toBe(1);
+    }
+  });
+
+  async function saveWhile(
+    change: (file: string) => void,
+    fields: Record<string, string | string[]>,
+  ): Promise<Response> {
+    const owner = connect("owner_admin");
+    let pending: Promise<Response> | undefined;
+    await owner.sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(${CONTACT_LOCK_KEY})`;
+      pending = handleProfileSave(post(form(fields)), env());
+      await Bun.sleep(300);
+      change(profilePath(dir));
+    });
+    return pending as Promise<Response>;
+  }
+
+  dbTest("a file that moved during the save answers 409 and can finish on resubmit", async () => {
+    const owner = connect("owner_admin");
+    await replaceContactLinks(owner, []);
+    const file = profilePath(dir);
+    writeFileSync(file, '---\nname: "Before"\n---\n');
+    const typed = 'Typed "name" <b>&';
+    const response = await saveWhile((path) => writeFileSync(path, '---\nname: "Moved"\n---\n'), {
+      ...goodFields(fileToken(file)),
+      name: typed,
+      linksToken: linksToken([]),
+    });
+    expect(response.status).toBe(409);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    const html = await response.text();
+    expect(html).toContain("contact links were saved");
+    expect(html).toContain("profile text was not");
+    expect(html).toContain("Typed &quot;name&quot; &lt;b&gt;&amp;");
+    expect(html).not.toContain("<b>");
+    const saved = await readContactLinks(owner);
+    expect(saved.length).toBe(2);
+    expect(html).toContain(`name="linksToken" value="${linksToken(saved)}"`);
+    expect(html).toContain(`name="token" value="${fileToken(file)}"`);
+    expect(readFileSync(file, "utf8")).toContain("Moved");
+    const again = await handleProfileSave(
+      post(form({ ...goodFields(fileToken(file)), name: typed, linksToken: linksToken(saved) }), {
+        referer: `http://${HOST}/profile/save`,
+      }),
+      env(),
+    );
+    expect(again.status).toBe(303);
+    expect(again.headers.get("location")).toBe("/profile");
+    expect(loadProfile({ root: dir, env: {} }).name).toBe(typed);
+  });
+
+  dbTest("a file write that fails answers 500, keeps the text and can finish", async () => {
+    const owner = connect("owner_admin");
+    await replaceContactLinks(owner, []);
+    const file = profilePath(dir);
+    const original = '---\nname: "Before"\n---\n';
+    writeFileSync(file, original);
+    const at = new Date(Math.trunc(Date.now() / 1000 - 3600) * 1000);
+    utimesSync(file, at, at);
+    const submitted = fileToken(file);
+    const response = await saveWhile(
+      (path) => {
+        rmSync(path);
+        mkdirSync(path);
+      },
+      { ...goodFields(submitted), name: "Kept text", linksToken: linksToken([]) },
+    );
+    expect(response.status).toBe(500);
+    const html = await response.text();
+    expect(html).toContain("contact links were saved");
+    expect(html).toContain('value="Kept text"');
+    const saved = await readContactLinks(owner);
+    expect(html).toContain(`name="linksToken" value="${linksToken(saved)}"`);
+    expect(html).toContain(`name="token" value="${submitted}"`);
+    rmSync(file, { recursive: true });
+    writeFileSync(file, original);
+    utimesSync(file, at, at);
+    expect(fileToken(file)).toBe(submitted);
+    const again = await handleProfileSave(
+      post(form({ ...goodFields(submitted), name: "Kept text", linksToken: linksToken(saved) })),
+      env(),
+    );
+    expect(again.status).toBe(303);
+    expect(loadProfile({ root: dir, env: {} }).name).toBe("Kept text");
   });
 });

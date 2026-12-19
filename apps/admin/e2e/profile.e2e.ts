@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { closeAll, connect } from "@myblog/db/client";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { CONTACT_LOCK_KEY } from "../lib/profile.ts";
 import { CONTENT_ROOT, TARGET_FILE } from "../playwright.config.ts";
 
 const ABOUT = join(CONTENT_ROOT, "content", "about.md");
@@ -108,4 +109,63 @@ test("a profile file that fails to load shows the error, no form, and is never o
   });
   expect(forced.status()).toBe(409);
   expect(readFileSync(ABOUT, "utf8")).toBe(broken);
+});
+
+async function saveWhileLocked(page: Page, change: () => void) {
+  const { sql } = connect("owner_admin");
+  const answered = page.waitForResponse((r) => r.url().endsWith("/profile/save"));
+  let clicking: Promise<void> = Promise.resolve();
+  await sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(${CONTACT_LOCK_KEY})`;
+    clicking = page.getByRole("button", { name: "Save" }).click();
+    await page.waitForTimeout(600);
+    change();
+  });
+  await clicking;
+  return answered;
+}
+
+async function typeProfile(page: Page) {
+  await page.goto("/profile");
+  await page.getByLabel("Name", { exact: true }).fill("Typed Person");
+  await page.getByLabel("Contact 1 label").fill("Site");
+  await page.getByLabel("Contact 1 url").fill("https://example.test/");
+}
+
+test("a file that moved mid-save keeps the typed text and the next save finishes it", async ({
+  page,
+}) => {
+  await typeProfile(page);
+  const response = await saveWhileLocked(page, () =>
+    writeFileSync(ABOUT, '---\nname: "Moved on disk"\n---\n'),
+  );
+  expect(response.status()).toBe(409);
+  await expect(page.getByRole("alert")).toContainText("contact links were saved");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed Person");
+  await expect(page.getByLabel("Contact 1 url")).toHaveValue("https://example.test/");
+  expect(readFileSync(ABOUT, "utf8")).toContain("Moved on disk");
+  const [again] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/profile/save")),
+    page.getByRole("button", { name: "Save" }).click(),
+  ]);
+  expect(again.status()).toBe(303);
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed Person");
+  await expect(page.getByLabel("Contact 1 url")).toHaveValue("https://example.test/");
+  expect(readFileSync(ABOUT, "utf8")).toContain("Typed Person");
+});
+
+test("a file that cannot be written answers 500 with the typed text kept", async ({ page }) => {
+  await typeProfile(page);
+  const response = await saveWhileLocked(page, () => {
+    rmSync(ABOUT);
+    mkdirSync(ABOUT);
+  });
+  expect(response.status()).toBe(500);
+  await expect(page.getByRole("alert")).toContainText("contact links were saved");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed Person");
+  await expect(page.getByLabel("Contact 1 url")).toHaveValue("https://example.test/");
+  const { sql } = connect("owner_admin");
+  const rows = await sql`select url from contact_links where url = 'https://example.test/'`;
+  expect(rows.length).toBe(1);
 });

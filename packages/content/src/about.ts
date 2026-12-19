@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { Document, parseDocument } from "yaml";
 import { assertNotProduction } from "../../../fixtures/guard";
@@ -125,6 +125,35 @@ function parseProfile(source: string, origin: Profile["origin"]): Profile {
   };
 }
 
+/**
+ * Decodes the bytes of one profile file as strict UTF-8 after a size check. Throws one
+ * ContentError naming the file, so a caller holding a snapshot never reads the file again.
+ */
+export function decodeProfileBytes(bytes: Uint8Array, label = "content/about.md"): string {
+  if (bytes.length > MAX_FILE_BYTES) {
+    throw new ContentError([`${label}: file is larger than ${MAX_FILE_BYTES} bytes`]);
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new ContentError([`${label}: is not valid UTF-8`]);
+  }
+}
+
+/** Parses profile text already read: undefined is the empty profile of a missing file. */
+export function parseProfileText(
+  source: string | undefined,
+  origin: Profile["origin"] = "content",
+  label = "content/about.md",
+): Profile {
+  if (source === undefined) return { handles: [], body: "", unknownKeys: [], origin };
+  try {
+    return parseProfile(source, origin);
+  } catch (error) {
+    throw new ContentError([`${label}: ${(error as Error).message}`]);
+  }
+}
+
 function readProfileFile(root: string, dir: "content" | "fixtures"): string | undefined {
   const label = `${dir}/about.md`;
   const path = join(root, dir, "about.md");
@@ -139,13 +168,10 @@ function readProfileFile(root: string, dir: "content" | "fixtures"): string | un
     throw new ContentError([`${label}: must not be or sit below a symbolic link`]);
   }
   try {
-    if (statSync(path).size > MAX_FILE_BYTES) {
-      throw new Error(`file is larger than ${MAX_FILE_BYTES} bytes`);
-    }
-    return new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
+    return decodeProfileBytes(readFileSync(path), label);
   } catch (error) {
-    const reason = error instanceof TypeError ? "is not valid UTF-8" : (error as Error).message;
-    throw new ContentError([`${label}: ${reason}`]);
+    if (error instanceof ContentError) throw error;
+    throw new ContentError([`${label}: ${(error as Error).message}`]);
   }
 }
 
@@ -167,12 +193,7 @@ export function loadProfile(options: LoadOptions): Profile {
   const dir = forced ? "fixtures" : "content";
   const origin = forced ? "fixtures" : "content";
   const raw = readProfileFile(options.root, dir);
-  if (raw === undefined) return { handles: [], body: "", unknownKeys: [], origin };
-  try {
-    return parseProfile(raw, origin);
-  } catch (error) {
-    throw new ContentError([`${dir}/about.md: ${(error as Error).message}`]);
-  }
+  return parseProfileText(raw, origin, `${dir}/about.md`);
 }
 
 export type ProfileInput = {
