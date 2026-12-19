@@ -32,8 +32,15 @@ describe("docker-compose.yml", () => {
     const reindex = text.indexOf("bun run reindex --target local");
     expect(migrate).toBeGreaterThan(-1);
     expect(reindex).toBeGreaterThan(migrate);
-    expect(text.indexOf("up -d --wait --wait-timeout 1200 web")).toBeGreaterThan(reindex);
+    expect(text.indexOf("up -d --force-recreate --wait --wait-timeout 1200 web")).toBeGreaterThan(
+      reindex,
+    );
     expect(text).toContain('MYBLOG_CONTENT="$1"');
+  });
+  test("scripts/preview.sh recreates the site and the admin so a rerun serves the current code", () => {
+    const text = readFileSync(join(import.meta.dir, "preview.sh"), "utf8");
+    expect(text).toMatch(/compose up -d --force-recreate --wait --wait-timeout 1200 web\n/);
+    expect(text).toMatch(/compose up -d --force-recreate admin\n/);
   });
   test("every published port in the file is bound to 127.0.0.1", () => {
     for (const [name, service] of Object.entries(compose.services)) {
