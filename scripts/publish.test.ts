@@ -146,6 +146,49 @@ describe("publish", () => {
     expect(calls).toEqual([[T]]);
   });
 
+  test("pushes dev to the remote after prod", async () => {
+    const { work, bare } = setup();
+    put(work, T, ESSAY);
+    await publish({ root: work, ...quiet });
+    expect(git(bare, "rev-parse", "dev")).toBe(git(work, "rev-parse", "HEAD"));
+  });
+
+  test("a remote dev that moved ahead reports the dev failure with prod already pushed", async () => {
+    const { work, bare } = setup();
+    const other = cloneOther(work, bare);
+    git(other, "checkout", "-q", "dev");
+    put(other, "NOTES.md", "ahead\n");
+    commitAll(other, "docs: ahead on remote dev");
+    git(other, "push", "-q", "origin", "dev");
+    const remoteDev = git(bare, "rev-parse", "dev");
+    put(work, T, ESSAY);
+    const lines: string[] = [];
+    let reindexed = false;
+    const error = await publish({
+      root: work,
+      log: (line) => lines.push(line),
+      reindex: async () => {
+        reindexed = true;
+      },
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PublishError);
+    expect((error as Error).message).toContain("prod is live");
+    expect((error as Error).message).toContain("git push origin dev");
+    expect(git(bare, "ls-tree", "-r", "--name-only", "prod", "content")).toContain(T);
+    expect(git(bare, "rev-parse", "dev")).toBe(remoteDev);
+    expect(reindexed).toBe(false);
+  });
+
+  test("a dry run pushes neither prod nor dev", async () => {
+    const { work, bare } = setup();
+    const prod = git(bare, "rev-parse", "prod");
+    const dev = git(bare, "rev-parse", "dev");
+    put(work, T, ESSAY);
+    await publish({ root: work, dryRun: true, ...quiet });
+    expect(git(bare, "rev-parse", "prod")).toBe(prod);
+    expect(git(bare, "rev-parse", "dev")).toBe(dev);
+  });
+
   test("nothing to publish leaves the remote and dev alone", async () => {
     const { work, bare } = setup();
     const before = git(bare, "rev-parse", "prod");
