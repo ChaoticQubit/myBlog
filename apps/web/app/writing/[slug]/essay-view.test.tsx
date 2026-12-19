@@ -56,12 +56,20 @@ describe("A17: a personal essay with no code, pins or media", () => {
     const html = await page(PERSONAL);
     expect(html).toContain("A year of small walks");
     expect(html).toContain("What I noticed when I stopped timing them.");
-    expect(html).toContain('<time dateTime="2026-11-02">2026-11-02</time>');
+    expect(html).toContain('<time dateTime="2026-11-02">Nov 2, 2026</time>');
+    expect(html.indexOf("reading-date")).toBeGreaterThan(html.indexOf("reading-title"));
+    expect(html.indexOf("reading-date")).toBeLessThan(html.indexOf("reading-summary"));
     expect(html).toContain('href="#user-content-fn-watch"');
     expect(html).toContain('id="user-content-fn-watch"');
     expect(html).toContain('href="#user-content-fnref-watch"');
     expect(html).toContain("A watch makes a walk into a task.");
     expect(html).not.toContain("<pre");
+  });
+
+  test("an essay with a margin keeps the formatted date above the summary", async () => {
+    const html = await page(PERSONAL.replace("title:", "projects: [demo]\ntitle:"));
+    expect(html).toContain("Nov 2, 2026</time>");
+    expect(html.indexOf("reading-date")).toBeLessThan(html.indexOf("reading-summary"));
   });
 
   test("a project alone is enough to show the margin, and shows no pin", async () => {
