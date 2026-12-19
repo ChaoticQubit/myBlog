@@ -5,9 +5,11 @@ import type { RetrievedRow } from "@myblog/persona/retrieve";
 import {
   type ChatApiDeps,
   chatResponse,
+  FAKE_CHAT_FLAG,
   isKilled,
   keywordQuery,
   MAX_BODY_BYTES,
+  productionDeps,
   visitorKey,
 } from "./chat-api";
 
@@ -219,5 +221,67 @@ describe("helpers", () => {
       "worker or restart or after or crash",
     );
     expect(keywordQuery("?? !!")).toBe("");
+  });
+});
+
+describe("the end-to-end fake, which is off unless asked for and never on a Vercel deploy", () => {
+  const on = { [FAKE_CHAT_FLAG]: "1" };
+  const req = (question: string, visitor: string, signal?: AbortSignal) =>
+    post({ question }, { "x-forwarded-for": visitor }, signal);
+  const fake = () => productionDeps(post(ask), on);
+
+  test("without the flag the deps are the real ones, which are unavailable with no key", async () => {
+    const deps = productionDeps(post(ask), {});
+    expect(deps.provider).toBeNull();
+    expect((await chatResponse(post(ask), deps)).status).toBe(503);
+  });
+
+  test("the flag on a Vercel deploy of any kind trips an assertion", () => {
+    for (const env of [
+      { ...on, VERCEL_ENV: "production" },
+      { ...on, VERCEL_ENV: "preview" },
+      { ...on, VERCEL: "1" },
+    ]) {
+      expect(() => productionDeps(post(ask), env)).toThrow();
+    }
+  });
+
+  test("a question the samples cover is answered with a citation to a real page", async () => {
+    const res = await chatResponse(req("How does an agent wake up?", "a"), fake());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { kind: string; citations: { url: string }[] };
+    expect(body.kind).toBe("answer");
+    expect(body.citations.map((c) => c.url)).toEqual(["/writing/where-does-an-agent-wake-up"]);
+  });
+
+  test("an unknown personal detail abstains and points to Contact", async () => {
+    const res = await chatResponse(req("What is Arman's favourite colour?", "b"), fake());
+    expect(await res.json()).toMatchObject({ kind: "abstain", links: [{ url: "/contact" }] });
+  });
+
+  test("the triggers give a real 504, a real 503 and an unsupported-citation abstention", async () => {
+    const status = async (q: string, v: string) => (await chatResponse(req(q, v), fake())).status;
+    expect(await status("agent sample-timeout", "c")).toBe(504);
+    expect(await status("agent sample-down", "d")).toBe(503);
+    const res = await chatResponse(req("agent sample-unsupported", "e"), fake());
+    expect(await res.json()).toMatchObject({ kind: "abstain" });
+  });
+
+  test("a hanging answer ends when the visitor disconnects", async () => {
+    const controller = new AbortController();
+    const pending = chatResponse(req("agent sample-hang", "f", controller.signal), fake());
+    setTimeout(() => controller.abort(), 20);
+    expect((await pending).status).toBe(503);
+  });
+
+  test("the budget is three questions per visitor and 429 carries Retry-After", async () => {
+    const deps = fake();
+    for (let i = 0; i < 3; i += 1) {
+      expect((await chatResponse(req("agent", "g"), deps)).status).toBe(200);
+    }
+    const res = await chatResponse(req("agent", "g"), deps);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("300");
+    expect((await chatResponse(req("agent", "h"), deps)).status).toBe(200);
   });
 });

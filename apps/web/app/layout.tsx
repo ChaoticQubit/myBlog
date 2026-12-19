@@ -1,6 +1,7 @@
 import "@myblog/ui/styles/index.css";
 import { Header } from "@myblog/ui/Header";
 import { THEME_BOOTSTRAP_SCRIPT } from "@myblog/ui/lib/theme-bootstrap";
+import { PersonaLauncher } from "@myblog/ui/PersonaLauncher";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { absoluteUrl, SITE_NAME, SITE_ORIGIN } from "../lib/site";
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <main id="main" className="page site-main">
           {children}
         </main>
+        <PersonaLauncher />
       </body>
     </html>
   );
