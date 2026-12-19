@@ -1,61 +1,149 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { PDFDocument } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, PDFStream } from "pdf-lib";
+import {
+  ENCRYPTED_REASON,
+  MAX_PAGES,
+  MAX_PDF_BYTES,
+  precheckPdf,
+  type Sanitized,
+  TOO_COMPLEX,
+} from "./resume-check.ts";
 
-export const MAX_PDF_BYTES = 5 * 1024 * 1024;
-export const MAX_PAGES = 200;
-const MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d];
+const PAGE_KEYS = new Set([
+  "Type",
+  "Contents",
+  "Resources",
+  "MediaBox",
+  "CropBox",
+  "BleedBox",
+  "TrimBox",
+  "ArtBox",
+  "Rotate",
+  "UserUnit",
+  "Group",
+]);
+const LEAK_KEYS = [
+  "Metadata",
+  "PieceInfo",
+  "AA",
+  "OpenAction",
+  "AF",
+  "Names",
+  "Dests",
+  "Threads",
+  "Annots",
+  "Info",
+  "JS",
+  "EF",
+].map((key) => PDFName.of(key));
 
-export type Inspection =
-  | { readonly ok: true; readonly pages: number; readonly size: number; readonly sha256: string }
-  | { readonly ok: false; readonly reason: string };
+function dictOf(value: unknown): PDFDict | undefined {
+  if (value instanceof PDFStream) return value.dict;
+  return value instanceof PDFDict ? value : undefined;
+}
+
+function children(value: unknown): unknown[] {
+  if (value instanceof PDFArray) return value.asArray();
+  const dict = dictOf(value);
+  return dict ? dict.values() : [];
+}
+
+function reachable(doc: PDFDocument): Set<PDFRef> {
+  const seen = new Set<PDFRef>();
+  const stack: unknown[] = [doc.context.trailerInfo.Root];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (item instanceof PDFRef) {
+      if (seen.has(item)) continue;
+      seen.add(item);
+      stack.push(doc.context.lookup(item));
+    } else {
+      stack.push(...children(item));
+    }
+  }
+  return seen;
+}
+
+function scrub(doc: PDFDocument): void {
+  for (const [, object] of doc.context.enumerateIndirectObjects()) {
+    const dict = dictOf(object);
+    if (dict) for (const key of LEAK_KEYS) dict.delete(key);
+  }
+  const live = reachable(doc);
+  for (const [ref] of doc.context.enumerateIndirectObjects()) {
+    if (!live.has(ref)) doc.context.delete(ref);
+  }
+  delete doc.context.trailerInfo.Info;
+}
 
 /**
- * Decides whether bytes may be stored as a résumé version: the size cap, the %PDF- header,
- * and a real parse that must find at least one page. Nothing is stored when it says no.
+ * Trips unless the document holds no Info dictionary and no leftover keys, and its catalog
+ * names only the page tree. It runs on every sanitized document before it is saved.
  */
-export async function inspectPdf(bytes: Uint8Array): Promise<Inspection> {
-  if (bytes.length > MAX_PDF_BYTES) {
-    return { ok: false, reason: `the file is larger than ${MAX_PDF_BYTES} bytes` };
+export function assertClean(doc: PDFDocument): void {
+  assert(
+    doc.context.trailerInfo.Info === undefined,
+    "the sanitized PDF still has an Info dictionary",
+  );
+  for (const key of doc.catalog.keys()) {
+    assert(
+      key.asString() === "/Type" || key.asString() === "/Pages",
+      `the sanitized catalog still has ${key.asString()}`,
+    );
   }
-  if (bytes.length < MAGIC.length || MAGIC.some((byte, i) => bytes[i] !== byte)) {
-    return { ok: false, reason: "the file is not a PDF (missing %PDF- header)" };
+  for (const [, object] of doc.context.enumerateIndirectObjects()) {
+    const dict = dictOf(object);
+    if (!dict) continue;
+    for (const key of LEAK_KEYS) {
+      assert(!dict.has(key), `the sanitized PDF still has ${key.asString()}`);
+    }
+  }
+}
+
+/**
+ * Rewrites a PDF into a fresh document that holds only the pages: no Info values, XMP,
+ * open action, script, attachment, annotation or earlier revision survives, and the output
+ * is saved without object streams so it can be audited. The digest is of the new bytes.
+ * Run it in a child process; a hostile page tree can take unbounded time and memory.
+ */
+export async function sanitizePdf(bytes: Uint8Array): Promise<Sanitized> {
+  const early = precheckPdf(bytes);
+  if (early !== undefined) return { ok: false, reason: early };
+  let source: PDFDocument;
+  try {
+    source = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("is encrypted"))
+      return { ok: false, reason: ENCRYPTED_REASON };
+    return { ok: false, reason: "the PDF does not open" };
+  }
+  const catalog = source.catalog as PDFDict | undefined;
+  if (!(catalog?.lookup(PDFName.of("Pages")) instanceof PDFDict)) {
+    return { ok: false, reason: "the PDF does not open" };
   }
   let pages: number;
   try {
-    pages = (await PDFDocument.load(bytes, { updateMetadata: false })).getPageCount();
+    pages = source.getPageCount();
   } catch {
-    return { ok: false, reason: "the PDF does not open" };
+    return { ok: false, reason: TOO_COMPLEX };
   }
   if (pages < 1 || pages > MAX_PAGES) {
     return { ok: false, reason: `the PDF must have 1 to ${MAX_PAGES} pages, not ${pages}` };
   }
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  return { ok: true, pages, size: bytes.length, sha256 };
-}
-
-export type Summary = { readonly sha256: string; readonly pages: number };
-
-/**
- * Lists how content/resume.yaml and the active PDF disagree. An empty list means they are
- * paired. The structured page and the download must describe the same revision.
- */
-export function compareResume(
-  declared: Summary | undefined,
-  active: Summary | undefined,
-): string[] {
-  if (declared === undefined && active === undefined) return [];
-  if (active === undefined) return ["content/resume.yaml declares a PDF but none is active"];
-  if (declared === undefined) {
-    return ["content/resume.yaml declares no pdf block, so the active PDF is unpaired"];
+  for (const page of source.getPages()) {
+    for (const key of page.node.keys()) {
+      if (!PAGE_KEYS.has(key.decodeText())) page.node.delete(key);
+    }
   }
-  const problems: string[] = [];
-  if (declared.sha256 !== active.sha256) {
-    problems.push(
-      `the declared digest ${declared.sha256.slice(0, 12)} differs from the active digest ${active.sha256.slice(0, 12)}`,
-    );
+  const target = await PDFDocument.create({ updateMetadata: false });
+  for (const page of await target.copyPages(source, [...Array(pages).keys()])) target.addPage(page);
+  scrub(target);
+  assertClean(target);
+  const pdf = await target.save({ useObjectStreams: false });
+  if (pdf.length > MAX_PDF_BYTES) {
+    return { ok: false, reason: `the file is larger than ${MAX_PDF_BYTES} bytes` };
   }
-  if (declared.pages !== active.pages) {
-    problems.push(`the declared ${declared.pages} pages differ from the active ${active.pages}`);
-  }
-  return problems;
+  const sha256 = createHash("sha256").update(pdf).digest("hex");
+  return { ok: true, pages, size: pdf.length, sha256, pdf };
 }

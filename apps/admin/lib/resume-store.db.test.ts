@@ -3,9 +3,16 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { type Connection, closeAll, connect, type Env } from "@myblog/db/client";
 import postgres from "postgres";
+import { encryptedPdf, LEAK_MARKERS, leakyPdf } from "../../../fixtures/resume-adversarial.ts";
 import { samplePdf } from "../../../fixtures/resume-pdf.ts";
 import { migrate, realRun } from "../../../scripts/db.ts";
-import { activateVersion, activeSummary, listVersions, uploadVersion } from "./resume-store.ts";
+import {
+  activateVersion,
+  activeSummary,
+  deleteVersion,
+  listVersions,
+  uploadVersion,
+} from "./resume-store.ts";
 
 const adminUrl = process.env.DATABASE_URL_LOCAL ?? "";
 const passwords = {
@@ -101,9 +108,37 @@ describe.skipIf(skipReason !== "")("résumé versions against the live database"
     );
     expect(result).toMatchObject({ ok: true, pages: 2 });
     const [version] = await listVersions(admin.sql);
-    expect(version).toMatchObject({ filename: "Sample-Person.pdf", active: false, pages: 2 });
+    expect(version).toMatchObject({
+      filename: "Sample-Person.pdf",
+      active: false,
+      pages: 2,
+      sanitized: true,
+    });
     expect(await publicShas()).toEqual([]);
     expect(await activeSummary(admin.sql)).toBeUndefined();
+  });
+
+  test("the stored row holds only the sanitized bytes and its digest is of those bytes", async () => {
+    const result = await uploadVersion(admin.sql, "leaky.pdf", leakyPdf());
+    if (!result.ok) throw new Error(result.reason);
+    const [row] = await admin.sql<{ content: Uint8Array; sha256: string; pages: number }[]>`
+      select content, sha256, pages from resume_pdfs where id = ${result.id}`;
+    const raw = new TextDecoder("latin1").decode(row?.content);
+    for (const marker of LEAK_MARKERS) expect(raw).not.toContain(marker);
+    expect(row?.sha256).toBe(
+      new Bun.CryptoHasher("sha256").update(row?.content ?? "").digest("hex"),
+    );
+    expect(row?.pages).toBe(1);
+    expect(await deleteVersion(admin.sql, result.id)).toBe("deleted");
+  });
+
+  test("an encrypted upload stores nothing", async () => {
+    const before = (await listVersions(admin.sql)).length;
+    expect(await uploadVersion(admin.sql, "enc.pdf", encryptedPdf())).toEqual({
+      ok: false,
+      reason: "the PDF is encrypted; upload an unencrypted copy",
+    });
+    expect((await listVersions(admin.sql)).length).toBe(before);
   });
 
   test("a corrupt replacement is rejected, stores nothing and leaves the public file alone", async () => {
@@ -139,13 +174,38 @@ describe.skipIf(skipReason !== "")("résumé versions against the live database"
     expect((await activeSummary(admin.sql))?.sha256).toBe(shaA as string);
   });
 
-  test("a version whose bytes do not open is never activated", async () => {
+  test("a row with no stored check is listed with no page count, is never all clear and is never activated", async () => {
     await admin.sql`insert into resume_pdfs (filename, content) values ('rotten.pdf', ${Buffer.from("%PDF-1.4\nrotten rotten rotten\n")})`;
     const rows = await admin.sql`select id from resume_pdfs where filename = 'rotten.pdf'`;
     const before = await publicShas();
     expect(await activateVersion(admin.sql, Number(rows[0]?.id))).toBe("unreadable");
     expect(await publicShas()).toEqual(before);
     expect(await activeCount()).toBe(1);
+    const listed = (await listVersions(admin.sql)).find((v) => v.filename === "rotten.pdf");
+    expect(listed).toMatchObject({ pages: null, sanitized: false });
+  });
+
+  test("deleting an inactive version removes it and writes one audit event", async () => {
+    const made = await uploadVersion(admin.sql, "doomed.pdf", await samplePdf(1, "doomed"));
+    if (!made.ok) throw new Error("setup upload failed");
+    expect(await deleteVersion(admin.sql, made.id)).toBe("deleted");
+    expect((await listVersions(admin.sql)).some((v) => v.id === made.id)).toBe(false);
+    const events = await admin.sql`
+      select detail from audit_events where action = 'resume.delete' and subject_id = ${String(made.id)}`;
+    expect(events).toHaveLength(1);
+    expect(events[0]?.detail).toMatchObject({ filename: "doomed.pdf" });
+  });
+
+  test("the active version cannot be deleted and an unknown id changes nothing", async () => {
+    const before = await publicShas();
+    const active = (await listVersions(admin.sql)).find((v) => v.active);
+    expect(active).toBeDefined();
+    expect(await deleteVersion(admin.sql, active?.id ?? 0)).toBe("active");
+    expect(await deleteVersion(admin.sql, 999_999)).toBe("missing");
+    expect(await publicShas()).toEqual(before);
+    const events =
+      await admin.sql`select 1 from audit_events where subject_id = ${String(active?.id)}`;
+    expect(events).toHaveLength(0);
   });
 
   test("an unknown id changes nothing", async () => {
