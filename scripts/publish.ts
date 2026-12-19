@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { PinClientOptions } from "../packages/content/src/resolve";
 import { checkPins } from "./check-pins";
-import { reindex as defaultReindex, type Reindex } from "./reindex";
+import { reindex as defaultReindex, type Reindex, reindexProd } from "./reindex";
 
 export class PublishError extends Error {}
 
@@ -393,7 +393,7 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
 if (import.meta.main) {
   try {
     const { dryRun } = parseArgs(process.argv.slice(2));
-    const result = await publish({ root: process.cwd(), dryRun });
+    const result = await publish({ root: process.cwd(), dryRun, reindex: reindexProd });
     if (result.conflicts && result.conflicts.length > 0) process.exit(1);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
