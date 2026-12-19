@@ -6,7 +6,7 @@ assertNotHosted();
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  transpilePackages: ["@myblog/ui", "@myblog/db", "@myblog/content"],
+  transpilePackages: ["@myblog/ui", "@myblog/db", "@myblog/content", "@myblog/persona"],
 };
 
 export default config;
