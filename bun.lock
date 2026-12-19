@@ -74,6 +74,15 @@
         "drizzle-kit": "0.31.11",
       },
     },
+    "packages/search": {
+      "name": "@myblog/search",
+      "dependencies": {
+        "@myblog/content": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.5",
+      },
+    },
     "packages/ui": {
       "name": "@myblog/ui",
       "devDependencies": {
@@ -231,6 +240,8 @@
     "@myblog/content": ["@myblog/content@workspace:packages/content"],
 
     "@myblog/db": ["@myblog/db@workspace:packages/db"],
+
+    "@myblog/search": ["@myblog/search@workspace:packages/search"],
 
     "@myblog/ui": ["@myblog/ui@workspace:packages/ui"],
 

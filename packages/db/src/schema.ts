@@ -210,6 +210,7 @@ export const searchPassages = pgTable(
     generation: integer("generation").notNull().default(1),
     valid: boolean("valid").notNull().default(true),
     indexedAt: stamp("indexed_at").notNull().defaultNow(),
+    publishedOn: date("published_on", { mode: "string" }),
   },
   (t) => [
     uniqueIndex("search_passages_source_idx").on(t.sourceType, t.sourceId, t.revision, t.anchor),
