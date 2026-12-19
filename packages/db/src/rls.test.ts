@@ -330,6 +330,31 @@ describe.skipIf(skipReason !== "")("row level security against the live database
       expect(rows.map((r) => r.title)).toEqual(["Public Book", "Public Game"]);
     });
 
+    test("media: the view exposes position and orders by position, start date and id", async () => {
+      await superSql`update media_entries set position = 5 where title = 'Public Book'`;
+      await superSql`update media_entries set position = 1, started_on = '2026-01-01' where title = 'Public Game'`;
+      try {
+        const rows = await web.sql`select title, position from public_media`;
+        expect(rows.map((r) => [r.title, r.position])).toEqual([
+          ["Public Game", 1],
+          ["Public Book", 5],
+        ]);
+      } finally {
+        await superSql`update media_entries set position = 0, started_on = null where title in ('Public Book', 'Public Game')`;
+      }
+    });
+
+    test("media: a position outside 0 to 9999 is refused", async () => {
+      await failsWith(
+        "23514",
+        () => admin.sql`insert into media_entries (kind, title, position) values ('book', 'x', 10000)`,
+      );
+      await failsWith(
+        "23514",
+        () => admin.sql`insert into media_entries (kind, title, position) values ('book', 'x', -1)`,
+      );
+    });
+
     test("contact links: only public ones", async () => {
       const rows = await web.sql`select label from public_contact_links`;
       expect(rows.map((r) => r.label)).toEqual(["GitHub"]);
