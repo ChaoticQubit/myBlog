@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import tls from "node:tls";
 import { inspect } from "node:util";
@@ -8,8 +9,73 @@ import { closeAll, connect, DatabaseUrlError, type Env } from "./client.ts";
 import { TlsPolicyError } from "./tls.ts";
 
 const PASSWORD = "Zq9-s3cretPw";
-const FIXTURES = join(import.meta.dir, "../../../fixtures/tls");
-const CERT = join(FIXTURES, "test-server.pem");
+const REMOTE = "aws-0.pooler.supabase.com";
+
+function openssl(args: string[], cwd: string): string {
+  const result = Bun.spawnSync(["openssl", ...args], { cwd });
+  if (result.exitCode !== 0) throw new Error(`openssl ${args[0]} failed: ${result.stderr}`);
+  return result.stdout.toString();
+}
+
+/**
+ * Generates a CA and a server certificate for this test run only: one day of validity, CA:TRUE on
+ * the CA alone and CA:FALSE on the server certificate, which names 127.0.0.1, 127.0.0.2 and db.
+ */
+function generateCerts() {
+  const dir = mkdtempSync(join(tmpdir(), "db-tls-"));
+  const ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"];
+  openssl(
+    [
+      "req",
+      "-x509",
+      ...ec,
+      "-keyout",
+      "ca.key",
+      "-out",
+      "ca.pem",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=test-ca",
+    ].concat([
+      "-addext",
+      "basicConstraints=critical,CA:TRUE",
+      "-addext",
+      "keyUsage=critical,keyCertSign",
+    ]),
+    dir,
+  );
+  openssl(
+    ["req", ...ec, "-keyout", "server.key", "-out", "server.csr", "-subj", "/CN=localhost"],
+    dir,
+  );
+  writeFileSync(
+    join(dir, "server.ext"),
+    "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:db,IP:127.0.0.1,IP:127.0.0.2\n",
+  );
+  openssl(
+    [
+      "x509",
+      "-req",
+      "-in",
+      "server.csr",
+      "-CA",
+      "ca.pem",
+      "-CAkey",
+      "ca.key",
+      "-CAcreateserial",
+    ].concat(["-out", "server.pem", "-days", "1", "-extfile", "server.ext"]),
+    dir,
+  );
+  return {
+    dir,
+    ca: join(dir, "ca.pem"),
+    cert: join(dir, "server.pem"),
+    key: join(dir, "server.key"),
+  };
+}
+
+const certs = generateCerts();
 
 const urlFor = (host: string, port: number, query = "") =>
   `postgres://web_reader:${PASSWORD}@${host}:${port}/postgres${query}`;
@@ -69,15 +135,178 @@ describe("the url port is used", () => {
     expect(options("postgres://web_reader:pw@db/postgres").port).toEqual([5432]);
   });
 
-  test("a port query parameter cannot redirect the connection", () => {
-    const options = connect("web_reader", envFor(urlFor("db", 6543, "?port=1"))).sql.options as {
-      port: number[];
-    };
-    expect(options.port).toEqual([6543]);
+  test("a port query parameter is refused by name", () => {
+    expect(() => connect("web_reader", envFor(urlFor("db", 6543, "?port=1")))).toThrow(/"port"/);
   });
 
   test("port 0 is refused", () => {
     expect(() => connect("web_reader", envFor(urlFor("db", 0)))).toThrow(DatabaseUrlError);
+  });
+});
+
+describe("the certificate check does not depend on the runtime default", () => {
+  afterEach(closeAll);
+
+  const sslOf = (env: Env) => (connect("web_reader", env).sql.options as { ssl: unknown }).ssl;
+
+  test("every remote connection pins an object, with the CA bytes when a file is named", () => {
+    const plain = sslOf(envFor(urlFor(REMOTE, 6543)));
+    expect(plain).toEqual({ rejectUnauthorized: true, servername: REMOTE });
+    const withCa = sslOf(
+      envFor(urlFor(REMOTE, 6543, "?sslmode=require"), { PGSSLROOTCERT: certs.ca }),
+    );
+    expect(withCa).toMatchObject({ rejectUnauthorized: true, servername: REMOTE });
+    expect(String((withCa as { ca: Buffer }).ca)).toBe(readFileSync(certs.ca, "utf8"));
+  });
+
+  test("an ip host is pinned without a servername", () => {
+    expect(sslOf(envFor(urlFor("192.0.2.7", 5432)))).toEqual({ rejectUnauthorized: true });
+  });
+
+  test("NODE_TLS_REJECT_UNAUTHORIZED=0 does not make a self-signed endpoint acceptable", async () => {
+    const context = tls.createSecureContext({
+      key: readFileSync(certs.key),
+      cert: readFileSync(certs.cert),
+    });
+    let startups = 0;
+    const server = await listen("0.0.0.0", (raw) => {
+      raw.once("data", () => {
+        raw.write("S");
+        const secure = new tls.TLSSocket(raw, { isServer: true, secureContext: context });
+        secure.on("data", () => {
+          startups++;
+          secure.destroy();
+        });
+        secure.on("error", () => secure.destroy());
+      });
+      raw.on("error", () => raw.destroy());
+    });
+    const probe = join(certs.dir, "probe.ts");
+    writeFileSync(
+      probe,
+      `import { connect } from ${JSON.stringify(join(import.meta.dir, "client.ts"))};
+try {
+  await connect("web_reader", { DATABASE_URL_WEB_READER: process.argv[2] }).sql\`select 1\`;
+  console.log("CONNECTED");
+} catch (error) {
+  console.log("FAILED " + String((error as { code?: string }).code));
+}
+process.exit(0);
+`,
+    );
+    try {
+      const child = Bun.spawn([process.execPath, probe, urlFor("127.0.0.2", portOf(server))], {
+        env: { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: "0" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const out = await new Response(child.stdout).text();
+      await child.exited;
+      expect(out).toContain("FAILED");
+      expect(out).not.toContain("CONNECTED");
+      expect(out).toMatch(/CERT|SELF_SIGNED|UNABLE_TO_VERIFY/);
+      expect(startups).toBe(0);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("generated test certificates", () => {
+  test("the CA is the only certificate with CA:TRUE, and both last one day", () => {
+    const ca = openssl(["x509", "-in", certs.ca, "-noout", "-text"], certs.dir);
+    const leaf = openssl(["x509", "-in", certs.cert, "-noout", "-text"], certs.dir);
+    expect(ca).toContain("CA:TRUE");
+    expect(leaf).toContain("CA:FALSE");
+    expect(leaf).not.toContain("CA:TRUE");
+    for (const file of [certs.ca, certs.cert]) {
+      const text = openssl(["x509", "-in", file, "-noout", "-startdate", "-enddate"], certs.dir);
+      const [start, end] = text.match(/=(.*)/g)?.map((v) => Date.parse(v.slice(1))) ?? [];
+      expect((end as number) - (start as number)).toBeLessThanOrEqual(86_400_000 + 1000);
+    }
+  });
+});
+
+describe("PGSSLROOTCERT has one rule", () => {
+  afterEach(closeAll);
+
+  const remote = envFor(urlFor(REMOTE, 6543));
+
+  test("unset, empty and system use the system roots", () => {
+    for (const value of [undefined, "", "system"]) {
+      expect(() => connect("web_reader", { ...remote, PGSSLROOTCERT: value })).not.toThrow();
+    }
+  });
+
+  test("a directory, a symlink to one and a FIFO are refused without blocking", () => {
+    const dir = mkdtempSync(join(tmpdir(), "db-root-"));
+    mkdirSync(join(dir, "folder"));
+    symlinkSync(join(dir, "folder"), join(dir, "link"));
+    const fifo = join(dir, "fifo");
+    expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+    for (const path of [join(dir, "folder"), join(dir, "link"), fifo, join(dir, "missing")]) {
+      expect(() => connect("web_reader", { ...remote, PGSSLROOTCERT: path })).toThrow(
+        TlsPolicyError,
+      );
+    }
+  });
+
+  test("the pool cache follows the trust input, not only the url", () => {
+    const other = join(certs.dir, "other-ca.pem");
+    writeFileSync(other, `${readFileSync(certs.ca, "utf8")}\n`);
+    const a = connect("web_reader", { ...remote, PGSSLROOTCERT: certs.ca });
+    expect(connect("web_reader", { ...remote, PGSSLROOTCERT: certs.ca })).toBe(a);
+    expect(connect("web_reader", { ...remote, PGSSLROOTCERT: other })).not.toBe(a);
+    expect(connect("web_reader", remote)).not.toBe(a);
+    expect(connect("web_reader", { ...remote, PGSSLROOTCERT: "system" })).toBe(
+      connect("web_reader", remote),
+    );
+  });
+
+  test("a trust or routing parameter in the url is refused by name, never by value", () => {
+    for (const name of ["sslrootcert", "sslcert", "sslkey", "host", "user", "password", "port"]) {
+      const url = urlFor(REMOTE, 6543, `?${name}=${PASSWORD}`);
+      let thrown: Error | undefined;
+      try {
+        connect("web_reader", envFor(url));
+      } catch (error) {
+        thrown = error as Error;
+      }
+      expect(thrown).toBeInstanceOf(DatabaseUrlError);
+      expect(thrown?.message).toContain(`"${name}"`);
+      expect(thrown?.message).not.toContain(PASSWORD);
+    }
+  });
+});
+
+describe("a local sslmode=disable is plain text", () => {
+  afterEach(closeAll);
+
+  test("the first bytes on the wire are a startup message, not an SSL request", async () => {
+    let first: Buffer | undefined;
+    let got: () => void = () => {};
+    const seen = new Promise<void>((resolve) => {
+      got = resolve;
+    });
+    const server = await listen("127.0.0.1", (socket) => {
+      socket.once("data", (data) => {
+        first = Buffer.from(data);
+        got();
+        socket.destroy();
+      });
+    });
+    try {
+      const pending = connect(
+        "web_reader",
+        envFor(urlFor("127.0.0.1", portOf(server), "?sslmode=disable")),
+      ).sql`select 1`.catch(() => {});
+      await seen;
+      await closeAll();
+      await pending;
+      expect(first?.readUInt32BE(4)).toBe(196608);
+    } finally {
+      server.close();
+    }
   });
 });
 
@@ -109,6 +338,51 @@ describe("errors never carry the credentials", () => {
       expect(error.cause).toBeUndefined();
       expect(error.message).toContain("DATABASE_URL_WEB_READER");
     }
+  });
+
+  test("a url that holds an unencoded password is refused as not valid", () => {
+    const urls = [
+      `postgres://web_reader:${PASSWORD}@x/y?z#w:v%u@host:5432/postgres`,
+      `postgres://UsrX:7004/${PASSWORD}@host:5432/db`,
+      `postgres://:${PASSWORD}@host:5432/db`,
+    ];
+    for (const url of urls) {
+      let thrown: Error | undefined;
+      try {
+        connect("web_reader", envFor(url));
+      } catch (error) {
+        thrown = error as Error;
+      }
+      expect(thrown).toBeInstanceOf(DatabaseUrlError);
+      expect(thrown?.message).toContain("not a valid URL; percent-encode the password");
+      expect(thrown?.message).not.toContain(PASSWORD);
+    }
+  });
+
+  test("an unknown sslmode carrying a password is never echoed", () => {
+    const url = urlFor(REMOTE, 6543, `?sslmode=require;password=${PASSWORD}`);
+    let thrown: Error | undefined;
+    try {
+      connect("web_reader", envFor(url));
+    } catch (error) {
+      thrown = error as Error;
+    }
+    expect(thrown).toBeInstanceOf(TlsPolicyError);
+    expect(inspect(thrown, { depth: 6 })).not.toContain(PASSWORD);
+  });
+
+  test("a failed url option names the host and a code, never the userinfo", () => {
+    const url = urlFor(REMOTE, 6543, "?target_session_attrs=any");
+    let thrown: Error | undefined;
+    try {
+      connect("web_reader", envFor(url));
+    } catch (error) {
+      thrown = error as Error;
+    }
+    expect(thrown).toBeInstanceOf(DatabaseUrlError);
+    expect(thrown?.message).toContain(REMOTE);
+    expect(thrown?.message).toMatch(/\(\w[\w ]*\)$/);
+    expect(inspect(thrown, { depth: 6 })).not.toContain(PASSWORD);
   });
 
   test("a refused tls mode throws without the password", () => {
@@ -170,8 +444,8 @@ withDb("against a postgres behind a self-signed tls endpoint", () => {
 
   beforeAll(async () => {
     const context = tls.createSecureContext({
-      key: readFileSync(join(FIXTURES, "test-server.key")),
-      cert: readFileSync(CERT),
+      key: readFileSync(certs.key),
+      cert: readFileSync(certs.cert),
     });
     proxy = await listen("0.0.0.0", (raw) => {
       raw.once("data", (request: Buffer) => {
@@ -209,7 +483,7 @@ withDb("against a postgres behind a self-signed tls endpoint", () => {
     return url.toString() + query;
   };
   const withUrl = (host: string, query = "", extra: Env = {}) => envFor(target(host, query), extra);
-  const rootCert = { PGSSLROOTCERT: CERT };
+  const rootCert = { PGSSLROOTCERT: certs.ca };
   const query = async (env: Env) => {
     const rows = await connect("web_reader", env).sql<{ ok: number }[]>`select 1 as ok`;
     return rows[0]?.ok;

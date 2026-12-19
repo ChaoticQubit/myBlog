@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { closeAll, connect } from "./client.ts";
-import { decideSslMode, isLocalHost, TlsPolicyError } from "./tls.ts";
+import {
+  decideSslMode,
+  forbiddenParameter,
+  isLocalHost,
+  misencodedPassword,
+  resolveTrust,
+  TlsPolicyError,
+} from "./tls.ts";
 
 const REMOTE = "aws-0.pooler.supabase.com";
 
@@ -47,13 +58,16 @@ describe("connect applies the decision", () => {
   const ssl = (env: Record<string, string>) =>
     (connect("web_reader", env).sql.options as { ssl: unknown }).ssl;
 
-  test("a remote url without sslmode verifies the certificate", () => {
-    expect(ssl(url(REMOTE))).toBe("verify-full");
+  test("a remote url without sslmode pins an object that rejects an unverified certificate", () => {
+    expect(ssl(url(REMOTE))).toEqual({ rejectUnauthorized: true, servername: REMOTE });
   });
 
   test("a remote url with sslmode=require is refused, and verify-ca becomes verify-full", () => {
     expect(() => connect("web_reader", url(REMOTE, "?sslmode=require"))).toThrow(TlsPolicyError);
-    expect(ssl(url(REMOTE, "?sslmode=verify-ca"))).toBe("verify-full");
+    expect(ssl(url(REMOTE, "?sslmode=verify-ca"))).toEqual({
+      rejectUnauthorized: true,
+      servername: REMOTE,
+    });
   });
 
   test("a local url with sslmode=require keeps it", () => {
@@ -65,14 +79,87 @@ describe("connect applies the decision", () => {
     expect(() => connect("web_reader", url(REMOTE, "?sslmode=prefer"))).toThrow(TlsPolicyError);
   });
 
-  test("a host query parameter cannot redirect the connection", () => {
-    const env = url(REMOTE, "?host=db");
-    const options = connect("web_reader", env).sql.options as { host: string[]; ssl: unknown };
-    expect(options.host).toEqual([REMOTE]);
-    expect(options.ssl).toBe("verify-full");
+  test("a host query parameter is refused by name", () => {
+    expect(() => connect("web_reader", url(REMOTE, "?host=db"))).toThrow(/"host"/);
   });
 
   test("a local url stays plain", () => {
     expect(ssl(url("db"))).toBe(false);
+  });
+});
+
+describe("decideSslMode messages", () => {
+  test("an unknown mode is never echoed, a known one is named", () => {
+    expect(() => decideSslMode(REMOTE, "require;password=Zq9")).toThrow(/an unknown sslmode/);
+    try {
+      decideSslMode(REMOTE, "require;password=Zq9");
+    } catch (error) {
+      expect((error as Error).message).not.toContain("Zq9");
+    }
+    expect(() => decideSslMode(REMOTE, "prefer")).toThrow(/sslmode=prefer/);
+  });
+});
+
+describe("resolveTrust", () => {
+  const dir = mkdtempSync(join(tmpdir(), "trust-"));
+  const file = join(dir, "ca.crt");
+  writeFileSync(file, "ca bytes");
+  mkdirSync(join(dir, "folder"));
+  symlinkSync(file, join(dir, "to-file"));
+  symlinkSync(join(dir, "folder"), join(dir, "to-folder"));
+
+  test("unset, empty and system mean the system roots", () => {
+    for (const value of [undefined, "", "system"]) {
+      expect(resolveTrust(value)).toEqual({ kind: "system", id: "system" });
+    }
+  });
+
+  test("a regular file, or a symlink to one, is read once and identified by its sha256", () => {
+    const sha = createHash("sha256").update("ca bytes").digest("hex");
+    for (const path of [file, join(dir, "to-file")]) {
+      const trust = resolveTrust(path);
+      expect(trust.kind).toBe("file");
+      expect(trust.id).toBe(sha);
+      expect(trust.kind === "file" && trust.bytes.toString()).toBe("ca bytes");
+    }
+  });
+
+  test("a missing path, a directory and a symlink to a directory are refused", () => {
+    for (const path of [join(dir, "missing"), join(dir, "folder"), join(dir, "to-folder")]) {
+      expect(() => resolveTrust(path)).toThrow(TlsPolicyError);
+    }
+  });
+
+  test("a FIFO is refused without being opened", () => {
+    const fifo = join(dir, "fifo");
+    expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+    expect(() => resolveTrust(fifo)).toThrow(TlsPolicyError);
+  });
+});
+
+describe("forbiddenParameter and misencodedPassword", () => {
+  test("names the first routing or trust parameter, never its value", () => {
+    const names = ["sslrootcert", "sslcert", "sslkey", "port", "host", "user", "password"];
+    for (const name of names) {
+      expect(forbiddenParameter(new URLSearchParams(`${name}=secretvalue`))).toBe(name);
+      expect(forbiddenParameter(new URLSearchParams(`${name.toUpperCase()}=x`))).toBe(name);
+    }
+    expect(
+      forbiddenParameter(new URLSearchParams("sslmode=require&application_name=a")),
+    ).toBeNull();
+  });
+
+  test("an unencoded password is spotted, an encoded one is not", () => {
+    const bad = [
+      "postgres://u:Pw@x/y?z#w:v%u@host:5432/db",
+      "postgres://UsrX:7004/Pw@host:5432/db",
+      "postgres://:pw@host/db",
+      "postgres://u:pw@host/db#frag",
+    ];
+    for (const url of bad) expect(misencodedPassword(url, new URL(url))).toBe(true);
+    const good = "postgres://u:Pw%40x%2Fy%3Fz%23w@host:5432/db?sslmode=require";
+    expect(misencodedPassword(good, new URL(good))).toBe(false);
+    const noUser = "postgres://host:5432/db";
+    expect(misencodedPassword(noUser, new URL(noUser))).toBe(false);
   });
 });

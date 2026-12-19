@@ -394,7 +394,11 @@ describe("role hardening", () => {
     );
     const sql = hardening[0]?.input ?? "";
     expect(hardening[0]?.args).toContain("--single-transaction");
-    expect(sql).toContain("NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT");
+    expect(sql).toContain("NOCREATEROLE NOINHERIT");
+    expect(sql).toContain("IF (SELECT rolcreatedb FROM pg_roles WHERE rolname = r) THEN");
+    expect(sql).toContain("IF (SELECT rolreplication FROM pg_roles WHERE rolname = r) THEN");
+    expect(sql).toContain("IF (SELECT rolbypassrls FROM pg_roles WHERE rolname = r) THEN");
+    expect(sql).not.toContain("NOREPLICATION NOBYPASSRLS");
     expect(sql).toContain("RESET ALL");
     expect(sql).toContain("RAISE EXCEPTION 'an app role has BYPASSRLS'");
     expect(sql).toContain("REVOKE TEMPORARY ON DATABASE");
@@ -489,9 +493,37 @@ describe("prod TLS", () => {
 
   test("require is refused on a remote host unless a private CA file is supplied", () => {
     expect(() => connectionEnv(url("?sslmode=require"), undefined, "")).toThrow(UsageError);
-    const env = connectionEnv(url("?sslmode=require"), undefined, "/certs/ca.pem");
+    const dir = mkdtempSync(join(tmpdir(), "db-ca-"));
+    const ca = join(dir, "ca.pem");
+    writeFileSync(ca, "ca");
+    const env = connectionEnv(url("?sslmode=require"), undefined, ca);
     expect(env.PGSSLMODE).toBe("verify-full");
-    expect(env.PGSSLROOTCERT).toBe("/certs/ca.pem");
+    expect(env.PGSSLROOTCERT).toBe(ca);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("PGSSLROOTCERT follows the client rule: system is system roots, a directory is refused", () => {
+    expect(connectionEnv(url(""), undefined, "system").PGSSLROOTCERT).toBe("system");
+    const dir = mkdtempSync(join(tmpdir(), "db-ca-"));
+    expect(() => connectionEnv(url(""), undefined, dir)).toThrow(UsageError);
+    expect(() => connectionEnv(url(""), undefined, join(dir, "missing"))).toThrow(UsageError);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a trust or routing url parameter is refused by name, and an unencoded password is refused", () => {
+    expect(() => connectionEnv(url("?sslrootcert=/x/ca.pem"), undefined, "")).toThrow(
+      /"sslrootcert"/,
+    );
+    expect(() => connectionEnv(url("?port=1"), undefined, "")).toThrow(/"port"/);
+    expect(() =>
+      connectionEnv("postgres://u:p@w@aws-0.pooler.supabase.com:5432/postgres#x@h", undefined, ""),
+    ).toThrow(/percent-encode the password/);
+  });
+
+  test("an unknown sslmode is not echoed in the error", () => {
+    expect(() => connectionEnv(url("?sslmode=require;password=Zq9"), undefined, "")).toThrow(
+      /an unknown sslmode/,
+    );
   });
 
   test("disable, allow and prefer are refused before any command runs", () => {
