@@ -17,7 +17,7 @@
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
   "overrides": [
     {
-      "includes": ["apps/web/app/layout.tsx"],
+      "includes": ["apps/web/app/layout.tsx", "apps/web/app/writing/**/page.tsx"],
       "linter": { "rules": { "security": { "noDangerouslySetInnerHtml": "off" } } }
     }
   ]

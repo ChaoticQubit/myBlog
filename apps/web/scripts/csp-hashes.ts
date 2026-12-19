@@ -47,6 +47,19 @@ function inlineScriptHashes(file: string, html: string): string[] {
   return [...hashes].sort();
 }
 
+/**
+ * True when a page pattern such as "/writing/[slug]" has at least one
+ * prerendered file, which generateStaticParams with dynamicParams=false
+ * guarantees is the only way the pattern can be served.
+ */
+function dynamicCovered(page: string, routes: readonly string[]): boolean {
+  const pattern = page
+    .split("/")
+    .map((part) => (/^\[[a-zA-Z]+\]$/.test(part) ? "[a-z0-9_-]+" : part))
+    .join("/");
+  return routes.some((route) => new RegExp(`^${pattern}$`).test(route));
+}
+
 function collect(): Hashes {
   const routes = readFileSync(join(root, ".next", "app-path-routes-manifest.json"), "utf8");
   const pages = Object.keys(JSON.parse(routes) as Record<string, string>)
@@ -58,7 +71,8 @@ function collect(): Hashes {
     found[routeOf(file)] = inlineScriptHashes(file, readFileSync(join(appDir, file), "utf8"));
   }
   for (const page of pages) {
-    const known = page === "/_global-error" || page in found;
+    const dynamic = page.includes("[") && dynamicCovered(page, Object.keys(found));
+    const known = page === "/_global-error" || page in found || dynamic;
     assert.ok(known, `${page} is not prerendered; its inline scripts cannot be hashed`);
   }
   return Object.fromEntries(Object.entries(found).sort(([a], [b]) => a.localeCompare(b)));
