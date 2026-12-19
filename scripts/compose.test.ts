@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 
-type Service = { profiles?: string[]; ports?: string[]; image?: string };
+type Service = {
+  profiles?: string[];
+  ports?: string[];
+  image?: string;
+  environment?: Record<string, string>;
+};
 const compose = parse(readFileSync(join(import.meta.dir, "..", "docker-compose.yml"), "utf8")) as {
   services: Record<string, Service>;
 };
@@ -41,6 +46,11 @@ describe("docker-compose.yml", () => {
     const text = readFileSync(join(import.meta.dir, "preview.sh"), "utf8");
     expect(text).toMatch(/compose up -d --force-recreate --wait --wait-timeout 1200 web\n/);
     expect(text).toMatch(/compose up -d --force-recreate admin\n/);
+  });
+  test("the preview site can reach the embed function so search matches by meaning", () => {
+    const web = compose.services.web;
+    expect(web?.environment?.EMBED_URL).toBe("http://functions:9000");
+    expect(web?.environment?.EMBED_SECRET).toBe(["$", "{EMBED_SECRET:-}"].join(""));
   });
   test("every published port in the file is bound to 127.0.0.1", () => {
     for (const [name, service] of Object.entries(compose.services)) {

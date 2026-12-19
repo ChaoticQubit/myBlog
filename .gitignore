@@ -20,6 +20,7 @@ playwright-report/
 test-results/
 .claude/worktrees/
 .claude/settings.local.json
+.playwright-mcp/
 .claude/settings.json
 .claude/agents/
 .mcp.json
