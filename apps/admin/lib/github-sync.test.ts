@@ -340,9 +340,11 @@ describe("featured checkbox", () => {
         }),
       );
     expect(html(true)).toMatch(
-      /<input type="checkbox" name="featured" checked=""\/>\s*Featured on home/,
+      /<input[^>]*type="checkbox" name="featured" checked=""[^>]*\/><label for="[^"]+">Featured on home<\/label>/,
     );
-    expect(html(false)).toMatch(/<input type="checkbox" name="featured"\/>\s*Featured on home/);
+    expect(html(false)).toMatch(
+      /<input[^>]*type="checkbox" name="featured"\/><label for="[^"]+">Featured on home<\/label>/,
+    );
   });
 });
 

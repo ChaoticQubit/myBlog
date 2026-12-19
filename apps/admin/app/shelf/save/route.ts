@@ -1,4 +1,4 @@
-import { returnPath } from "../../../lib/request-guard.ts";
+import { redirectWithNotice, savedKey } from "../../../lib/notice.ts";
 import { saveMedia } from "../../../lib/shelf.ts";
 import { connectResolved } from "../../../lib/target.ts";
 import { gate, refuse } from "../../projects/guard.ts";
@@ -50,11 +50,12 @@ export async function POST(request: Request): Promise<Response> {
     return refuse(409, `${result.reason}\n\nYour edits were not saved:\n${keptEdits(form)}\n`);
   }
   if (!result.ok && result.status !== undefined) return refuse(result.status, result.reason);
-  const base = returnPath(request.headers.get("referer"), request.headers.get("host") ?? "");
-  const path = base.split("?")[0] ?? "/shelf";
-  const notice = result.ok ? "Saved." : `Not saved: ${result.reason}`;
-  return new Response(null, {
-    status: 303,
-    headers: { Location: `${path}?notice=${encodeURIComponent(notice)}` },
-  });
+  if (!result.ok) {
+    return redirectWithNotice(request, "/shelf", "failed", result.reason);
+  }
+  return redirectWithNotice(
+    request,
+    "/shelf",
+    savedKey("database", gated.resolved.target, "manual"),
+  );
 }

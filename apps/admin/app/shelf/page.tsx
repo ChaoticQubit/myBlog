@@ -1,4 +1,5 @@
 import { ShelfEditor } from "@myblog/ui/ShelfEditor";
+import { readNotice } from "../../lib/notice.ts";
 import { listMedia } from "../../lib/shelf.ts";
 import { connectResolved, resolveTarget } from "../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
@@ -12,10 +13,9 @@ export const dynamic = "force-dynamic";
 export default async function ShelfPage({
   searchParams,
 }: {
-  searchParams: Promise<{ notice?: string | string[] }>;
+  searchParams: Promise<{ status?: string | string[]; detail?: string | string[] }>;
 }) {
-  const notice = (await searchParams).notice;
-  const text = typeof notice === "string" ? notice.slice(0, 300) : undefined;
+  const text = readNotice(await searchParams);
   let resolved: ReturnType<typeof resolveTarget>;
   try {
     resolved = resolveTarget();

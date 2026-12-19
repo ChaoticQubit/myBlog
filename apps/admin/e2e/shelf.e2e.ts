@@ -36,7 +36,7 @@ test.describe("the shelf screen", () => {
     await add.getByLabel("Title").fill(title);
     await add.getByLabel("Position").fill("7");
     await add.getByRole("button", { name: "Add entry" }).click();
-    await expect(page.getByRole("status")).toHaveText("Saved.");
+    await expect(page.getByRole("status")).toContainText("Saved to the local database");
 
     const item = page.locator("li[data-entry]").filter({ hasText: PREFIX });
     await expect(item.getByRole("heading", { level: 2 })).toHaveText(title);
@@ -46,7 +46,7 @@ test.describe("the shelf screen", () => {
     await item.getByLabel("Position").fill("2");
     await item.getByLabel("Hidden").uncheck();
     await item.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("status")).toHaveText("Saved.");
+    await expect(page.getByRole("status")).toContainText("Saved to the local database");
     const again = page.locator("li[data-entry]").filter({ hasText: PREFIX });
     await expect(again.getByLabel("Hidden")).not.toBeChecked();
     await expect(again.getByLabel("Position")).toHaveValue("2");
@@ -66,7 +66,7 @@ test.describe("the shelf screen", () => {
       page.locator("li[data-entry]").filter({ hasText: `${PREFIX} stale` });
     await form(first).getByLabel("Position").fill("4");
     await form(first).getByRole("button", { name: "Save" }).click();
-    await expect(first.getByRole("status")).toHaveText("Saved.");
+    await expect(first.getByRole("status")).toContainText("Saved to the local database");
     await form(second).getByLabel("Position").fill("9");
     await form(second).getByLabel("Title").fill(`${PREFIX} stale second edit`);
     const [response] = await Promise.all([
