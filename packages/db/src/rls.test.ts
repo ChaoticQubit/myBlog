@@ -347,7 +347,8 @@ describe.skipIf(skipReason !== "")("row level security against the live database
     test("media: a position outside 0 to 9999 is refused", async () => {
       await failsWith(
         "23514",
-        () => admin.sql`insert into media_entries (kind, title, position) values ('book', 'x', 10000)`,
+        () =>
+          admin.sql`insert into media_entries (kind, title, position) values ('book', 'x', 10000)`,
       );
       await failsWith(
         "23514",
