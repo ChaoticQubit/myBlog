@@ -2,19 +2,23 @@ import Base
 import ../model.bend as M
 import ../drafts/req_resume_1__one_active.bend as Laws
 
-def keep_held(held: Bool, +cur: Nat) -> {M.Live.held(M.live.keep(held, cur)) == held : Bool}:
-  match held:
-    case True{}:
+def is_eq_refl(+n: Nat) -> {Nat.is_eq(n, n) == True{} : Bool}:
+  match n:
+    case 0n:
       {==}
-    case False{}:
-      {==}
+    case 1n+p:
+      is_eq_refl(p)
 
-def pick_held(moves: Bool, +pos: Nat, held: Bool, +cur: Nat) -> {M.Live.held(M.live.pick(moves, pos, held, cur)) == Bool.or(moves, held) : Bool}:
+def pick_ok(moves: Bool, +pos: Nat, held: Bool, +cur: Nat) -> {Bool.and(Bool.not(Bool.xor(M.Live.held(M.live.pick(moves, pos, held, cur)), Bool.or(moves, held))), Nat.is_eq(M.Live.at(M.live.pick(moves, pos, held, cur)), Bool.pick(Nat, moves, pos, Bool.pick(Nat, held, cur, 0n)))) == True{} : Bool}:
   match moves:
     case True{}:
-      {==}
+      is_eq_refl(pos)
     case False{}:
-      keep_held(held, cur)
+      match held:
+        case True{}:
+          is_eq_refl(cur)
+        case False{}:
+          {==}
 
 def Laws.req_resume_1__one_active(total, cur, pos):
-  pick_held(M.in_range(pos, total), pos, M.in_range(cur, total), cur)
+  pick_ok(Bool.and(Nat.is_le(1n, pos), Nat.is_le(pos, total)), pos, Bool.and(Nat.is_le(1n, cur), Nat.is_le(cur, total)), cur)
