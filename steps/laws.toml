@@ -16,7 +16,8 @@ pid=$!
 trap 'kill "$pid" 2>/dev/null || true; rm -f "$log"' EXIT
 ready=0
 for _ in $(seq 1 180); do
-  if curl -fs "http://127.0.0.1:$port/call/line_range/1/1/1" >/dev/null 2>&1; then
+  if curl -fs "http://127.0.0.1:$port/call/line_range/1/1/1" >/dev/null 2>&1 \
+    && curl -fs "http://127.0.0.1:$port/call/theme_of/1" >/dev/null 2>&1; then
     ready=1
     break
   fi
@@ -30,7 +31,7 @@ if [ "$ready" != 1 ]; then
   cat "$log" >&2
   exit 1
 fi
-ORACLE_URL="http://127.0.0.1:$port" bun test packages/content/src/pin.conformance.test.ts
+ORACLE_URL="http://127.0.0.1:$port" bun test packages/content/src/pin.conformance.test.ts packages/ui/src/lib/theme.conformance.test.ts
 '''
 timeout_s = 900
 outputs = ["results"]

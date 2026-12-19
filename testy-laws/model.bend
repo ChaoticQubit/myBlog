@@ -20,3 +20,24 @@ def Range.valid(r: Range) -> Bool:
       True{}
     case Invalid{}:
       False{}
+
+type Theme is Data:
+  Dark{}
+  Light{}
+
+def theme.pick(is_light: Bool) -> Theme:
+  match is_light:
+    case True{}:
+      Light{}
+    case False{}:
+      Dark{}
+
+def theme_of(+code: Nat) -> Theme:
+  theme.pick(Nat.is_eq(code, 2n))
+
+def Theme.light(t: Theme) -> Bool:
+  match t:
+    case Light{}:
+      True{}
+    case Dark{}:
+      False{}

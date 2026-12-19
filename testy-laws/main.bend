@@ -2,7 +2,7 @@ import Base
 import ./model.bend as M
 
 def usage() -> String:
-  "usage:\n  oracle line_range START END_LINE LINE_COUNT"
+  "usage:\n  oracle line_range START END_LINE LINE_COUNT\n  oracle theme_of CODE"
 
 def fail(msg: String) -> IO(Unit):
   IO.die(Unit, 2, "oracle: " ++ msg)
@@ -60,12 +60,37 @@ def run.range(m: Maybe<&2, List<&2, Nat>>) -> IO(Unit):
         case other:
           fail("line_range takes 3 arguments: START END_LINE LINE_COUNT")
 
-def run.cmd(is_range: Bool, cmd: String, rest: List<String>) -> IO(Unit):
+def show.theme(t: M.Theme) -> String:
+  match t:
+    case M.Dark{}:
+      "DARK"
+    case M.Light{}:
+      "LIGHT"
+
+def run.theme(m: Maybe<&2, List<&2, Nat>>) -> IO(Unit):
+  match m:
+    case None{}:
+      bad_number()
+    case Some{xs}:
+      match xs:
+        case Con{c, Nil{}}:
+          IO.print(show.theme(M.theme_of(c)))
+        case other:
+          fail("theme_of takes 1 argument: CODE")
+
+def run.other(is_theme: Bool, cmd: String, rest: List<String>) -> IO(Unit):
+  match is_theme:
+    case True{}:
+      run.theme(args.parse(rest))
+    case False{}:
+      fail("unknown function '" ++ cmd ++ "'\n" ++ usage())
+
+def run.cmd(is_range: Bool, +cmd: String, rest: List<String>) -> IO(Unit):
   match is_range:
     case True{}:
       run.range(args.parse(rest))
     case False{}:
-      fail("unknown function '" ++ cmd ++ "'\n" ++ usage())
+      run.other(String.eq(cmd, "theme_of"), cmd, rest)
 
 def run(xs: List<String>) -> IO(Unit):
   match xs:
