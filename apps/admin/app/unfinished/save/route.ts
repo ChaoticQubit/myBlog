@@ -3,6 +3,8 @@ import { checkDisplayedTarget, currentTarget } from "../../../lib/target.ts";
 import {
   ConflictError,
   contentRoot,
+  createEntry,
+  ExistsError,
   StoreError,
   saveEntry,
   setPublished,
@@ -21,7 +23,7 @@ function field(form: FormData, name: string): string {
 }
 
 /**
- * Saves, publishes or withdraws one entry in content/unfinished from a plain form POST.
+ * Creates (hidden), saves, publishes or withdraws one entry in content/unfinished from a plain form POST.
  * The request guard runs here as well as in the proxy. The form must carry the target its
  * page displayed (stale gets 409) and the version of the entry it showed (changed gets 409).
  * Publish and withdraw also refuse with 409 when the submitted text differs from the file.
@@ -38,12 +40,23 @@ export async function POST(request: Request): Promise<Response> {
   const version = field(form, "version");
   const action = field(form, "action");
   try {
-    if (action === "save") saveEntry(contentRoot(), slug, field(form, "text"), version);
+    if (action === "create") {
+      createEntry(contentRoot(), {
+        title: field(form, "title"),
+        question: field(form, "question"),
+        status: field(form, "status"),
+        body: field(form, "text"),
+      });
+    } else if (action === "save") saveEntry(contentRoot(), slug, field(form, "text"), version);
     else if (action === "publish" || action === "withdraw") {
       setPublished(contentRoot(), slug, action === "publish", version, field(form, "text"));
     } else return refuse(400, "unknown action");
   } catch (error) {
-    if (error instanceof ConflictError || error instanceof UnsavedEditsError)
+    if (
+      error instanceof ConflictError ||
+      error instanceof ExistsError ||
+      error instanceof UnsavedEditsError
+    )
       return refuse(409, error.message);
     if (error instanceof StoreError) return refuse(422, error.message);
     throw error;

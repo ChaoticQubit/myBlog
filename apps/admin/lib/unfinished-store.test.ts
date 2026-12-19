@@ -10,7 +10,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listEntries, readEntry, saveEntry, setPublished } from "./unfinished-store.ts";
+import {
+  createEntry,
+  listEntries,
+  readEntry,
+  saveEntry,
+  setPublished,
+  slugFromTitle,
+} from "./unfinished-store.ts";
 
 let root = "";
 let dir = "";
@@ -201,5 +208,107 @@ describe("setPublished", () => {
     const version = readEntry(root, "a")?.version ?? "";
     setPublished(root, "a", false, version, source("a").replace(/\n/g, "\r\n"));
     expect(readEntry(root, "a")?.published).toBe(false);
+  });
+});
+
+const DAY = new Date("2026-03-04T10:00:00Z");
+
+describe("slugFromTitle", () => {
+  test("derives the site slug from a title", () => {
+    expect(slugFromTitle("  Hello, World!  ")).toBe("hello-world");
+  });
+
+  test("refuses titles with no usable letters or digits", () => {
+    expect(trips(() => slugFromTitle("!!!"))).toBe("StoreError");
+    expect(trips(() => slugFromTitle("   "))).toBe("StoreError");
+  });
+
+  test("refuses titles that do not reduce to a plain slug", () => {
+    expect(trips(() => slugFromTitle("../etc/passwd"))).toBe("none");
+    expect(slugFromTitle("../etc/passwd")).toBe("etc-passwd");
+    expect(trips(() => slugFromTitle("/abs/path"))).toBe("none");
+    expect(slugFromTitle("/abs/path")).toBe("abs-path");
+    expect(trips(() => slugFromTitle("\u00e9t\u00e9 \u65e5\u672c\u8a9e"))).toBe("StoreError");
+    expect(trips(() => slugFromTitle("a".repeat(200)))).toBe("StoreError");
+  });
+});
+
+describe("createEntry", () => {
+  const input = { title: "Sample New Idea", question: "Sample: why?", body: "Sample body." };
+
+  test("writes a hidden entry the loader accepts", () => {
+    const slug = createEntry(root, input, DAY);
+    expect(slug).toBe("sample-new-idea");
+    const view = readEntry(root, slug);
+    expect(view.error).toBeUndefined();
+    expect(view.published).toBe(false);
+    expect(view.raw).toContain("last_touched: 2026-03-04");
+    expect(view.raw).toContain("Sample body.");
+    expect(readdirSync(dir)).toEqual(["sample-new-idea.md"]);
+  });
+
+  test("creates content/unfinished when it does not exist yet", () => {
+    rmSync(dir, { recursive: true });
+    createEntry(root, input, DAY);
+    expect(readdirSync(dir)).toEqual(["sample-new-idea.md"]);
+  });
+
+  test("refuses an existing slug and never overwrites", () => {
+    put("sample-new-idea.md", source("sample-new-idea"));
+    const before = readFileSync(join(dir, "sample-new-idea.md"), "utf8");
+    expect(trips(() => createEntry(root, input, DAY))).toBe("ExistsError");
+    expect(readFileSync(join(dir, "sample-new-idea.md"), "utf8")).toBe(before);
+  });
+
+  test("refuses a slug held by a .markdown file too", () => {
+    put("sample-new-idea.markdown", source("sample-new-idea"));
+    expect(trips(() => createEntry(root, input, DAY))).toBe("ExistsError");
+  });
+
+  test("a second identical create is refused", () => {
+    createEntry(root, input, DAY);
+    expect(trips(() => createEntry(root, input, DAY))).toBe("ExistsError");
+  });
+
+  test("requires title and question", () => {
+    expect(trips(() => createEntry(root, { ...input, title: "" }, DAY))).toBe("StoreError");
+    expect(trips(() => createEntry(root, { ...input, question: " " }, DAY))).toBe("StoreError");
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  test("refuses multi-line or oversize title and question", () => {
+    expect(trips(() => createEntry(root, { ...input, title: "A\nB" }, DAY))).toBe("StoreError");
+    expect(trips(() => createEntry(root, { ...input, question: "A\nB" }, DAY))).toBe("StoreError");
+    expect(trips(() => createEntry(root, { ...input, question: "q".repeat(501) }, DAY))).toBe(
+      "StoreError",
+    );
+  });
+
+  test("refuses an unknown status and an oversize body", () => {
+    expect(trips(() => createEntry(root, { ...input, status: "done" }, DAY))).toBe("StoreError");
+    expect(trips(() => createEntry(root, { ...input, body: "x".repeat(200_001) }, DAY))).toBe(
+      "StoreError",
+    );
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  test("quotes and backslashes in the title survive a round trip", () => {
+    const slug = createEntry(root, { ...input, title: 'Say "hi" \\ there' }, DAY);
+    expect(readEntry(root, slug).title).toBe('Say "hi" \\ there');
+  });
+
+  test("keeps every write inside content/unfinished and leaves no staging file", () => {
+    createEntry(root, input, DAY);
+    expect(readdirSync(join(root, "content"))).toEqual(["unfinished"]);
+    expect(readdirSync(root)).toEqual(["content"]);
+  });
+
+  test("refuses a symbolic-linked content/unfinished", () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "elsewhere-"));
+    rmSync(dir, { recursive: true });
+    symlinkSync(elsewhere, dir);
+    expect(trips(() => createEntry(root, input, DAY))).toBe("StoreError");
+    expect(readdirSync(elsewhere)).toEqual([]);
+    rmSync(elsewhere, { recursive: true, force: true });
   });
 });
