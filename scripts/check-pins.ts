@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 import { ContentError, loadEssays } from "../packages/content/src/load";
-import { verifyPin } from "../packages/content/src/resolve";
+import { type PinClientOptions, verifyPin } from "../packages/content/src/resolve";
 
 type Failure = { essay: string; pin: string; reason: string };
 
@@ -19,7 +19,11 @@ function loadFailures(error: unknown): Failure[] {
  * from `loadEssays`, so the build and this check never disagree, and any
  * content the loader refuses fails the check with the loader's own message.
  */
-export async function checkPins(root: string, production: boolean): Promise<Failure[]> {
+export async function checkPins(
+  root: string,
+  production: boolean,
+  client: PinClientOptions = {},
+): Promise<Failure[]> {
   let published: ReturnType<typeof loadEssays>["published"];
   try {
     const env = { VERCEL_ENV: production ? "production" : undefined };
@@ -30,7 +34,7 @@ export async function checkPins(root: string, production: boolean): Promise<Fail
   const failures: Failure[] = [];
   for (const { file, front } of published) {
     for (const pin of front.session.sources) {
-      const outcome = await verifyPin(pin);
+      const outcome = await verifyPin(pin, client);
       if (outcome.status !== "verified") {
         failures.push({ essay: file, pin: pin.id, reason: `${outcome.status}: ${outcome.reason}` });
       }

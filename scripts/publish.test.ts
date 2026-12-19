@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PublishError, publish } from "./publish";
@@ -41,6 +41,15 @@ function setup(): { work: string; bare: string } {
   git(work, "checkout", "-b", "dev");
   git(work, "push", "origin", "dev");
   return { work, bare };
+}
+
+function cloneOther(work: string, bare: string): string {
+  const other = join(work, "..", "other");
+  git(work, "clone", bare, other);
+  git(other, "config", "user.name", "Test");
+  git(other, "config", "user.email", "test@example.invalid");
+  git(other, "checkout", "prod");
+  return other;
 }
 
 const quiet = { log: () => {} };
@@ -111,29 +120,135 @@ describe("publish", () => {
     expect(git(work, "rev-parse", "HEAD")).toBe(head);
   });
 
-  test("a prod that moved on the remote is refused as non-fast-forward", async () => {
+  test("a prod that moved before the run is built on top of", async () => {
     const { work, bare } = setup();
-    const other = join(work, "..", "other");
-    git(work, "clone", bare, other);
-    git(other, "config", "user.name", "Test");
-    git(other, "config", "user.email", "test@example.invalid");
-    git(other, "checkout", "prod");
+    const other = cloneOther(work, bare);
     put(other, "content/writing/x.md", ESSAY.replace('slug: "t"', 'slug: "x"'));
     git(other, "add", "-A");
     git(other, "commit", "-m", "chore: other");
     git(other, "push", "origin", "prod");
     const moved = git(bare, "rev-parse", "prod");
     put(work, "content/writing/t.md", ESSAY);
-    await expect(publish({ root: work, ...quiet })).rejects.toThrow("fast-forward");
-    expect(git(bare, "rev-parse", "prod")).toBe(moved);
+    const result = await publish({ root: work, ...quiet });
+    expect(result.status).toBe("published");
+    expect(git(bare, "rev-parse", "prod^")).toBe(moved);
+    expect(git(bare, "diff", moved, "prod", "--name-only")).toContain("content/writing/t.md");
   });
 
-  test("dev ahead of prod is refused", async () => {
-    const { work } = setup();
-    put(work, "README.md", "code\n");
-    git(work, "commit", "-am", "feat: code");
+  test("a prod that moves during the push is refused without force and changes nothing", async () => {
+    const { work, bare } = setup();
+    const other = cloneOther(work, bare);
+    put(other, "content/writing/x.md", ESSAY.replace('slug: "t"', 'slug: "x"'));
+    git(other, "add", "-A");
+    git(other, "commit", "-m", "chore: other");
+    const hook = join(work, ".git/hooks/pre-push");
+    writeFileSync(
+      hook,
+      `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\ncd "${other}" && git push -q origin prod\n`,
+    );
+    chmodSync(hook, 0o755);
+    const head = git(work, "rev-parse", "HEAD");
     put(work, "content/writing/t.md", ESSAY);
-    await expect(publish({ root: work, ...quiet })).rejects.toThrow("fast-forward");
+    await expect(publish({ root: work, ...quiet })).rejects.toThrow("rejected");
+    expect(git(bare, "rev-parse", "prod")).toBe(git(other, "rev-parse", "HEAD"));
+    expect(git(bare, "ls-tree", "-r", "--name-only", "prod", "content")).not.toContain("t.md");
+    expect(git(work, "rev-parse", "HEAD")).toBe(head);
+    expect(git(work, "status", "--porcelain")).toBe("?? content/writing/t.md");
+  });
+
+  test("dev ahead of prod publishes content only and never promotes code", async () => {
+    const { work, bare } = setup();
+    const oldProd = git(bare, "rev-parse", "prod");
+    put(work, "README.md", "code\n");
+    put(work, "src/feature.ts", "export const x = 1;\n");
+    git(work, "add", "-A");
+    git(work, "commit", "-m", "feat: unpromoted code");
+    put(work, "content/writing/t.md", ESSAY);
+    const result = await publish({ root: work, ...quiet });
+    expect(result.status).toBe("published");
+    expect(result.sync).toBe("merge");
+    const newProd = git(bare, "rev-parse", "prod");
+    expect(git(bare, "diff", oldProd, newProd, "--name-only")).toBe("content/writing/t.md");
+    expect(git(bare, "show", `${newProd}:README.md`)).toBe("site");
+    expect(git(bare, "ls-tree", "-r", "--name-only", newProd)).not.toContain("src/feature.ts");
+  });
+
+  test("dev ahead of prod gets a merge commit that keeps its own code", async () => {
+    const { work, bare } = setup();
+    put(work, "README.md", "code\n");
+    git(work, "commit", "-am", "feat: unpromoted code");
+    const codeCommit = git(work, "rev-parse", "HEAD");
+    put(work, "content/writing/t.md", ESSAY);
+    const calls: string[][] = [];
+    const result = await publish({
+      root: work,
+      ...quiet,
+      reindex: async (input) => {
+        calls.push(input.changed);
+      },
+    });
+    const prod = git(bare, "rev-parse", "prod");
+    expect(git(work, "log", "-1", "--format=%s", "dev")).toBe(
+      "chore(content): sync published essays from prod",
+    );
+    expect(git(work, "rev-parse", "dev^1")).toBe(codeCommit);
+    expect(git(work, "rev-parse", "dev^2")).toBe(prod);
+    expect(git(work, "merge-base", "--is-ancestor", prod, "dev")).toBe("");
+    expect(readFileSync(join(work, "README.md"), "utf8")).toBe("code\n");
+    expect(readFileSync(join(work, "content/writing/t.md"), "utf8")).toBe(ESSAY);
+    expect(git(work, "status", "--porcelain")).toBe("");
+    expect(git(bare, "rev-parse", "dev")).not.toBe(git(work, "rev-parse", "dev"));
+    expect(calls).toEqual([["content/writing/t.md"]]);
+    expect(result.commit).toBe(prod);
+  });
+
+  test("a merge-back conflict aborts cleanly and says prod holds the essay", async () => {
+    const { work, bare } = setup();
+    put(work, "content/writing/seed.md", ESSAY.replace('slug: "t"', 'slug: "seed"') + "dev edit\n");
+    git(work, "commit", "-am", "docs: edit seed on dev");
+    const devHead = git(work, "rev-parse", "HEAD");
+    put(
+      work,
+      "content/writing/seed.md",
+      ESSAY.replace('slug: "t"', 'slug: "seed"') + "published edit\n",
+    );
+    const error = await publish({ root: work, ...quiet }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PublishError);
+    expect((error as Error).message).toContain("prod already holds");
+    expect(git(bare, "show", "prod:content/writing/seed.md")).toContain("published edit");
+    expect(git(work, "rev-parse", "HEAD")).toBe(devHead);
+    expect(git(work, "status", "--porcelain")).toBe("");
+    expect(
+      Bun.spawnSync(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: work }).exitCode,
+    ).toBe(1);
+  });
+
+  test("an essay whose pin cannot be verified is refused before any push", async () => {
+    const { work, bare } = setup();
+    const before = git(bare, "rev-parse", "prod");
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => new Response("{}", { status: 404 }),
+    });
+    try {
+      const pinned = ESSAY.replace(
+        "date: 2026-01-01\n",
+        `date: 2026-01-01\nsession:\n  sources:\n    - id: p1\n      primary: true\n      repository: example/repo\n      commit: "${"a".repeat(40)}"\n      path: src/lib.rs\n      lines: [1, 2]\n      label: "L"\n`,
+      );
+      put(work, "content/writing/t.md", pinned);
+      const error = await publish({
+        root: work,
+        ...quiet,
+        pinClient: { baseUrl: `http://127.0.0.1:${server.port}` },
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(PublishError);
+      expect((error as Error).message).toContain("check-pins");
+      expect((error as Error).message).toContain("pin p1");
+    } finally {
+      server.stop(true);
+    }
+    expect(git(bare, "rev-parse", "prod")).toBe(before);
   });
 
   test("dry run prints the plan and changes nothing", async () => {
