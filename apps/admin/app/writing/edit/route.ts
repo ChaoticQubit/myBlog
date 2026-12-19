@@ -11,9 +11,9 @@ import {
   type EditorFields,
   EssayInputError,
   isBase,
+  isNewKey,
   isPlace,
   isSlug,
-  NEW_KEY,
   type Notice,
   saveEssay,
   writeBuffer,
@@ -154,8 +154,9 @@ export async function POST(request: Request): Promise<Response> {
   if (!isSlug(key)) return refuse(400, "unknown essay");
   if (!isBase(base)) return refuse(400, "bad base");
   if (!isPlace(place)) return refuse(400, "unknown place");
+  if (isNewKey(key) && place !== "drafts") return refuse(400, "a new essay starts in drafts");
   if (fields === null) return refuse(400, "the essay is too large");
-  if (key !== NEW_KEY && fields.slug !== key) {
+  if (!isNewKey(key) && fields.slug !== key) {
     return refuse(400, "the slug of a saved essay cannot change");
   }
   const root = contentRoot();
@@ -163,7 +164,7 @@ export async function POST(request: Request): Promise<Response> {
   if (intent === "save") {
     try {
       const saved = saveEssay(root, place, fields, base);
-      clearBuffer(root, key);
+      clearBuffer(root, place, key);
       return redirect(`/writing/${saved.slug}?place=${place}`);
     } catch (error) {
       if (error instanceof ConflictError) {

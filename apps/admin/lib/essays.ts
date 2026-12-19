@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  linkSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -44,6 +45,8 @@ export type EssayRow = {
 
 export const NO_FILE = "none";
 export const NEW_KEY = "new";
+const NEW_KEY_FORM = /^new-[0-9a-f]{16}$/;
+const MAX_BUFFER_CHARS = MAX_SOURCE_CHARS * 6 + 65_536;
 const MAX_SLUG = 100;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const BASE = /^[0-9a-f]{64}$/;
@@ -58,6 +61,15 @@ export class ConflictError extends Error {}
 
 export function isSlug(value: unknown): value is string {
   return typeof value === "string" && value.length <= MAX_SLUG && SLUG.test(value);
+}
+
+/** A fresh buffer key for one unsaved new essay, so two open tabs never share a buffer. */
+export function newKey(): string {
+  return `${NEW_KEY}-${randomBytes(8).toString("hex")}`;
+}
+
+export function isNewKey(value: unknown): value is string {
+  return typeof value === "string" && NEW_KEY_FORM.test(value);
 }
 
 export function isBase(value: unknown): value is string {
@@ -204,6 +216,18 @@ export function readEssay(
   return { source, hash: hashOf(source) };
 }
 
+/** Creates file from temp only if nothing exists there; a file made in the gap answers a conflict. */
+function publishNew(temp: string, file: string, slug: string): void {
+  try {
+    linkSync(temp, file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new ConflictError(`${slug} changed since this page was shown`);
+    }
+    throw error;
+  }
+}
+
 /**
  * Writes one essay into drafts/ or content/writing/ and returns its slug and new hash.
  * The file name is the validated slug and nothing else. The write is refused with a
@@ -214,11 +238,14 @@ export function saveEssay(
   place: Place,
   fields: EditorFields,
   base: string,
+  beforePublish: () => void = () => {},
 ): { slug: string; hash: string } {
   assert(isBase(base), "base must be a hash or the no-file marker");
   const source = assembleSource(fields);
   const slug = parseFrontMatter(source).front.slug;
-  if (slug === NEW_KEY) throw new EssayInputError(`the slug ${NEW_KEY} is reserved`);
+  if (slug === NEW_KEY || isNewKey(slug)) {
+    throw new EssayInputError(`the slug ${slug} is reserved`);
+  }
   assert(isSlug(slug), "the parser accepted a slug the editor does not");
   if (place === "content" && fields.status === "draft") {
     throw new EssayInputError("a draft is saved in drafts, never in content");
@@ -243,10 +270,11 @@ export function saveEssay(
   try {
     const again = regularFile(file) ? hashOf(readFileSync(file, "utf8")) : NO_FILE;
     if (again !== base) throw new ConflictError(`${slug} changed since this page was shown`);
-    renameSync(temp, file);
-  } catch (error) {
+    beforePublish();
+    if (base === NO_FILE) publishNew(temp, file, slug);
+    else renameSync(temp, file);
+  } finally {
     rmSync(temp, { force: true });
-    throw error;
   }
   return { slug, hash: hashOf(source) };
 }
@@ -278,22 +306,55 @@ export function listEssays(root: string): EssayRow[] {
   return rows.sort((a, b) => a.place.localeCompare(b.place) || a.slug.localeCompare(b.slug));
 }
 
-function bufferFile(root: string, key: string): string {
+/**
+ * A buffer is identified by place and slug. A new-essay key lives only in drafts and keeps its
+ * own file name; every other key is prefixed with its place, which a slug cannot contain.
+ */
+function bufferFile(root: string, place: Place, key: string): string {
   assert(isSlug(key), "a buffer key must be a slug");
+  assert(isPlace(place), "a buffer place must be a place");
+  if (isNewKey(key)) assert(place === "drafts", "a new essay buffer lives in drafts");
   const dir = placeDir(root, "drafts", true);
   assert(dir !== null, "the drafts folder must resolve");
   const folder = join(dir, ".preview");
-  mkdirSync(folder, { recursive: true });
-  const file = join(folder, `${key}.json`);
+  try {
+    const stat = lstatSync(folder);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new EssayInputError("the preview folder is not a plain folder");
+    }
+  } catch (error) {
+    if (error instanceof EssayInputError) throw error;
+    mkdirSync(folder);
+  }
+  if (realpathSync(folder) !== folder) {
+    throw new EssayInputError("the preview folder is not inside the project");
+  }
+  const name = isNewKey(key) ? key : `${place}--${key}`;
+  const file = join(folder, `${name}.json`);
   assertInside(folder, file);
+  try {
+    if (!lstatSync(file).isFile()) throw new EssayInputError(`${name}.json is not a regular file`);
+  } catch (error) {
+    if (error instanceof EssayInputError) throw error;
+  }
   return file;
 }
 
-/** Keeps the unsaved form between a preview or pin round trip, in drafts/.preview/. */
+/**
+ * Keeps the unsaved form between a preview or pin round trip, in drafts/.preview/.
+ * The size bound is the worst case of the form cap: JSON writes a control character as six chars.
+ */
 export function writeBuffer(root: string, key: string, buffer: Buffer): void {
   const text = JSON.stringify(buffer);
-  assert(text.length <= MAX_SOURCE_CHARS * 2, "the buffer is larger than any essay");
-  writeFileSync(bufferFile(root, key), text);
+  assert(text.length <= MAX_BUFFER_CHARS, "the buffer is larger than any form can produce");
+  const file = bufferFile(root, buffer.place, key);
+  const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    writeFileSync(temp, text, { flag: "wx" });
+    renameSync(temp, file);
+  } finally {
+    rmSync(temp, { force: true });
+  }
 }
 
 function isFields(value: unknown): value is EditorFields {
@@ -302,17 +363,18 @@ function isFields(value: unknown): value is EditorFields {
   return [...OWNED_KEYS, "extra", "body"].every((key) => typeof record[key] === "string");
 }
 
-export function readBuffer(root: string, key: string): Buffer | undefined {
-  if (!isSlug(key)) return undefined;
+export function readBuffer(root: string, place: Place, key: string): Buffer | undefined {
+  if (!isSlug(key) || !isPlace(place)) return undefined;
+  if (isNewKey(key) && place !== "drafts") return undefined;
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(bufferFile(root, key), "utf8"));
+    value = JSON.parse(readFileSync(bufferFile(root, place, key), "utf8"));
   } catch {
     return undefined;
   }
   const record = value as Partial<Buffer> | null;
   if (record === null || typeof record !== "object") return undefined;
-  if (!isPlace(record.place) || !isBase(record.base) || !isFields(record.fields)) return undefined;
+  if (record.place !== place || !isBase(record.base) || !isFields(record.fields)) return undefined;
   return record as Buffer;
 }
 
@@ -344,7 +406,6 @@ export function appendPin(
   return stringify({ ...record, session: { ...sessionRecord, sources } });
 }
 
-/** Removes the preview buffer once its essay is saved. */
 /**
  * Stores the shelf shown "At the moment" in session.book, film and game of the extra YAML.
  * The values are plain strings, so the essay keeps its own copy; a kind with no entry is
@@ -368,8 +429,13 @@ export function appendShelfSnapshot(
   return stringify({ ...record, session: { ...rest, ...copy } });
 }
 
-export function clearBuffer(root: string, key: string): void {
-  rmSync(bufferFile(root, key), { force: true });
+/** Removes the preview buffer once its essay is saved. */
+export function clearBuffer(root: string, place: Place, key: string): void {
+  try {
+    rmSync(bufferFile(root, place, key), { force: true });
+  } catch (error) {
+    if (!(error instanceof EssayInputError)) throw error;
+  }
 }
 
 /** The project root the editor writes under; MYBLOG_ROOT lets a test point it at a scratch folder. */
