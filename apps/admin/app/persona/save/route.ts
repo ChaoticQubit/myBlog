@@ -1,3 +1,4 @@
+import { redirectWithNotice, savedKey } from "../../../lib/notice.ts";
 import {
   approveFact,
   publishVersion,
@@ -6,11 +7,16 @@ import {
   saveVoice,
   setAiEnabled,
 } from "../../../lib/persona.ts";
-import { returnPath } from "../../../lib/request-guard.ts";
 import { connectResolved } from "../../../lib/target.ts";
 import { gate, refuse } from "../../projects/guard.ts";
 
 export const dynamic = "force-dynamic";
+
+const INTENT_DETAIL: Record<string, string> = {
+  voice: "This is a draft: the chat uses it only after you publish it.",
+  fact: "The chat uses a fact only while it is approved.",
+  revoke: "The chat no longer uses that fact.",
+};
 
 /**
  * The one write route of the persona screen. The intent field picks voice, publish, fact,
@@ -60,11 +66,11 @@ export async function POST(request: Request): Promise<Response> {
     return refuse(400, "unknown persona action");
   }
   if (!result.ok && result.status !== undefined) return refuse(result.status, result.reason);
-  const base = returnPath(request.headers.get("referer"), request.headers.get("host") ?? "");
-  const path = base.split("?")[0] ?? "/persona";
-  const notice = result.ok ? "Saved." : `Not saved: ${result.reason}`;
-  return new Response(null, {
-    status: 303,
-    headers: { Location: `${path}?notice=${encodeURIComponent(notice)}` },
-  });
+  if (!result.ok) return redirectWithNotice(request, "/persona", "failed", result.reason);
+  return redirectWithNotice(
+    request,
+    "/persona",
+    savedKey("live", gated.resolved.target),
+    INTENT_DETAIL[String(intent)],
+  );
 }

@@ -23,7 +23,8 @@ import {
 } from "@myblog/content/about";
 import { FrontMatterError } from "@myblog/content/frontmatter";
 import type { Connection } from "@myblog/db/client";
-import { judgeRequest, returnPath } from "./request-guard.ts";
+import { redirectWithNotice, savedKey } from "./notice.ts";
+import { judgeRequest } from "./request-guard.ts";
 import {
   checkDisplayedTarget,
   connectResolved,
@@ -453,7 +454,12 @@ export async function handleProfileSave(
     if (error instanceof RequestError) return refuse(error.status, error.message);
     return refuse(500, "the profile could not be saved");
   }
-  const back = returnPath(request.headers.get("referer"), request.headers.get("host") ?? "");
-  const location = back === "/profile/save" ? "/profile" : back;
-  return new Response(null, { status: 303, headers: { Location: location } });
+  return redirectWithNotice(
+    request,
+    "/profile",
+    savedKey("file", resolved.target),
+    committed === undefined
+      ? undefined
+      : "The contact links are stored in the database and appear in the same build.",
+  );
 }

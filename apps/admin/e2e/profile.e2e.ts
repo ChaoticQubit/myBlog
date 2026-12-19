@@ -61,7 +61,7 @@ test("the owner edits the profile and a contact link, and unknown keys survive",
   await contact(page).getByLabel("Link").fill("https://example.test/");
   await contact(page).getByLabel("Type").selectOption("web");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/profile\?status=saved-file-local/);
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Edited Person");
   await expect(contact(page).getByLabel("Link")).toHaveValue("https://example.test/");
   const file = readFileSync(ABOUT, "utf8");
@@ -159,7 +159,7 @@ test("a file that moved mid-save keeps the typed text and the next save finishes
     page.getByRole("button", { name: "Save" }).click(),
   ]);
   expect(again.status()).toBe(303);
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/profile\?status=saved-file-local/);
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed Person");
   await expect(contact(page).getByLabel("Link")).toHaveValue("https://example.test/");
   expect(readFileSync(ABOUT, "utf8")).toContain("Typed Person");

@@ -1,5 +1,6 @@
-import { PageIntro } from "@myblog/ui/PageIntro";
+import { AdminNotice, PageIntro } from "@myblog/ui/PageIntro";
 import { ProfileForm } from "@myblog/ui/ProfileForm";
+import { readNotice } from "../../lib/notice.ts";
 import {
   CONTACT_KINDS,
   type ContactLink,
@@ -29,7 +30,12 @@ async function loadContacts(): Promise<Contacts> {
   }
 }
 
-export default async function ProfilePage() {
+export default async function ProfilePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string | string[]; detail?: string | string[] }>;
+}) {
+  const notice = readNotice(await searchParams);
   const displayed = currentTarget();
   const state = inspectProfile(contentRoot());
   if (state.state === "unreadable") {
@@ -54,6 +60,7 @@ export default async function ProfilePage() {
       <section>
         <h1>Profile</h1>
         <PageIntro>{INTRO}</PageIntro>
+        {notice ? <AdminNotice testId="notice">{notice}</AdminNotice> : null}
         {"error" in contacts ? (
           <p role="alert">
             Contact links could not be read, so they are not editable: {contacts.error}

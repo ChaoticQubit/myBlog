@@ -547,7 +547,7 @@ describe("contact links against the real database", () => {
       env(),
     );
     expect(again.status).toBe(303);
-    expect(again.headers.get("location")).toBe("/profile");
+    expect(again.headers.get("location")).toStartWith("/profile?status=saved-file-local");
     expect(loadProfile({ root: dir, env: {} }).name).toBe(typed);
   });
 
