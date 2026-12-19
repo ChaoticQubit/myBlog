@@ -10,8 +10,8 @@ export function proxy(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl;
   const canonical = canonicalPath(pathname);
   if (canonical === pathname) return NextResponse.next();
-  const target = request.nextUrl.clone();
-  target.pathname = canonical;
+  const target = new URL(canonical, request.nextUrl.origin);
+  target.search = request.nextUrl.search;
   return NextResponse.redirect(target, 308);
 }
 

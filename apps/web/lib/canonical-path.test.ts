@@ -30,4 +30,29 @@ describe("canonicalPath", () => {
     const once = canonicalPath("/a%2Db%2fc%C3%a9%2e");
     expect(canonicalPath(once)).toBe(once);
   });
+
+  test("collapses any run of leading slashes or backslashes to one slash", () => {
+    expect(canonicalPath("//evil.example/%2D")).toBe("/evil.example/-");
+    expect(canonicalPath("///x")).toBe("/x");
+    expect(canonicalPath("/\\evil.example")).toBe("/evil.example");
+    expect(canonicalPath("\\/x")).toBe("/x");
+    expect(canonicalPath("/\\/\\x")).toBe("/x");
+    expect(canonicalPath("//")).toBe("/");
+    expect(canonicalPath("")).toBe("/");
+  });
+
+  test("keeps inner slashes and encoded slashes untouched", () => {
+    expect(canonicalPath("/a//b")).toBe("/a//b");
+    expect(canonicalPath("/%2F%2Fevil.example")).toBe("/%2F%2Fevil.example");
+    expect(canonicalPath("/%5Cevil.example")).toBe("/%5Cevil.example");
+  });
+
+  test("never returns a protocol-relative or backslash-led path", () => {
+    for (const input of ["//a", "/\\a", "\\\\a", "///", "/", "", "/%2F/a", "//%2D%2D"]) {
+      const out = canonicalPath(input);
+      expect(out.startsWith("/")).toBe(true);
+      expect(out.startsWith("//")).toBe(false);
+      expect(out.startsWith("/\\")).toBe(false);
+    }
+  });
 });
