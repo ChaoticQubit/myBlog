@@ -1,0 +1,176 @@
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { parseDocument } from "yaml";
+import { assertNotProduction } from "../../../fixtures/guard";
+import { FrontMatterError, MAX_FRONT_MATTER_CHARS, MAX_SOURCE_CHARS } from "./frontmatter";
+import { ContentError, type LoadOptions } from "./load";
+
+export type Handle = { readonly label: string; readonly url: string };
+
+export type Profile = {
+  readonly name?: string;
+  readonly shortBio?: string;
+  readonly longBio?: string;
+  readonly handles: readonly Handle[];
+  readonly body: string;
+  readonly unknownKeys: readonly string[];
+  readonly origin: "content" | "fixtures";
+};
+
+const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const CONTROL_CHARS = /\p{Cc}/u;
+const MAX_FILE_BYTES = MAX_SOURCE_CHARS * 4;
+const MAX_ALIASES = 20;
+const MAX_NAME = 100;
+const MAX_SHORT_BIO = 300;
+const MAX_LONG_BIO = 4_000;
+const MAX_HANDLES = 10;
+const MAX_LABEL = 100;
+const MAX_URL = 500;
+const KNOWN_KEYS = ["name", "short_bio", "long_bio", "handles"];
+const KNOWN_HANDLE_KEYS = ["label", "url"];
+
+function fail(field: string, reason: string): never {
+  throw new FrontMatterError(field, reason);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function text(source: Record<string, unknown>, field: string, path: string, max: number): string {
+  const value = source[field];
+  const name = `${path}${field}`;
+  if (typeof value !== "string" || value.trim() === "") fail(name, "must be a non-empty string");
+  if (value.length > max) fail(name, `must be at most ${max} characters`);
+  if (!value.isWellFormed()) fail(name, "must be well-formed Unicode");
+  return value;
+}
+
+function optionalText(
+  source: Record<string, unknown>,
+  field: string,
+  max: number,
+): string | undefined {
+  return source[field] === undefined ? undefined : text(source, field, "", max);
+}
+
+function secureUrl(source: Record<string, unknown>, path: string): string {
+  const field = `${path}url`;
+  const value = text(source, "url", path, MAX_URL);
+  if (CONTROL_CHARS.test(value)) fail(field, "must not hold control characters");
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return fail(field, "must be an https URL");
+  }
+  if (url.protocol !== "https:") fail(field, "must be an https URL");
+  if (url.username !== "" || url.password !== "")
+    fail(field, "must be an https URL without credentials");
+  return value;
+}
+
+function parseHandles(raw: unknown, unknownKeys: string[]): Handle[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return fail("handles", "must be a list");
+  if (raw.length > MAX_HANDLES) fail("handles", `must hold at most ${MAX_HANDLES} handles`);
+  return raw.map((item, index) => {
+    const path = `handles[${index}]`;
+    if (!isRecord(item)) return fail(path, "must be a mapping");
+    for (const key of Object.keys(item)) {
+      if (!KNOWN_HANDLE_KEYS.includes(key)) unknownKeys.push(`${path}.${key}`);
+    }
+    return {
+      label: text(item, "label", `${path}.`, MAX_LABEL),
+      url: secureUrl(item, `${path}.`),
+    };
+  });
+}
+
+function parseYamlBlock(block: string): Record<string, unknown> {
+  if (block.length > MAX_FRONT_MATTER_CHARS) {
+    return fail("block", `exceeds ${MAX_FRONT_MATTER_CHARS} characters`);
+  }
+  const document = parseDocument(block, { schema: "core", merge: false, uniqueKeys: true });
+  const problem = document.errors[0] ?? document.warnings[0];
+  if (problem !== undefined) fail("block", `is not valid YAML: ${problem.message}`);
+  const value: unknown = document.toJS({ maxAliasCount: MAX_ALIASES });
+  if (!isRecord(value)) return fail("block", "must be a YAML mapping");
+  return value;
+}
+
+function parseProfile(source: string, origin: Profile["origin"]): Profile {
+  if (source.length > MAX_SOURCE_CHARS) {
+    throw new Error(`source exceeds ${MAX_SOURCE_CHARS} characters`);
+  }
+  const clean = source.replace(/^\uFEFF/, "");
+  const match = FRONT_MATTER.exec(clean);
+  if (match === null) return fail("block", "is missing");
+  const data = parseYamlBlock(match[1] ?? "");
+  const body = clean.slice(match[0].length).replace(/^\s*\r?\n/, "");
+  const unknownKeys = Object.keys(data).filter((key) => !KNOWN_KEYS.includes(key));
+  const name = text(data, "name", "", MAX_NAME);
+  const shortBio = optionalText(data, "short_bio", MAX_SHORT_BIO);
+  const longBio = optionalText(data, "long_bio", MAX_LONG_BIO);
+  const handles = parseHandles(data.handles, unknownKeys);
+  return {
+    name,
+    ...(shortBio === undefined ? {} : { shortBio }),
+    ...(longBio === undefined ? {} : { longBio }),
+    handles,
+    body,
+    unknownKeys,
+    origin,
+  };
+}
+
+function readProfileFile(root: string, dir: "content" | "fixtures"): string | undefined {
+  const label = `${dir}/about.md`;
+  const path = join(root, dir, "about.md");
+  let real: string;
+  try {
+    real = realpathSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  if (real !== join(realpathSync(root), dir, "about.md")) {
+    throw new ContentError([`${label}: must not be or sit below a symbolic link`]);
+  }
+  try {
+    if (statSync(path).size > MAX_FILE_BYTES) {
+      throw new Error(`file is larger than ${MAX_FILE_BYTES} bytes`);
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
+  } catch (error) {
+    const reason = error instanceof TypeError ? "is not valid UTF-8" : (error as Error).message;
+    throw new ContentError([`${label}: ${reason}`]);
+  }
+}
+
+/**
+ * Read the owner's profile from `content/about.md` under `options.root`.
+ * A missing file is an empty profile and never falls back to a fixture.
+ * `MYBLOG_CONTENT=fixtures` reads `fixtures/about.md` instead and a
+ * production build refuses it. A symbolic link at or above the file, a bad
+ * encoding or an invalid field throws one ContentError naming the file.
+ */
+export function loadProfile(options: LoadOptions): Profile {
+  const env = options.env ?? process.env;
+  const source = env.MYBLOG_CONTENT;
+  if (source !== undefined && source !== "" && source !== "fixtures") {
+    throw new Error(`MYBLOG_CONTENT must be "fixtures" or unset, not ${source}`);
+  }
+  const forced = source === "fixtures";
+  if (forced) assertNotProduction(env);
+  const dir = forced ? "fixtures" : "content";
+  const origin = forced ? "fixtures" : "content";
+  const raw = readProfileFile(options.root, dir);
+  if (raw === undefined) return { handles: [], body: "", unknownKeys: [], origin };
+  try {
+    return parseProfile(raw, origin);
+  } catch (error) {
+    throw new ContentError([`${dir}/about.md: ${(error as Error).message}`]);
+  }
+}
