@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -256,9 +257,42 @@ describe("buffer", () => {
   test("a buffer round trips and refuses a bad key", () => {
     const buffer = { place: "drafts" as const, fields: fields(), base: NO_FILE };
     writeBuffer(root, "new", buffer);
-    expect(readBuffer(root, "new")).toEqual(buffer);
-    expect(readBuffer(root, "missing")).toBeUndefined();
+    expect(readBuffer(root, "drafts", "new")).toEqual(buffer);
+    expect(readBuffer(root, "drafts", "missing")).toBeUndefined();
     expect(() => writeBuffer(root, "../x", buffer)).toThrow();
+  });
+});
+
+describe("buffer identity is place and slug", () => {
+  const sample = (place: "drafts" | "content", body: string) => ({
+    place,
+    fields: fields({ slug: "shared", body }),
+    base: NO_FILE,
+  });
+
+  test("the same slug in two places keeps two buffers", () => {
+    writeBuffer(root, "shared", sample("drafts", "draft text"));
+    writeBuffer(root, "shared", sample("content", "content text"));
+    expect(readBuffer(root, "drafts", "shared")?.fields.body).toBe("draft text");
+    expect(readBuffer(root, "content", "shared")?.fields.body).toBe("content text");
+    clearBuffer(root, "content", "shared");
+    expect(readBuffer(root, "content", "shared")).toBeUndefined();
+    expect(readBuffer(root, "drafts", "shared")?.fields.body).toBe("draft text");
+  });
+
+  test("a buffer whose stored place differs from the requested place is refused", () => {
+    writeBuffer(root, "shared", sample("drafts", "draft text"));
+    const folder = join(root, "drafts", ".preview");
+    renameSync(join(folder, "drafts--shared.json"), join(folder, "content--shared.json"));
+    expect(readBuffer(root, "content", "shared")).toBeUndefined();
+  });
+
+  test("a new key buffer is its own namespace", () => {
+    const key = newKey();
+    writeBuffer(root, key, sample("drafts", "fresh"));
+    expect(readdirSync(join(root, "drafts", ".preview"))).toEqual([`${key}.json`]);
+    expect(readBuffer(root, "drafts", key)?.fields.body).toBe("fresh");
+    expect(() => writeBuffer(root, key, sample("content", "x"))).toThrow();
   });
 });
 
@@ -272,13 +306,13 @@ describe("buffer limits and containment", () => {
   test("a control character body at 70,000 chars is kept", () => {
     const next = buffer("\u0001".repeat(70_000));
     writeBuffer(root, "ctrl", next);
-    expect(readBuffer(root, "ctrl")).toEqual(next);
+    expect(readBuffer(root, "drafts", "ctrl")).toEqual(next);
   });
 
   test("a body of 200,000 quotes is kept", () => {
     const next = buffer('"'.repeat(200_000));
     writeBuffer(root, "quotes", next);
-    expect(readBuffer(root, "quotes")).toEqual(next);
+    expect(readBuffer(root, "drafts", "quotes")).toEqual(next);
   });
 
   test("a buffer past anything the form can produce still trips", () => {
@@ -292,10 +326,10 @@ describe("buffer limits and containment", () => {
     try {
       expect(() => writeBuffer(root, "probe", buffer("x"))).toThrow(EssayInputError);
       expect(readdirSync(outside)).toEqual([]);
-      writeFileSync(join(outside, "probe.json"), "keep");
-      clearBuffer(root, "probe");
-      expect(readFileSync(join(outside, "probe.json"), "utf8")).toBe("keep");
-      expect(readBuffer(root, "probe")).toBeUndefined();
+      writeFileSync(join(outside, "drafts--probe.json"), "keep");
+      clearBuffer(root, "drafts", "probe");
+      expect(readFileSync(join(outside, "drafts--probe.json"), "utf8")).toBe("keep");
+      expect(readBuffer(root, "drafts", "probe")).toBeUndefined();
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
@@ -305,15 +339,15 @@ describe("buffer limits and containment", () => {
     const victim = join(root, "victim.txt");
     writeFileSync(victim, "keep");
     mkdirSync(join(root, "drafts", ".preview"), { recursive: true });
-    symlinkSync(victim, join(root, "drafts", ".preview", "probe.json"));
+    symlinkSync(victim, join(root, "drafts", ".preview", "drafts--probe.json"));
     expect(() => writeBuffer(root, "probe", buffer("x"))).toThrow(EssayInputError);
     expect(readFileSync(victim, "utf8")).toBe("keep");
-    expect(readBuffer(root, "probe")).toBeUndefined();
+    expect(readBuffer(root, "drafts", "probe")).toBeUndefined();
   });
 
   test("a buffer write leaves no temp file", () => {
     writeBuffer(root, "one", buffer("x"));
-    expect(readdirSync(join(root, "drafts", ".preview"))).toEqual(["one.json"]);
+    expect(readdirSync(join(root, "drafts", ".preview"))).toEqual(["drafts--one.json"]);
   });
 
   test("each new essay gets its own key and clearing one keeps the other", () => {
@@ -326,9 +360,9 @@ describe("buffer limits and containment", () => {
     expect(isSlug(a)).toBe(true);
     writeBuffer(root, a, buffer("first"));
     writeBuffer(root, b, buffer("second"));
-    clearBuffer(root, a);
+    clearBuffer(root, "drafts", a);
     expect(existsSync(join(root, "drafts", ".preview", `${a}.json`))).toBe(false);
-    expect(readBuffer(root, b)?.fields.body).toBe("second");
+    expect(readBuffer(root, "drafts", b)?.fields.body).toBe("second");
   });
 });
 

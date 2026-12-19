@@ -47,14 +47,14 @@ describe("every accepted form is kept", () => {
     const body = "\u0001".repeat(70_000);
     const response = await POST(form({ body }));
     expect(response.status).toBe(303);
-    expect(readBuffer(root, "a-draft")?.fields.body).toBe(body);
+    expect(readBuffer(root, "drafts", "a-draft")?.fields.body).toBe(body);
   });
 
   test("a 200,000 char body of quotes previews", async () => {
     const body = '"'.repeat(199_975);
     const response = await POST(form({ body }));
     expect(response.status).toBe(303);
-    expect(readBuffer(root, "a-draft")?.fields.body).toBe(body);
+    expect(readBuffer(root, "drafts", "a-draft")?.fields.body).toBe(body);
   });
 
   test("a conflicting save of a control character body answers 409 and keeps the edits", async () => {
@@ -63,7 +63,7 @@ describe("every accepted form is kept", () => {
     const body = "\u0001".repeat(70_000);
     const response = await POST(form({ intent: "save", body }));
     expect(response.status).toBe(409);
-    const kept = readBuffer(root, "a-draft");
+    const kept = readBuffer(root, "drafts", "a-draft");
     expect(kept?.fields.body).toBe(body);
     expect(kept?.notice?.kind).toBe("error");
   });
@@ -73,14 +73,33 @@ describe("every accepted form is kept", () => {
     const body = '"'.repeat(150_000);
     const response = await POST(form({ intent: "save", body }));
     expect(response.status).toBe(409);
-    expect(readBuffer(root, "a-draft")?.fields.body).toBe(body);
+    expect(readBuffer(root, "drafts", "a-draft")?.fields.body).toBe(body);
   });
 
   test("a save of a body at the form cap is refused and still keeps the edits", async () => {
     const body = '"'.repeat(199_975);
     const response = await POST(form({ intent: "save", body }));
     expect(response.status).toBe(303);
-    expect(readBuffer(root, "a-draft")?.fields.body).toBe(body);
+    expect(readBuffer(root, "drafts", "a-draft")?.fields.body).toBe(body);
+  });
+});
+
+describe("one slug in two places never shares a buffer", () => {
+  test("previewing content/shared leaves the draft preview intact and save stays in drafts", async () => {
+    await POST(form({ key: "shared", slug: "shared", place: "drafts", body: "draft text" }));
+    await POST(form({ key: "shared", slug: "shared", place: "content", body: "content text" }));
+    const draft = readBuffer(root, "drafts", "shared");
+    expect(draft?.fields.body).toBe("draft text");
+    expect(draft?.place).toBe("drafts");
+    expect(draft?.base).toBe(NO_FILE);
+    expect(readBuffer(root, "content", "shared")?.fields.body).toBe("content text");
+    const saved = await POST(
+      form({ key: "shared", slug: "shared", place: "drafts", intent: "save", body: "draft text" }),
+    );
+    expect(saved.status).toBe(303);
+    expect(readFileSync(join(root, "drafts", "shared.md"), "utf8")).toContain("draft text");
+    expect(readBuffer(root, "drafts", "shared")).toBeUndefined();
+    expect(readBuffer(root, "content", "shared")?.fields.body).toBe("content text");
   });
 });
 
@@ -93,8 +112,8 @@ describe("two new essays never share a buffer", () => {
     const saved = await POST(form({ key: a, slug: "first", intent: "save", body: "A text" }));
     expect(saved.status).toBe(303);
     expect(readFileSync(join(root, "drafts", "first.md"), "utf8")).toContain("A text");
-    expect(readBuffer(root, a)).toBeUndefined();
-    expect(readBuffer(root, b)?.fields.body).toBe("B text");
+    expect(readBuffer(root, "drafts", a)).toBeUndefined();
+    expect(readBuffer(root, "drafts", b)?.fields.body).toBe("B text");
   });
 
   test("a new key may carry any slug but the bare key new may not", async () => {
@@ -102,5 +121,10 @@ describe("two new essays never share a buffer", () => {
     expect(ok.status).toBe(303);
     const bad = await POST(form({ key: "new", slug: "other", intent: "preview" }));
     expect(bad.status).toBe(400);
+  });
+
+  test("a new key outside drafts is refused", async () => {
+    const response = await POST(form({ key: newKey(), slug: "other", place: "content" }));
+    expect(response.status).toBe(400);
   });
 });

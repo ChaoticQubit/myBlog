@@ -70,9 +70,9 @@ export default async function EditEssay({ params, searchParams }: Props) {
   if (!isSlug(asked_slug)) notFound();
   const slug = asked_slug === NEW_KEY ? newKey() : asked_slug;
   const root = contentRoot();
-  const buffer = query.preview === "1" ? readBuffer(root, slug) : undefined;
   const asked = query.place;
-  let place: Place = buffer?.place ?? (isPlace(asked) ? asked : "drafts");
+  let place: Place = isNewKey(slug) ? "drafts" : isPlace(asked) ? asked : "drafts";
+  const buffer = query.preview === "1" ? readBuffer(root, place, slug) : undefined;
   let values: EditorValues = BLANK;
   let base = NO_FILE;
   let notice: Notice | undefined = buffer?.notice;

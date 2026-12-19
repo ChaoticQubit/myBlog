@@ -306,8 +306,14 @@ export function listEssays(root: string): EssayRow[] {
   return rows.sort((a, b) => a.place.localeCompare(b.place) || a.slug.localeCompare(b.slug));
 }
 
-function bufferFile(root: string, key: string): string {
+/**
+ * A buffer is identified by place and slug. A new-essay key lives only in drafts and keeps its
+ * own file name; every other key is prefixed with its place, which a slug cannot contain.
+ */
+function bufferFile(root: string, place: Place, key: string): string {
   assert(isSlug(key), "a buffer key must be a slug");
+  assert(isPlace(place), "a buffer place must be a place");
+  if (isNewKey(key)) assert(place === "drafts", "a new essay buffer lives in drafts");
   const dir = placeDir(root, "drafts", true);
   assert(dir !== null, "the drafts folder must resolve");
   const folder = join(dir, ".preview");
@@ -323,10 +329,11 @@ function bufferFile(root: string, key: string): string {
   if (realpathSync(folder) !== folder) {
     throw new EssayInputError("the preview folder is not inside the project");
   }
-  const file = join(folder, `${key}.json`);
+  const name = isNewKey(key) ? key : `${place}--${key}`;
+  const file = join(folder, `${name}.json`);
   assertInside(folder, file);
   try {
-    if (!lstatSync(file).isFile()) throw new EssayInputError(`${key}.json is not a regular file`);
+    if (!lstatSync(file).isFile()) throw new EssayInputError(`${name}.json is not a regular file`);
   } catch (error) {
     if (error instanceof EssayInputError) throw error;
   }
@@ -340,7 +347,7 @@ function bufferFile(root: string, key: string): string {
 export function writeBuffer(root: string, key: string, buffer: Buffer): void {
   const text = JSON.stringify(buffer);
   assert(text.length <= MAX_BUFFER_CHARS, "the buffer is larger than any form can produce");
-  const file = bufferFile(root, key);
+  const file = bufferFile(root, buffer.place, key);
   const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     writeFileSync(temp, text, { flag: "wx" });
@@ -356,17 +363,18 @@ function isFields(value: unknown): value is EditorFields {
   return [...OWNED_KEYS, "extra", "body"].every((key) => typeof record[key] === "string");
 }
 
-export function readBuffer(root: string, key: string): Buffer | undefined {
-  if (!isSlug(key)) return undefined;
+export function readBuffer(root: string, place: Place, key: string): Buffer | undefined {
+  if (!isSlug(key) || !isPlace(place)) return undefined;
+  if (isNewKey(key) && place !== "drafts") return undefined;
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(bufferFile(root, key), "utf8"));
+    value = JSON.parse(readFileSync(bufferFile(root, place, key), "utf8"));
   } catch {
     return undefined;
   }
   const record = value as Partial<Buffer> | null;
   if (record === null || typeof record !== "object") return undefined;
-  if (!isPlace(record.place) || !isBase(record.base) || !isFields(record.fields)) return undefined;
+  if (record.place !== place || !isBase(record.base) || !isFields(record.fields)) return undefined;
   return record as Buffer;
 }
 
@@ -399,9 +407,9 @@ export function appendPin(
 }
 
 /** Removes the preview buffer once its essay is saved. */
-export function clearBuffer(root: string, key: string): void {
+export function clearBuffer(root: string, place: Place, key: string): void {
   try {
-    rmSync(bufferFile(root, key), { force: true });
+    rmSync(bufferFile(root, place, key), { force: true });
   } catch (error) {
     if (!(error instanceof EssayInputError)) throw error;
   }
