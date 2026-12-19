@@ -1,0 +1,4 @@
+{
+  "product": ["apps/**", "packages/**"],
+  "review_into": ["dev"]
+}

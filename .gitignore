@@ -22,3 +22,7 @@ supabase/.branches/
 supabase/.temp/
 .DS_Store
 next-env.d.ts
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+/docs/
