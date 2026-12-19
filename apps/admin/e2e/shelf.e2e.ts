@@ -82,4 +82,24 @@ test.describe("the shelf screen", () => {
     });
     expect(foreign.status()).toBe(403);
   });
+
+  test("an essay snapshots the shown shelf by value", async ({ page }) => {
+    const title = `${PREFIX} snapshot`;
+    const owner = connect("owner_admin");
+    await owner.sql`insert into media_entries (kind, title, private) values ('book', ${title}, false)`;
+    await owner.close();
+    await page.goto("/writing/new");
+    await page.getByLabel("Title", { exact: true }).fill("Snapshot draft");
+    await page.getByLabel("Slug").fill("snapshot-draft");
+    await page.getByLabel("Summary").fill("A summary.");
+    await page.getByLabel("Body (Markdown)").fill("Body.");
+    await page.getByRole("button", { name: "Snapshot shelf" }).click();
+    await expect(page).toHaveURL(/preview=1/);
+    await expect(page.getByLabel(/Other front matter/)).toHaveValue(new RegExp(title));
+    const edit = connect("owner_admin");
+    await edit.sql`update media_entries set title = ${`${PREFIX} renamed`} where title = ${title}`;
+    await edit.close();
+    await page.reload();
+    await expect(page.getByLabel(/Other front matter/)).toHaveValue(new RegExp(title));
+  });
 });

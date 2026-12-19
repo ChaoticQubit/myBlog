@@ -1,7 +1,9 @@
 import { MAX_SOURCE_CHARS } from "@myblog/content/frontmatter";
 import { type PinClientOptions, resolveRef, verifyPin } from "@myblog/content/resolve";
+import { snapshotShelf } from "@myblog/ui/lib/shelf";
 import {
   appendPin,
+  appendShelfSnapshot,
   assembleSource,
   ConflictError,
   clearBuffer,
@@ -16,7 +18,13 @@ import {
   saveEssay,
   writeBuffer,
 } from "../../../lib/essays.ts";
-import { checkDisplayedTarget, currentTarget } from "../../../lib/target.ts";
+import { listPublicMedia } from "../../../lib/shelf.ts";
+import {
+  checkDisplayedTarget,
+  connectResolved,
+  currentTarget,
+  resolveTarget,
+} from "../../../lib/target.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -114,6 +122,21 @@ async function insertPin(
   }
 }
 
+/** Copies the public shelf "At the moment" into the essay's session, by value. */
+async function snapshotIntoEssay(
+  fields: EditorFields,
+): Promise<{ fields: EditorFields; notice: Notice }> {
+  try {
+    const entries = await listPublicMedia(connectResolved(resolveTarget()));
+    const next = { ...fields, extra: appendShelfSnapshot(fields.extra, snapshotShelf(entries)) };
+    assembleSource(next);
+    return { fields: next, notice: { kind: "ok", text: "Shelf snapshot stored in the session." } };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown error";
+    return { fields, notice: { kind: "error", text: `Shelf not snapshotted: ${reason}` } };
+  }
+}
+
 /**
  * Handles every editor button. The proxy has already checked Host and Origin; the form must
  * carry the displayed target. Save writes a file; preview and pin only update the buffer.
@@ -166,6 +189,11 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (intent === "pin") {
     const result = await insertPin(form, fields);
+    writeBuffer(root, key, { place, fields: result.fields, base, notice: result.notice });
+    return redirect(`/writing/${key}?preview=1&place=${place}`);
+  }
+  if (intent === "shelf") {
+    const result = await snapshotIntoEssay(fields);
     writeBuffer(root, key, { place, fields: result.fields, base, notice: result.notice });
     return redirect(`/writing/${key}?preview=1&place=${place}`);
   }

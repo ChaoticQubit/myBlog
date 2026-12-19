@@ -6,6 +6,7 @@ import { parseFrontMatter } from "@myblog/content/frontmatter";
 import { loadEssays } from "@myblog/content/load";
 import {
   appendPin,
+  appendShelfSnapshot,
   assembleSource,
   assertInside,
   ConflictError,
@@ -246,5 +247,34 @@ describe("pins", () => {
     const source = assembleSource(fields({ extra: twice }));
     expect(parseFrontMatter(source).front.session.sources).toHaveLength(2);
     expect(() => appendPin(once, PIN)).toThrow(EssayInputError);
+  });
+});
+
+describe("shelf snapshot", () => {
+  test("stores the shown titles in session where the parser reads them", () => {
+    const extra = appendShelfSnapshot("", { book: "One", film: "Two" });
+    const session = parseFrontMatter(assembleSource(fields({ extra }))).front.session;
+    expect(session.book).toBe("One");
+    expect(session.film).toBe("Two");
+    expect(session.game).toBeUndefined();
+  });
+
+  test("replaces an earlier snapshot, keeps sources, and later input never reaches it", () => {
+    const source = { book: "Old", game: "Gone" };
+    const pinned = appendPin("", PIN);
+    const once = appendShelfSnapshot(pinned, source);
+    source.book = "Changed after";
+    const twice = appendShelfSnapshot(once, { film: "Now" });
+    const session = parseFrontMatter(assembleSource(fields({ extra: twice }))).front.session;
+    expect(session.book).toBeUndefined();
+    expect(session.game).toBeUndefined();
+    expect(session.film).toBe("Now");
+    expect(session.sources).toHaveLength(1);
+    const first = parseFrontMatter(assembleSource(fields({ extra: once }))).front.session;
+    expect(first.book).toBe("Old");
+  });
+
+  test("refuses a session that is not a mapping", () => {
+    expect(() => appendShelfSnapshot("session: nope\n", { book: "x" })).toThrow(EssayInputError);
   });
 });
