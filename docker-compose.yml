@@ -46,11 +46,15 @@ services:
     command:
       - sh
       - -c
-      - cd /work && bun install --frozen-lockfile && cd apps/admin && exec bun --bun next dev -p 4100 -H 0.0.0.0
+      - cd /work && bun install --frozen-lockfile && cd apps/admin && bun --bun next build && exec bun --bun next start -p 4100 -H 0.0.0.0
     ports:
       - "127.0.0.1:4100:4100"
     volumes: *work-volumes
-    environment: *work-environment
+    environment:
+      DATABASE_URL_OWNER_ADMIN: postgres://owner_admin:${OWNER_ADMIN_PASSWORD:-}@db:5432/postgres
+      PROD_OWNER_ADMIN_URL: ${PROD_OWNER_ADMIN_URL:-}
+    networks:
+      - admin
     restart: "no"
 
   db:
@@ -66,6 +70,9 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-}
     ports:
       - "127.0.0.1:54322:5432"
+    networks:
+      - default
+      - admin
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
@@ -94,6 +101,9 @@ services:
       retries: 20
       start_period: 10s
     restart: unless-stopped
+
+networks:
+  admin:
 
 secrets:
   gh_token:

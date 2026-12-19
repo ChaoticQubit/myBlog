@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun --bun next dev -p 4100 -H 127.0.0.1",
+    "serve": "bun --bun next build && bun --bun next start -p 4100 -H 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test:e2e": "bunx playwright test"
   },
