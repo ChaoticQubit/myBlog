@@ -1,4 +1,5 @@
 import { parseDocument } from "yaml";
+import { FootnoteError, type NoteBlock, parseNotes } from "./footnotes";
 import { parsePin, type SourcePin } from "./pin";
 import { RESERVED_SLUGS } from "./reserved";
 
@@ -36,6 +37,7 @@ export type EssayFrontMatter = {
   readonly previousSlugs: readonly string[];
   readonly session: EssaySession;
   readonly updates: readonly EssayUpdate[];
+  readonly notes: readonly NoteBlock[];
   readonly unknownKeys: readonly string[];
 };
 
@@ -86,6 +88,7 @@ const KNOWN_KEYS = [
   "previous_slugs",
   "session",
   "updates",
+  "notes",
 ];
 const KNOWN_SESSION_KEYS = ["sources", "book", "film", "game", "note"];
 const KNOWN_SOURCE_KEYS = ["id", "primary", "repository", "commit", "path", "lines", "label"];
@@ -340,6 +343,23 @@ function parseUpdates(raw: unknown, unknownKeys: string[]): EssayUpdate[] {
   return updates;
 }
 
+function parseEssayNotes(raw: unknown, session: EssaySession, unknownKeys: string[]): NoteBlock[] {
+  let notes: NoteBlock[];
+  try {
+    notes = parseNotes(raw, unknownKeys);
+  } catch (error) {
+    if (error instanceof FootnoteError) fail(error.field, error.reason);
+    throw error;
+  }
+  const pinned = new Set(session.sources.map((pin) => pin.id));
+  notes.forEach((note, index) => {
+    if (note.kind === "source" && !pinned.has(note.source)) {
+      fail(`notes[${index}].source`, `names ${note.source}, which is not a pinned source`);
+    }
+  });
+  return notes;
+}
+
 function parseYamlBlock(block: string): Record<string, unknown> {
   if (block.length > MAX_FRONT_MATTER_CHARS) {
     throw new FrontMatterError("block", `exceeds ${MAX_FRONT_MATTER_CHARS} characters`);
@@ -420,6 +440,7 @@ export function parseFrontMatter(source: string, options: ParseOptions = {}): Pa
   if (previousSlugs.some((old) => RESERVED_SLUGS.has(old))) {
     fail("previous_slugs", "must not list a reserved word");
   }
+  const session = parseSession(data.session, unknownKeys);
   const front: EssayFrontMatter = {
     title: resolveTitle(data, body, options),
     slug,
@@ -430,8 +451,9 @@ export function parseFrontMatter(source: string, options: ParseOptions = {}): Pa
     ...(updated === undefined ? {} : { updated }),
     projects: slugList(data, "projects"),
     previousSlugs,
-    session: parseSession(data.session, unknownKeys),
+    session,
     updates: parseUpdates(data.updates, unknownKeys),
+    notes: parseEssayNotes(data.notes, session, unknownKeys),
     unknownKeys,
   };
   return { front, body };

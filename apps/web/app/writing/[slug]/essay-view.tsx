@@ -1,6 +1,8 @@
+import { footnoteIdsOf, resolveNotes } from "@myblog/content/footnotes";
 import { calendarDay, type EssayFrontMatter } from "@myblog/content/frontmatter";
 import { commitUrl, pinUrl } from "@myblog/content/pin";
 import { FocusToggle } from "@myblog/ui/FocusToggle";
+import { FootnoteLayer } from "@myblog/ui/Footnote";
 import { SessionAside, type SessionSource } from "@myblog/ui/SessionAside";
 
 const SHORT_SHA_LENGTH = 7;
@@ -44,6 +46,7 @@ export function EssayView({ front, html }: EssayViewProps) {
     session.sources.length > 0 ||
     Boolean(session.book || session.film || session.game || session.note) ||
     project !== undefined;
+  const notes = resolveNotes(front.notes, footnoteIdsOf(html), front.session.sources);
   const date = front.date === undefined ? undefined : calendarDay(front.date);
   return (
     <article id="essay" className="reading" data-focus="context">
@@ -65,7 +68,10 @@ export function EssayView({ front, html }: EssayViewProps) {
         ) : null}
       </header>
       <div className={hasMargin ? "reading-layout" : "reading-layout reading-solo"}>
-        <div className="reading-body prose" dangerouslySetInnerHTML={{ __html: html }} />
+        <div className="reading-body prose">
+          <div className="prose-html" dangerouslySetInnerHTML={{ __html: html }} />
+          <FootnoteLayer rootId="essay" notes={notes} />
+        </div>
         {hasMargin ? (
           <SessionAside
             id="session"
