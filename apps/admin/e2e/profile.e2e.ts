@@ -33,6 +33,10 @@ test.afterAll(async () => {
   rmSync(TARGET_FILE, { force: true });
 });
 
+function contact(page: Page) {
+  return page.getByRole("group", { name: "Contact link 1", exact: true });
+}
+
 test.beforeEach(() => {
   writeFileSync(TARGET_FILE, "local\n");
   rmSync(CONTENT_ROOT, { recursive: true, force: true });
@@ -45,15 +49,21 @@ test("the owner edits the profile and a contact link, and unknown keys survive",
 }) => {
   await page.goto("/profile");
   await page.getByLabel("Name", { exact: true }).fill("Edited Person");
-  await page.getByLabel("Handle 1 label").fill("Site");
-  await page.getByLabel("Handle 1 url").fill("https://example.test/me");
-  await page.getByLabel("Contact 1 label").fill("Site");
-  await page.getByLabel("Contact 1 url").fill("https://example.test/");
-  await page.getByLabel("Contact 1 kind").selectOption("web");
+  await page
+    .getByRole("group", { name: "Handle 1", exact: true })
+    .getByLabel("Text shown on the site")
+    .fill("Site");
+  await page
+    .getByRole("group", { name: "Handle 1", exact: true })
+    .getByLabel("Link")
+    .fill("https://example.test/me");
+  await contact(page).getByLabel("Text shown on the site").fill("Site");
+  await contact(page).getByLabel("Link").fill("https://example.test/");
+  await contact(page).getByLabel("Type").selectOption("web");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/profile\?status=saved-file-local/);
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Edited Person");
-  await expect(page.getByLabel("Contact 1 url")).toHaveValue("https://example.test/");
+  await expect(contact(page).getByLabel("Link")).toHaveValue("https://example.test/");
   const file = readFileSync(ABOUT, "utf8");
   expect(file).toContain('name: "Edited Person"');
   expect(file).toContain("keep_me: yes");
@@ -128,8 +138,8 @@ async function saveWhileLocked(page: Page, change: () => void) {
 async function typeProfile(page: Page) {
   await page.goto("/profile");
   await page.getByLabel("Name", { exact: true }).fill("Typed Person");
-  await page.getByLabel("Contact 1 label").fill("Site");
-  await page.getByLabel("Contact 1 url").fill("https://example.test/");
+  await contact(page).getByLabel("Text shown on the site").fill("Site");
+  await contact(page).getByLabel("Link").fill("https://example.test/");
 }
 
 test("a file that moved mid-save keeps the typed text and the next save finishes it", async ({
@@ -142,16 +152,16 @@ test("a file that moved mid-save keeps the typed text and the next save finishes
   expect(response.status()).toBe(409);
   await expect(page.getByRole("alert")).toContainText("contact links were saved");
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed Person");
-  await expect(page.getByLabel("Contact 1 url")).toHaveValue("https://example.test/");
+  await expect(contact(page).getByLabel("Link")).toHaveValue("https://example.test/");
   expect(readFileSync(ABOUT, "utf8")).toContain("Moved on disk");
   const [again] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/profile/save")),
     page.getByRole("button", { name: "Save" }).click(),
   ]);
   expect(again.status()).toBe(303);
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/profile\?status=saved-file-local/);
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed Person");
-  await expect(page.getByLabel("Contact 1 url")).toHaveValue("https://example.test/");
+  await expect(contact(page).getByLabel("Link")).toHaveValue("https://example.test/");
   expect(readFileSync(ABOUT, "utf8")).toContain("Typed Person");
 });
 
@@ -164,7 +174,7 @@ test("a file that cannot be written answers 500 with the typed text kept", async
   expect(response.status()).toBe(500);
   await expect(page.getByRole("alert")).toContainText("contact links were saved");
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Typed Person");
-  await expect(page.getByLabel("Contact 1 url")).toHaveValue("https://example.test/");
+  await expect(contact(page).getByLabel("Link")).toHaveValue("https://example.test/");
   const { sql } = connect("owner_admin");
   const rows = await sql`select url from contact_links where url = 'https://example.test/'`;
   expect(rows.length).toBe(1);

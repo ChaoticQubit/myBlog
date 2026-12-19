@@ -1,4 +1,6 @@
 import type { AdminState } from "./AdminFrame";
+import { CheckField, Field } from "./Field";
+import { AdminNotice, PageIntro } from "./PageIntro";
 import { TargetForm } from "./TargetForm";
 
 export type CuratedProject = {
@@ -42,19 +44,29 @@ export function ProjectCurator({
   return (
     <section className="project-curator">
       <h1>Projects</h1>
-      {notice ? <p role="status">{notice}</p> : null}
+      <PageIntro>
+        Your GitHub repositories, as projects. Choose which ones the public Projects page lists,
+        their order, and which appear first on the home page.
+      </PageIntro>
+      {notice ? <AdminNotice>{notice}</AdminNotice> : null}
       <TargetForm action={syncAction} displayedTarget={displayedTarget} className="project-sync">
-        <label>
-          GitHub login
-          <input
-            type="text"
-            name="login"
-            required
-            maxLength={39}
-            autoComplete="off"
-            defaultValue={defaultLogin ?? ""}
-          />
-        </label>
+        <Field
+          label="GitHub login"
+          hint="Your GitHub user name. Sync copies your public repositories here; new ones start hidden."
+        >
+          {(control) => (
+            <input
+              {...control}
+              type="text"
+              name="login"
+              required
+              maxLength={39}
+              autoComplete="off"
+              defaultValue={defaultLogin ?? ""}
+              placeholder="your-github-name"
+            />
+          )}
+        </Field>
         <button type="submit">Sync public repositories</button>
       </TargetForm>
       {projects.length === 0 ? <p>No projects yet. Sync to list your repositories.</p> : null}
@@ -75,53 +87,91 @@ export function ProjectCurator({
               className="project-curate"
             >
               <input type="hidden" name="id" value={project.id} />
-              <label>
-                Site slug
-                <input
-                  type="text"
-                  name="slug"
-                  defaultValue={project.slug}
-                  required
-                  maxLength={80}
-                />
-              </label>
-              <label>
-                Position
-                <input
-                  type="number"
-                  name="position"
-                  defaultValue={project.position}
-                  min={0}
-                  max={9999}
-                  required
-                />
-              </label>
-              <label>
-                <input type="checkbox" name="hidden" defaultChecked={project.hidden} />
-                Hidden
-              </label>
-              <label>
-                <input type="checkbox" name="featured" defaultChecked={project.featured} />
-                Featured on home
-              </label>
-              <label>
-                Title override
-                <input
-                  type="text"
-                  name="titleOverride"
-                  defaultValue={project.titleOverride ?? ""}
-                  maxLength={120}
-                />
-              </label>
-              <label>
-                Description override
-                <textarea
-                  name="summaryOverride"
-                  defaultValue={project.summaryOverride ?? ""}
-                  maxLength={500}
-                  rows={3}
-                />
-              </label>
+              <Field
+                label="Site slug"
+                hint="The project's web address: /projects/ followed by this. Lowercase letters, numbers and dashes."
+              >
+                {(control) => (
+                  <input
+                    {...control}
+                    type="text"
+                    name="slug"
+                    defaultValue={project.slug}
+                    required
+                    maxLength={80}
+                    placeholder="my-project"
+                  />
+                )}
+              </Field>
+              <Field
+                label="Position"
+                hint="A whole number from 0 to 9999. Lower numbers are listed first."
+              >
+                {(control) => (
+                  <input
+                    {...control}
+                    type="number"
+                    name="position"
+                    defaultValue={project.position}
+                    min={0}
+                    max={9999}
+                    required
+                  />
+                )}
+              </Field>
+              <CheckField label="Hidden" hint="Tick to keep this project off the public site.">
+                {(control) => (
+                  <input
+                    {...control}
+                    type="checkbox"
+                    name="hidden"
+                    defaultChecked={project.hidden}
+                  />
+                )}
+              </CheckField>
+              <CheckField
+                label="Featured on home"
+                hint="Lists this project before the others on the home page."
+              >
+                {(control) => (
+                  <input
+                    {...control}
+                    type="checkbox"
+                    name="featured"
+                    defaultChecked={project.featured}
+                  />
+                )}
+              </CheckField>
+              <Field
+                label="Title override"
+                hint="Optional. Replaces the repository name as the project's title."
+              >
+                {(control) => (
+                  <input
+                    {...control}
+                    type="text"
+                    name="titleOverride"
+                    defaultValue={project.titleOverride ?? ""}
+                    maxLength={120}
+                    placeholder="A friendlier name"
+                  />
+                )}
+              </Field>
+              <Field
+                label="Description override"
+                hint="Optional, at most 500 characters. Replaces the GitHub description."
+              >
+                {(control) => (
+                  <textarea
+                    {...control}
+                    name="summaryOverride"
+                    defaultValue={project.summaryOverride ?? ""}
+                    maxLength={500}
+                    rows={3}
+                    placeholder="One or two sentences about what this project is."
+                  />
+                )}
+              </Field>
               <button type="submit">Save</button>
             </TargetForm>
           </li>

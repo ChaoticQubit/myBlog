@@ -1,4 +1,6 @@
 import type { AdminState } from "./AdminFrame";
+import { CheckField, Field } from "./Field";
+import { AdminNotice, PageIntro } from "./PageIntro";
 import { TargetForm } from "./TargetForm";
 
 export type EditableVersion = {
@@ -52,30 +54,81 @@ const STATUS_LABELS: Record<EditableFact["status"], string> = {
 function FactFields({ fact }: { fact?: EditableFact }) {
   return (
     <>
-      <label>
-        Public-safe label
-        <input type="text" name="label" defaultValue={fact?.label ?? ""} required maxLength={200} />
-      </label>
-      <label>
-        Fact
-        <textarea name="body" defaultValue={fact?.body ?? ""} required maxLength={2000} rows={3} />
-      </label>
-      <label>
-        Source
-        <input type="text" name="source" defaultValue={fact?.source ?? ""} maxLength={300} />
-      </label>
-      <label>
-        Effective from
-        <input type="date" name="effectiveFrom" defaultValue={fact?.effectiveFrom ?? ""} />
-      </label>
-      <label>
-        Effective until
-        <input type="date" name="effectiveTo" defaultValue={fact?.effectiveTo ?? ""} />
-      </label>
-      <label>
-        Expires on
-        <input type="date" name="expiresOn" defaultValue={fact?.expiresOn ?? ""} />
-      </label>
+      <Field
+        label="Public-safe label"
+        hint="A short title for the fact. The chat may show it to visitors as a citation, so keep it safe to publish."
+      >
+        {(control) => (
+          <input
+            {...control}
+            type="text"
+            name="label"
+            defaultValue={fact?.label ?? ""}
+            required
+            maxLength={200}
+            placeholder="Where I live"
+          />
+        )}
+      </Field>
+      <Field
+        label="Fact"
+        hint="One plain statement the chat may repeat as true, at most 2000 characters."
+      >
+        {(control) => (
+          <textarea
+            {...control}
+            name="body"
+            defaultValue={fact?.body ?? ""}
+            required
+            maxLength={2000}
+            rows={3}
+            placeholder="I live in a small town and work from home."
+          />
+        )}
+      </Field>
+      <Field
+        label="Source"
+        hint="Optional. Where this comes from, such as a link or a document name."
+      >
+        {(control) => (
+          <input
+            {...control}
+            type="text"
+            name="source"
+            defaultValue={fact?.source ?? ""}
+            maxLength={300}
+            placeholder="https://example.com/where-this-is-written"
+          />
+        )}
+      </Field>
+      <Field label="Effective from" hint="Optional. The chat uses the fact only from this date.">
+        {(control) => (
+          <input
+            {...control}
+            type="date"
+            name="effectiveFrom"
+            defaultValue={fact?.effectiveFrom ?? ""}
+          />
+        )}
+      </Field>
+      <Field
+        label="Effective until"
+        hint="Optional. The chat stops using the fact after this date."
+      >
+        {(control) => (
+          <input
+            {...control}
+            type="date"
+            name="effectiveTo"
+            defaultValue={fact?.effectiveTo ?? ""}
+          />
+        )}
+      </Field>
+      <Field label="Expires on" hint="Optional. After this date the chat no longer uses the fact.">
+        {(control) => (
+          <input {...control} type="date" name="expiresOn" defaultValue={fact?.expiresOn ?? ""} />
+        )}
+      </Field>
     </>
   );
 }
@@ -90,15 +143,23 @@ export function PersonaEditor(props: Props) {
   return (
     <section className="shelf-editor persona-editor">
       <h1>Persona</h1>
-      {notice ? <p role="status">{notice}</p> : null}
+      <PageIntro>
+        How the chat on the public site answers visitors: its voice, the facts it may use and an on
+        or off switch. Changes reach the chat without a new build.
+      </PageIntro>
+      {notice ? <AdminNotice>{notice}</AdminNotice> : null}
 
       <h2>Public AI answers</h2>
       <TargetForm action={saveAction} displayedTarget={displayedTarget} className="persona-ai">
         <input type="hidden" name="intent" value="ai" />
-        <label>
-          <input type="checkbox" name="enabled" defaultChecked={aiEnabled} />
-          AI answers on
-        </label>
+        <CheckField
+          label="AI answers on"
+          hint="When this is off, the public chat does not answer visitors' questions."
+        >
+          {(control) => (
+            <input {...control} type="checkbox" name="enabled" defaultChecked={aiEnabled} />
+          )}
+        </CheckField>
         <button type="submit">Save AI setting</button>
       </TargetForm>
 
@@ -113,33 +174,51 @@ export function PersonaEditor(props: Props) {
         <input type="hidden" name="intent" value="voice" />
         <input type="hidden" name="id" value={draft?.id ?? ""} />
         <input type="hidden" name="version" value={draft?.version ?? ""} />
-        <label>
-          Voice
-          <textarea
-            name="voice"
-            defaultValue={draft?.voice ?? published?.voice ?? ""}
-            required
-            maxLength={2000}
-            rows={3}
-          />
-        </label>
-        <label>
-          Voice examples, one per line
-          <textarea
-            name="styleExamples"
-            defaultValue={(draft?.styleExamples ?? published?.styleExamples ?? []).join("\n")}
-            rows={4}
-          />
-        </label>
-        <label>
-          Boundaries
-          <textarea
-            name="boundaries"
-            defaultValue={draft?.boundaries ?? published?.boundaries ?? ""}
-            maxLength={1000}
-            rows={2}
-          />
-        </label>
+        <Field
+          label="Voice"
+          hint="How the chat should sound, in a sentence or two. It sets style only and adds no facts."
+        >
+          {(control) => (
+            <textarea
+              {...control}
+              name="voice"
+              defaultValue={draft?.voice ?? published?.voice ?? ""}
+              required
+              maxLength={2000}
+              rows={3}
+              placeholder="Warm, plain and a little dry. Short sentences."
+            />
+          )}
+        </Field>
+        <Field
+          label="Voice examples, one per line"
+          hint="A few sentences in your own voice, one per line. They shape tone only."
+        >
+          {(control) => (
+            <textarea
+              {...control}
+              name="styleExamples"
+              defaultValue={(draft?.styleExamples ?? published?.styleExamples ?? []).join("\n")}
+              rows={4}
+              placeholder="Happy to help. Here is what I know."
+            />
+          )}
+        </Field>
+        <Field
+          label="Boundaries"
+          hint="Topics the chat must decline, for example private life. Optional."
+        >
+          {(control) => (
+            <textarea
+              {...control}
+              name="boundaries"
+              defaultValue={draft?.boundaries ?? published?.boundaries ?? ""}
+              maxLength={1000}
+              rows={2}
+              placeholder="Do not discuss my family or my address."
+            />
+          )}
+        </Field>
         <button type="submit">Save draft</button>
       </TargetForm>
       {draft ? (
@@ -156,10 +235,21 @@ export function PersonaEditor(props: Props) {
 
       <h2>Preview</h2>
       <form method="get" action="/persona" className="persona-preview">
-        <label>
-          Ask the fake provider
-          <input type="text" name="ask" defaultValue={props.question ?? ""} maxLength={500} />
-        </label>
+        <Field
+          label="Ask the fake provider"
+          hint="Type a visitor's question to see how the chat would answer from your approved facts. No AI model is called here."
+        >
+          {(control) => (
+            <input
+              {...control}
+              type="text"
+              name="ask"
+              defaultValue={props.question ?? ""}
+              maxLength={500}
+              placeholder="Where does Sample Person live?"
+            />
+          )}
+        </Field>
         <button type="submit">Preview</button>
       </form>
       {props.preview ? (
@@ -174,7 +264,9 @@ export function PersonaEditor(props: Props) {
         <input type="hidden" name="intent" value="fact" />
         <input type="hidden" name="id" value="" />
         <FactFields />
-        <p>New facts start private and are never used until you approve them.</p>
+        <p className="field-hint">
+          New facts start private and are never used until you approve them.
+        </p>
         <button type="submit">Add fact</button>
       </TargetForm>
 
@@ -197,7 +289,7 @@ export function PersonaEditor(props: Props) {
                   <input type="hidden" name="id" value={fact.id} />
                   <input type="hidden" name="version" value={fact.version} />
                   <FactFields fact={fact} />
-                  <p>Saving an edit withdraws an earlier approval.</p>
+                  <p className="field-hint">Saving an edit withdraws an earlier approval.</p>
                   <button type="submit">Save fact</button>
                 </TargetForm>
                 {fact.status === "private" ? (
@@ -209,10 +301,12 @@ export function PersonaEditor(props: Props) {
                     <input type="hidden" name="intent" value="approve" />
                     <input type="hidden" name="id" value={fact.id} />
                     <input type="hidden" name="version" value={fact.version} />
-                    <label>
-                      <input type="checkbox" name="allow" />
-                      Allow in public AI answers
-                    </label>
+                    <CheckField
+                      label="Allow in public AI answers"
+                      hint="Tick to let the chat use this fact. Without it the fact stays private."
+                    >
+                      {(control) => <input {...control} type="checkbox" name="allow" />}
+                    </CheckField>
                     <button type="submit">Approve</button>
                   </TargetForm>
                 ) : null}

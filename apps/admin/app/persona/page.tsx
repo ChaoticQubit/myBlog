@@ -1,5 +1,6 @@
 import { fakeProvider, groundedPreview } from "@myblog/persona/preview";
 import { PersonaEditor, type PreviewResult } from "@myblog/ui/PersonaEditor";
+import { readNotice } from "../../lib/notice.ts";
 import { loadPersona, previewRows } from "../../lib/persona.ts";
 import { connectResolved, resolveTarget } from "../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
@@ -15,10 +16,14 @@ const MAX_ASK = 500;
 export default async function PersonaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ notice?: string | string[]; ask?: string | string[] }>;
+  searchParams: Promise<{
+    status?: string | string[];
+    detail?: string | string[];
+    ask?: string | string[];
+  }>;
 }) {
   const params = await searchParams;
-  const notice = typeof params.notice === "string" ? params.notice.slice(0, 300) : undefined;
+  const notice = readNotice(params);
   const question = typeof params.ask === "string" ? params.ask.slice(0, MAX_ASK) : undefined;
   let resolved: ReturnType<typeof resolveTarget>;
   try {

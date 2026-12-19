@@ -3,7 +3,13 @@ import { TargetForm } from "./TargetForm";
 
 export type AdminTarget = "local" | "prod";
 export type AdminState = AdminTarget | "invalid";
-export type AdminNavItem = { slug: string; label: string };
+export type AdminNavItem = { slug: string; label: string; description?: string };
+
+const TARGET_HINT: Record<AdminState, string> = {
+  local: "Local: saves go to the database on this computer, which only the local preview reads.",
+  prod: "Production: saves go to the live database that the public site is built from.",
+  invalid: "The target file is unreadable, so every write is refused until you reset it.",
+};
 
 type Props = {
   target: AdminState;
@@ -43,7 +49,12 @@ export function AdminFrame({ target, error, sections, switchPath, children }: Pr
         <TargetForm action={switchPath} displayedTarget={target} className="admin-switch">
           <span className="admin-target">Target: {target}</span>
           <input type="hidden" name="target" value={next} />
-          <button type="submit">{label}</button>
+          <button type="submit" aria-describedby="admin-target-hint">
+            {label}
+          </button>
+          <p id="admin-target-hint" className="admin-target-hint">
+            {TARGET_HINT[target]}
+          </p>
         </TargetForm>
       </header>
       <main className="admin-main">

@@ -1,6 +1,6 @@
 import { afterPublicSave } from "../../../lib/deploy.ts";
+import { redirectWithNotice, savedKey } from "../../../lib/notice.ts";
 import { curateProject } from "../../../lib/projects.ts";
-import { returnPath } from "../../../lib/request-guard.ts";
 import { afterProjectSave } from "../../../lib/search-prune.ts";
 import { connectResolved } from "../../../lib/target.ts";
 import { gate } from "../guard.ts";
@@ -22,15 +22,12 @@ export async function POST(request: Request): Promise<Response> {
     titleOverride: form.get("titleOverride"),
     summaryOverride: form.get("summaryOverride"),
   });
-  if (result.ok) {
-    afterPublicSave(gated.resolved);
-    await afterProjectSave(connection);
-  }
-  const base = returnPath(request.headers.get("referer"), request.headers.get("host") ?? "");
-  const path = base.split("?")[0] ?? "/projects";
-  const notice = result.ok ? "Saved." : `Not saved: ${result.reason}`;
-  return new Response(null, {
-    status: 303,
-    headers: { Location: `${path}?notice=${encodeURIComponent(notice)}` },
-  });
+  if (!result.ok) return redirectWithNotice(request, "/projects", "failed", result.reason);
+  const deploy = afterPublicSave(gated.resolved);
+  await afterProjectSave(connection);
+  return redirectWithNotice(
+    request,
+    "/projects",
+    savedKey("database", gated.resolved.target, deploy),
+  );
 }

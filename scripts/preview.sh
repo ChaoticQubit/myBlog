@@ -6,17 +6,22 @@ export MYBLOG_GIT_COMMON
 compose() { docker compose --profile supabase --profile preview --profile admin "$@"; }
 
 content=fixtures
+shows="sample data (fixtures); run scripts/preview.sh --real to show your own content"
 for arg in "$@"; do
   case "$arg" in
     --stop)
       compose stop web admin
       exit 0
       ;;
-    --real) content= ;;
+    --real)
+      content=
+      shows="your content (from the database and content/); run scripts/preview.sh to show sample data again"
+      ;;
     *) echo "usage: scripts/preview.sh [--real | --stop]" >&2; exit 2 ;;
   esac
 done
 export MYBLOG_CONTENT=$content
+echo "preview will show: $shows"
 
 fill_env() {
   umask 077
@@ -54,4 +59,5 @@ until line=$(compose logs --no-log-prefix admin 2>/dev/null | grep '^admin: open
   sleep 5
 done
 echo "site: http://127.0.0.1:3000"
+echo "showing: $shows"
 echo "$line"

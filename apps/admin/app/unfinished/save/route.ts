@@ -1,4 +1,5 @@
-import { judgeRequest, returnPath } from "../../../lib/request-guard.ts";
+import { redirectWithNotice, savedKey } from "../../../lib/notice.ts";
+import { judgeRequest } from "../../../lib/request-guard.ts";
 import { checkDisplayedTarget, currentTarget } from "../../../lib/target.ts";
 import {
   ConflictError,
@@ -12,6 +13,12 @@ import {
 } from "../../../lib/unfinished-store.ts";
 
 export const dynamic = "force-dynamic";
+
+const ACTION_DETAIL: Record<string, string> = {
+  create: "The new entry starts hidden; Publish it to put it on the Unfinished page.",
+  publish: "The entry is now published.",
+  withdraw: "The entry is now hidden from the public site.",
+};
 
 function refuse(status: number, message: string): Response {
   return new Response(message, { status, headers: { "Content-Type": "text/plain" } });
@@ -61,6 +68,6 @@ export async function POST(request: Request): Promise<Response> {
     if (error instanceof StoreError) return refuse(422, error.message);
     throw error;
   }
-  const location = returnPath(request.headers.get("referer"), host ?? "");
-  return new Response(null, { status: 303, headers: { Location: location } });
+  const saved = savedKey("file", currentTarget() === "prod" ? "prod" : "local");
+  return redirectWithNotice(request, "/unfinished", saved, ACTION_DETAIL[action]);
 }

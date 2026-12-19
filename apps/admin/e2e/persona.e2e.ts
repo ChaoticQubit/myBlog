@@ -48,7 +48,7 @@ test.describe("the persona screen", () => {
       .getByLabel("Fact", { exact: true })
       .fill("Sample note: the garden has twelve sample tomatoes.");
     await add.getByRole("button", { name: "Add fact" }).click();
-    await expect(page.getByRole("status")).toHaveText("Saved.");
+    await expect(page.getByRole("status")).toContainText("Saved to the local database");
 
     const item = page.locator("li[data-fact]").filter({ hasText: PREFIX });
     await expect(item.getByRole("heading", { level: 2 })).toHaveText(label);
@@ -70,7 +70,7 @@ test.describe("the persona screen", () => {
     const approve = page.locator("li[data-fact] form.persona-approve").first();
     await approve.getByLabel("Allow in public AI answers").check();
     await approve.getByRole("button", { name: "Approve" }).click();
-    await expect(page.getByRole("status")).toHaveText("Saved.");
+    await expect(page.getByRole("status")).toContainText("Saved to the local database");
     await expect(page.locator("li[data-fact] [data-status]").first()).toHaveAttribute(
       "data-status",
       "approved",
@@ -87,7 +87,7 @@ test.describe("the persona screen", () => {
       .first()
       .getByRole("button", { name: "Revoke" })
       .click();
-    await expect(page.getByRole("status")).toHaveText("Saved.");
+    await expect(page.getByRole("status")).toContainText("Saved to the local database");
     await expect(page.locator("li[data-fact] [data-status]").first()).toHaveAttribute(
       "data-status",
       "revoked",
@@ -107,17 +107,17 @@ test.describe("the persona screen", () => {
     await voice.getByLabel("Voice", { exact: true }).fill(`${PREFIX} voice`);
     await voice.getByLabel("Voice examples, one per line").fill("Sample one\nSample two");
     await voice.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.getByRole("status")).toHaveText("Saved.");
+    await expect(page.getByRole("status")).toContainText("Saved to the local database");
     await page
       .locator("form.persona-publish")
       .getByRole("button", { name: "Publish draft" })
       .click();
-    await expect(page.getByRole("status")).toHaveText("Saved.");
+    await expect(page.getByRole("status")).toContainText("Saved to the local database");
     await expect(page.getByText("Published 20")).toBeVisible();
 
     await page.getByLabel("AI answers on").check();
     await page.getByRole("button", { name: "Save AI setting" }).click();
-    await expect(page.getByRole("status")).toHaveText("Saved.");
+    await expect(page.getByRole("status")).toContainText("Saved to the local database");
     await expect(page.getByLabel("AI answers on")).toBeChecked();
   });
 

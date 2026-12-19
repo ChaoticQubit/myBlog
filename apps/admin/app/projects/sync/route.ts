@@ -1,20 +1,11 @@
 import { afterPublicSave } from "../../../lib/deploy.ts";
 import { syncRepositories } from "../../../lib/github-sync.ts";
-import { returnPath } from "../../../lib/request-guard.ts";
+import { redirectWithNotice, savedKey } from "../../../lib/notice.ts";
 import { afterProjectSave } from "../../../lib/search-prune.ts";
 import { connectResolved } from "../../../lib/target.ts";
 import { gate, refuse } from "../guard.ts";
 
 export const dynamic = "force-dynamic";
-
-function back(request: Request, notice: string): Response {
-  const base = returnPath(request.headers.get("referer"), request.headers.get("host") ?? "");
-  const path = base.split("?")[0] ?? "/projects";
-  return new Response(null, {
-    status: 303,
-    headers: { Location: `${path}?notice=${encodeURIComponent(notice)}` },
-  });
-}
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost"]);
 
@@ -49,11 +40,15 @@ export async function POST(request: Request): Promise<Response> {
     login: login.trim(),
     baseUrl: testGithubBase(process.env),
   });
-  if (result.status === "failed") return back(request, `Sync failed: ${result.error}`);
-  afterPublicSave(gated.resolved);
+  if (result.status === "failed") {
+    return redirectWithNotice(request, "/projects", "failed", `Sync failed: ${result.error}`);
+  }
+  const deploy = afterPublicSave(gated.resolved);
   await afterProjectSave(connection);
-  return back(
+  return redirectWithNotice(
     request,
+    "/projects",
+    savedKey("database", gated.resolved.target, deploy),
     `Synced ${result.fetched} repositories: ${result.created} new, ${result.missing} no longer public, ${result.skipped} skipped.`,
   );
 }

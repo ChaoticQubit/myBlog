@@ -1,22 +1,15 @@
 import { join } from "node:path";
 import { loadResume } from "@myblog/content/resume";
+import { Field } from "@myblog/ui/Field";
+import { AdminNotice, PageIntro } from "@myblog/ui/PageIntro";
 import { TargetForm } from "@myblog/ui/TargetForm";
+import { noticeText } from "../../lib/notice.ts";
 import { compareResume, readDeclared } from "../../lib/resume-check.ts";
 import { activeSummary, listVersions } from "../../lib/resume-store.ts";
 import { connectResolved, currentTarget, resolveTarget } from "../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
 
 export const dynamic = "force-dynamic";
-
-const NOTICES: Record<string, string> = {
-  uploaded: "Uploaded. The new version is stored but not active.",
-  activated: "Activated. It goes public on the next deploy.",
-  deleted: "Deleted. The version and its file are gone.",
-  active: "The active version cannot be deleted. Activate another version first.",
-  rejected: "Rejected. Nothing was stored.",
-  missing: "That version no longer exists.",
-  unreadable: "That version has no passing upload check, so it was not activated.",
-};
 
 const REPO_ROOT = join(process.cwd(), "..", "..");
 
@@ -34,17 +27,16 @@ export default async function ResumePage({
   const read = readDeclared(() => loadResume({ root: REPO_ROOT, env: process.env }));
   const resumeError = read.ok ? undefined : read.error;
   const mismatches = read.ok ? compareResume(read.declared, active) : [];
-  const notice = status !== undefined ? NOTICES[status] : undefined;
+  const notice = noticeText(status, detail);
   return (
     <PageFrame>
       <section>
         <h1>Résumé</h1>
-        {notice ? (
-          <p role="status" data-testid="resume-notice">
-            {notice}
-            {status === "rejected" && detail ? ` ${detail}.` : ""}
-          </p>
-        ) : null}
+        <PageIntro>
+          The PDF résumé visitors can download. Upload a version, check it, then activate it; the
+          active version is the one the public Résumé page offers.
+        </PageIntro>
+        {notice ? <AdminNotice testId="resume-notice">{notice}</AdminNotice> : null}
         {resumeError !== undefined ? (
           <div role="alert" data-testid="resume-yaml-error">
             <p>content/resume.yaml could not be read, so the pairing check did not run:</p>
@@ -70,13 +62,21 @@ export default async function ResumePage({
         <h2>Upload a version</h2>
         <TargetForm action="/resume/save" displayedTarget={target} encType="multipart/form-data">
           <input type="hidden" name="intent" value="upload" />
-          <label>
-            PDF file
-            <input type="file" name="file" accept="application/pdf" required />
-          </label>
+          <Field
+            label="PDF file"
+            hint="A PDF only. It is checked on upload and its metadata is removed; it stays inactive until you activate it."
+          >
+            {(control) => (
+              <input {...control} type="file" name="file" accept="application/pdf" required />
+            )}
+          </Field>
           <button type="submit">Upload</button>
         </TargetForm>
         <h2>Versions</h2>
+        <p className="field-hint">
+          Activate makes a version public after the next build; Roll back to this re-activates an
+          earlier one; Delete removes an inactive version and its file.
+        </p>
         {versions.length === 0 ? (
           <p>No version uploaded. The site shows no download link.</p>
         ) : (
