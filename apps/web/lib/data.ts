@@ -10,6 +10,7 @@ export type PublicProject = {
   description: string | null;
   status: string;
   position: number;
+  featured: boolean;
   demoUrl: string | null;
   repositoryUrl: string | null;
   language: string | null;
@@ -24,6 +25,7 @@ type ViewRow = {
   description: string | null;
   public_status: string;
   position: number;
+  featured: boolean;
   demo_url: string | null;
   links: unknown;
   repository_url: string | null;
@@ -68,6 +70,7 @@ export function toProject(row: ViewRow): PublicProject {
     description: row.description,
     status: row.public_status,
     position: row.position,
+    featured: row.featured,
     demoUrl: httpsOnly(row.demo_url),
     repositoryUrl: httpsOnly(row.repository_url),
     language: row.language,
@@ -87,7 +90,7 @@ async function fromView(env: Env): Promise<PublicProject[]> {
   try {
     const rows = await sql<ViewRow[]>`
       select slug, title, summary, description, public_status, position, demo_url, links,
-             repository_url, language, topics
+             repository_url, language, topics, featured
       from public.public_projects
       order by position, id`;
     return ordered(rows.map(toProject));
@@ -118,6 +121,7 @@ async function fromFixtures(env: Env): Promise<PublicProject[]> {
         description: row.description,
         public_status: row.publicStatus,
         position: row.position,
+        featured: row.featured,
         demo_url: row.demoUrl,
         links: row.links,
         repository_url: row.repositoryName

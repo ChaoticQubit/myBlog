@@ -6,6 +6,7 @@ export type CuratedProject = {
   slug: string;
   position: number;
   hidden: boolean;
+  featured: boolean;
   titleOverride: string | null;
   summaryOverride: string | null;
   repoName: string | null;
@@ -89,6 +90,10 @@ export function ProjectCurator({
               <label>
                 <input type="checkbox" name="hidden" defaultChecked={project.hidden} />
                 Hidden
+              </label>
+              <label>
+                <input type="checkbox" name="featured" defaultChecked={project.featured} />
+                Featured on home
               </label>
               <label>
                 Title override

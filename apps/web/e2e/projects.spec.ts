@@ -4,11 +4,13 @@ const ORDERED = ["troupekit", "MD2X", "sift", "fourth-sample"];
 const ABSENT = ["hidden-sample", "unknown-sample", "withdrawn-sample"];
 
 test.describe("projects from curated data", () => {
-  test("home lists the first three ordered public projects", async ({ page }) => {
+  test("home lists featured projects first, then fills to three in owner order", async ({
+    page,
+  }) => {
     await page.goto("/");
     const names = page.locator(".note-list .note-name");
-    await expect(names).toHaveText(ORDERED.slice(0, 3));
-    await expect(page.getByText("fourth-sample")).toHaveCount(0);
+    await expect(names).toHaveText(["fourth-sample", "troupekit", "MD2X"]);
+    await expect(page.getByText("sift")).toHaveCount(0);
   });
 
   test("the index lists every public project in order", async ({ page }) => {

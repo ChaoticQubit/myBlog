@@ -7,7 +7,7 @@ import { gate } from "../guard.ts";
 
 export const dynamic = "force-dynamic";
 
-/** Saves one project's slug, order, visibility and overrides. */
+/** Saves one project's slug, order, visibility, featured flag and overrides. */
 export async function POST(request: Request): Promise<Response> {
   const form = await request.formData();
   const gated = gate(form);
@@ -18,6 +18,7 @@ export async function POST(request: Request): Promise<Response> {
     slug: form.get("slug"),
     position: form.get("position"),
     hidden: form.get("hidden"),
+    featured: form.get("featured"),
     titleOverride: form.get("titleOverride"),
     summaryOverride: form.get("summaryOverride"),
   });

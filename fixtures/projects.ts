@@ -13,6 +13,7 @@ export type FixtureProjectRow = {
   description: string | null;
   publicStatus: "active" | "maintained" | "paused" | "archived";
   position: number;
+  featured: boolean;
   demoUrl: string | null;
   links: unknown;
 };
@@ -21,6 +22,7 @@ const base = {
   observedVisibility: "public",
   hidden: false,
   withdrawn: false,
+  featured: false,
   titleOverride: null,
   description: null,
   publicStatus: "active",
@@ -61,8 +63,9 @@ export const projectRows: readonly FixtureProjectRow[] = [
     ...base,
     slug: "fourth-sample",
     repositoryName: "fourth-sample",
-    summary: "Sample: a fourth public project, absent from the home page.",
+    summary: "Sample: a fourth public project, shown first on the home page.",
     position: 4,
+    featured: true,
   },
   {
     ...base,

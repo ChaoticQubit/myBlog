@@ -320,6 +320,28 @@ describe.skipIf(skipReason !== "")("row level security against the live database
       expect(rows[1]).toMatchObject({ title: "no-repo", summary: "Standalone" });
     });
 
+    test("projects: featured defaults to false and the view exposes it", async () => {
+      const rows = await web.sql`select slug, featured from public_projects order by slug`;
+      expect(rows.map((r) => [r.slug, r.featured])).toEqual([
+        ["alpha", false],
+        ["no-repo", false],
+      ]);
+      await admin.sql`update projects set featured = true where slug = 'no-repo'`;
+      try {
+        const after = await web.sql`select featured from public_projects where slug = 'no-repo'`;
+        expect(after[0]?.featured).toBe(true);
+      } finally {
+        await admin.sql`update projects set featured = false where slug = 'no-repo'`;
+      }
+    });
+
+    test("projects.featured is not null", async () => {
+      await failsWith(
+        "23502",
+        () => admin.sql`update projects set featured = null where slug = 'alpha'`,
+      );
+    });
+
     test("project articles follow project visibility", async () => {
       const rows = await web.sql`select article_slug from public_project_articles`;
       expect(rows.map((r) => r.article_slug)).toEqual(["essay-public"]);

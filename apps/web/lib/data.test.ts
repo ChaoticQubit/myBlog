@@ -9,6 +9,11 @@ describe("loadProjects with fixtures", () => {
     expect(slugs).toEqual(["troupekit", "md2x", "sift", "fourth-sample"]);
   });
 
+  test("carries the featured flag, set on one fixture project", async () => {
+    const featured = (await loadProjects(FIXTURES)).filter((p) => p.featured).map((p) => p.slug);
+    expect(featured).toEqual(["fourth-sample"]);
+  });
+
   test("a hidden, withdrawn or unverified project never appears", async () => {
     const slugs = (await loadProjects(FIXTURES)).map((p) => p.slug);
     for (const gone of ["hidden-sample", "unknown-sample", "withdrawn-sample"])
@@ -57,6 +62,7 @@ describe("toProject", () => {
     description: null,
     public_status: "active",
     position: 1,
+    featured: false,
     demo_url: "http://example.com",
     links: "not an array",
     repository_url: "javascript:alert(1)",
