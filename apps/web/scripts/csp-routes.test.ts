@@ -66,4 +66,30 @@ describe("assertPrerendered", () => {
       assertPrerendered(["/writing", "/writing/by/[...filter]"], ["/writing"], manifest),
     ).not.toThrow();
   });
+
+  test("skips a route handler, which has no page and no data route", () => {
+    const manifest: PrerenderManifest = {
+      routes: {
+        "/": { dataRoute: "/index.rsc" },
+        "/sitemap.xml": { dataRoute: null },
+        "/feed.xml": { dataRoute: null },
+      },
+      dynamicRoutes: {},
+    };
+    expect(() => assertPrerendered(["/"], ["/"], manifest)).not.toThrow();
+  });
+
+  test("still rejects a page route whose file is missing beside a route handler", () => {
+    const manifest: PrerenderManifest = {
+      routes: {
+        "/": { dataRoute: "/index.rsc" },
+        "/writing": { dataRoute: "/writing.rsc" },
+        "/sitemap.xml": { dataRoute: null },
+      },
+      dynamicRoutes: {},
+    };
+    expect(() => assertPrerendered(["/"], ["/"], manifest)).toThrow(
+      /\/writing is in the prerender manifest but has no file/,
+    );
+  });
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 export type PrerenderManifest = {
-  routes: Record<string, unknown>;
+  routes: Record<string, { dataRoute?: string | null }>;
   dynamicRoutes: Record<string, { fallback: unknown }>;
 };
 
@@ -24,7 +24,9 @@ export function dynamicCovered(page: string, routes: readonly string[]): boolean
  * Fails unless every page is accounted for. A dynamic page with no file is
  * accepted only when Next.js lists it with fallback false, meaning its
  * generateStaticParams returned nothing and the pattern can serve no URL.
- * A route Next.js says it prerendered must have a file.
+ * A page route Next.js says it prerendered must have a file. A route
+ * handler such as /sitemap.xml has a null dataRoute, emits no HTML and has no
+ * inline script to hash, so it is skipped.
  */
 export function assertPrerendered(
   pages: readonly string[],
@@ -33,6 +35,7 @@ export function assertPrerendered(
 ): void {
   for (const route of Object.keys(manifest.routes)) {
     if (route === "/_global-error") continue;
+    if (manifest.routes[route]?.dataRoute === null) continue;
     assert.ok(found.includes(route), `${route} is in the prerender manifest but has no file`);
   }
   for (const page of pages) {
