@@ -555,7 +555,7 @@ test.describe("writing", () => {
   }) => {
     const form = {
       displayedTarget: "local",
-      key: "new",
+      key: "new-0123456789abcdef",
       base: "none",
       place: "drafts",
       intent: "save",

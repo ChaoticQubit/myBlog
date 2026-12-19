@@ -131,7 +131,7 @@ export function EssayEditor({
           Date
           <input name="date" defaultValue={values.date} placeholder="2026-12-18" maxLength={40} />
         </label>
-        {pageKey === "new" ? (
+        {/^new-[0-9a-f]{16}$/.test(pageKey) ? (
           <label>
             Saves into
             <select name="place" defaultValue={place}>

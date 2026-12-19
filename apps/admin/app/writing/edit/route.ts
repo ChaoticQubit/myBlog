@@ -9,9 +9,9 @@ import {
   type EditorFields,
   EssayInputError,
   isBase,
+  isNewKey,
   isPlace,
   isSlug,
-  NEW_KEY,
   type Notice,
   saveEssay,
   writeBuffer,
@@ -132,7 +132,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!isBase(base)) return refuse(400, "bad base");
   if (!isPlace(place)) return refuse(400, "unknown place");
   if (fields === null) return refuse(400, "the essay is too large");
-  if (key !== NEW_KEY && fields.slug !== key) {
+  if (!isNewKey(key) && fields.slug !== key) {
     return refuse(400, "the slug of a saved essay cannot change");
   }
   const root = contentRoot();

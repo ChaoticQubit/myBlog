@@ -21,7 +21,7 @@
       "includes": [
         "apps/web/app/layout.tsx",
         "apps/web/app/writing/**/page.tsx",
-        "apps/admin/app/writing/**/page.tsx",
+        "apps/admin/app/writing/\\[slug\\]/page.tsx",
         "apps/web/app/writing/**/essay-view.tsx"
       ],
       "linter": { "rules": { "security": { "noDangerouslySetInnerHtml": "off" } } }
