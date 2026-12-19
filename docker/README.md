@@ -8,6 +8,7 @@ The Linux container where every test and every testOS run happens. Nothing is in
 - Bun 1.4.5, Node LTS (copied from the official `node:lts-bookworm-slim` image), Rust stable through rustup with the `wasm32-unknown-unknown` target
 - Playwright with Chromium and WebKit and their system dependencies
 - Bend 2.0.41 from the `bendlang/bend` release tarball, sha256 verified, laid out like the official installer (`/opt/bend/bin/bend`, `bend2/`, `guide/`), `BEND_NO_TELEMETRY=1`
+- `postgresql-client-17` (psql, pg_dump) from the PGDG apt repository, key fingerprint checked; the major matches the `supabase/postgres` server
 - testOS built with `cargo install --locked --git https://github.com/ChaoticQubit/testOS --rev 08db839de3fc124e643ff0794020797a67097d45 testy`
 
 At the pinned revision the testOS package and binary are named `testy`. The image adds a `testos` symlink to it.
@@ -46,3 +47,33 @@ The count must be 0.
 ## Git inside the container
 
 Run the container through `scripts/dev.sh`, for example `scripts/dev.sh bun run test:testos`. The script mounts the repository's shared git folder at its host path, so `git` works inside the container in the main checkout and in every worktree under `.claude/worktrees/`.
+
+## Local Supabase (profile `supabase`)
+
+Two services, bound to 127.0.0.1 only, with named volumes `db_data` and `functions_cache`:
+
+- `db`: `supabase/postgres:17.12.0.010` (pgvector 0.8.2 and pg_trgm 1.6 available), host port 54322, container port 5432.
+- `functions`: `supabase/edge-runtime:v1.83.0` serving `supabase/functions/` (`main` routes `/embed` to `embed`), host port 54321, container port 9000. No Supabase CLI. The gte-small model runs in the runtime; the first request downloads its ONNX runtime into `functions_cache` (needs network once).
+
+Both images are pinned by tag and digest in `docker-compose.yml`. The dev container reaches them at `db:5432` and `functions:9000` over the compose network and gets `DATABASE_URL_LOCAL`, `EMBED_URL`, `EMBED_SECRET`, `DB_PASSWORD` and `PROD_DATABASE_URL` from the environment.
+
+Setup: copy `.env.example` to `.env`, fill `DB_PASSWORD` (use `openssl rand -hex 24`, so the URL needs no escaping) and `EMBED_SECRET`. Start from the host, because the dev container has no Docker socket:
+
+    docker compose --profile supabase up -d --wait
+
+Then, inside the dev container:
+
+    scripts/dev.sh bun run db:migrate --target local
+    scripts/dev.sh bun run db:backup --target local
+    scripts/dev.sh bun run db:restore --from backups/local-<stamp>.sql [--database NAME] [--replace]
+
+- `migrate` applies `packages/db/migrations/NNNN_name.sql` in order, each in one transaction with its `schema_migrations` row. It refuses a changed or missing applied file and an out-of-order new file. Migration files must not contain their own BEGIN or COMMIT.
+- `migrate --target prod` needs `PROD_DATABASE_URL`, always runs `backup --target prod` first and stops if the backup fails. A prod or local URL pointing at the wrong kind of host is refused.
+- `backup` writes `backups/<target>-<UTC stamp>.sql` (gitignored, mode 600) with `pg_dump --schema=public --no-owner`.
+- `restore` is local only. It loads into a new database (default `restore_<stamp>`), recreating the `extensions` schema with `vector` and `pg_trgm`. An existing database with tables is refused without `--replace`. Default privileges owned by other roles are skipped because `postgres` cannot set them.
+
+Test: `scripts/dev.sh bun run test:db` runs the migrate, backup, restore round trip and the embed function checks against the running stack.
+
+Embed call:
+
+    curl -X POST http://127.0.0.1:54321/embed -H "x-embed-secret: $EMBED_SECRET" -H 'content-type: application/json' -d '{"input":["hello"]}'

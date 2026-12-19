@@ -1,0 +1,130 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { backup, type Deps, migrate, realRun, restore } from "./db.ts";
+
+const root = mkdtempSync(join(tmpdir(), "db-it-"));
+const dir = join(root, "migrations");
+mkdirSync(dir);
+writeFileSync(
+  join(dir, "0001_probe.sql"),
+  "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;\nCREATE TABLE probe (id int PRIMARY KEY, label text NOT NULL, e extensions.vector(3));\nINSERT INTO probe VALUES (1, 'alpha', '[1,2,3]');\n",
+);
+
+const logs: string[] = [];
+const deps: Deps = {
+  run: realRun,
+  env: process.env,
+  now: () => new Date(),
+  root,
+  log: (l) => logs.push(l),
+};
+
+const url = process.env.DATABASE_URL_LOCAL ?? "";
+const embedUrl = process.env.EMBED_URL ?? "";
+const embedSecret = process.env.EMBED_SECRET ?? "";
+
+function sql(database: string, statement: string): string {
+  const r = realRun("psql", ["-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", statement], {
+    env: pg(database),
+  });
+  if (r.status !== 0) throw new Error(r.stderr);
+  return r.stdout.trim();
+}
+
+function pg(database: string): Record<string, string> {
+  const u = new URL(url);
+  return {
+    PGHOST: u.hostname,
+    PGPORT: u.port || "5432",
+    PGUSER: decodeURIComponent(u.username),
+    PGPASSWORD: decodeURIComponent(u.password),
+    PGDATABASE: database,
+  };
+}
+
+const created: string[] = [];
+let dumpFile = "";
+afterAll(() => {
+  for (const d of created) sql("postgres", `DROP DATABASE IF EXISTS "${d}" WITH (FORCE)`);
+  sql("postgres", "DROP TABLE IF EXISTS public.probe, public.schema_migrations");
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("local database round trip", () => {
+  test("migrate applies once and is idempotent", () => {
+    sql("postgres", "DROP TABLE IF EXISTS public.probe, public.schema_migrations");
+    sql("postgres", "CREATE SCHEMA IF NOT EXISTS extensions");
+    expect(migrate(deps, "local", dir)).toEqual(["0001_probe.sql"]);
+    expect(migrate(deps, "local", dir)).toEqual([]);
+    expect(sql("postgres", "SELECT count(*) FROM schema_migrations")).toBe("1");
+  });
+
+  test("a failing migration rolls back and records nothing", () => {
+    const bad = join(root, "bad");
+    mkdirSync(bad);
+    writeFileSync(join(bad, "0001_probe.sql"), readFileSync(join(dir, "0001_probe.sql"), "utf8"));
+    writeFileSync(join(bad, "0002_broken.sql"), "CREATE TABLE half (id int);\nSELECT nope();\n");
+    expect(() => migrate(deps, "local", bad)).toThrow(/0002_broken/);
+    expect(sql("postgres", "SELECT to_regclass('public.half') IS NULL")).toBe("t");
+    expect(sql("postgres", "SELECT count(*) FROM schema_migrations")).toBe("1");
+  });
+
+  test("backup then restore into a fresh database reproduces the data", () => {
+    dumpFile = backup(deps, "local");
+    expect(readdirSync(join(root, "backups"))).toContain(dumpFile.split("/").at(-1) ?? "");
+    const name = restore(deps, dumpFile, null, false);
+    created.push(name);
+    expect(sql(name, "SELECT label FROM probe WHERE id = 1")).toBe("alpha");
+    expect(sql(name, "SELECT e FROM probe WHERE id = 1")).toBe("[1,2,3]");
+    expect(sql(name, "SELECT count(*) FROM schema_migrations")).toBe("1");
+  });
+
+  test("restore refuses a database that already has tables unless --replace", () => {
+    const name = created[0] ?? "";
+    expect(() => restore(deps, dumpFile, name, false)).toThrow(/--replace/);
+    expect(restore(deps, dumpFile, name, true)).toBe(name);
+  });
+});
+
+describe("embed function", () => {
+  const post = (body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${embedUrl}/embed`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const auth = { "x-embed-secret": embedSecret };
+
+  test("returns 384 normalized numbers per input", async () => {
+    const res = await post({ input: ["hello world", "second"] }, auth);
+    expect(res.status).toBe(200);
+    const { embeddings } = (await res.json()) as { embeddings: number[][] };
+    expect(embeddings.length).toBe(2);
+    for (const e of embeddings) {
+      expect(e.length).toBe(384);
+      expect(e.reduce((a, x) => a + x * x, 0)).toBeCloseTo(1, 3);
+    }
+  }, 240_000);
+
+  test("rejects bad requests with 4xx and no stack trace", async () => {
+    const cases: [Promise<Response>, number][] = [
+      [fetch(`${embedUrl}/embed`), 405],
+      [post({ input: ["a"] }), 401],
+      [post({ input: ["a"] }, { "x-embed-secret": "wrong" }), 401],
+      [post("{bad", auth), 400],
+      [post({ input: [] }, auth), 400],
+      [post({ input: [1] }, auth), 400],
+      [post({ input: ["x".repeat(8001)] }, auth), 400],
+      [post({ input: Array(65).fill("a") }, auth), 400],
+      [post({ nope: 1 }, auth), 400],
+    ];
+    for (const [pending, status] of cases) {
+      const res = await pending;
+      expect(res.status).toBe(status);
+      const text = await res.text();
+      expect(text).not.toMatch(/at |\.ts:\d|Error:/);
+    }
+  });
+});

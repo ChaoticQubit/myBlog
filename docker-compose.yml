@@ -17,8 +17,55 @@ services:
       - ui_node_modules:/work/packages/ui/node_modules
     environment:
       BEND_NO_TELEMETRY: "1"
+      DATABASE_URL_LOCAL: postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres
+      EMBED_URL: http://functions:9000
+      EMBED_SECRET: ${EMBED_SECRET:-}
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      PROD_DATABASE_URL: ${PROD_DATABASE_URL:-}
     tty: true
     stdin_open: true
+
+  db:
+    profiles: ["supabase"]
+    image: supabase/postgres:17.12.0.010@sha256:5831b31b5bf0b9f26106b370fd05c3675880eb5278e16776db453ecb8bc99b75
+    entrypoint:
+      - sh
+      - -c
+      - 'test -n "$$POSTGRES_PASSWORD" || { echo "DB_PASSWORD is empty; set it in .env" >&2; exit 1; }; exec docker-entrypoint.sh "$$@"'
+      - --
+    command: ["postgres", "-D", "/etc/postgresql"]
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    ports:
+      - "127.0.0.1:54322:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  functions:
+    profiles: ["supabase"]
+    image: supabase/edge-runtime:v1.83.0@sha256:d32ddd1cc4e9f050997e31093c3708536a21b697594824fc3a10d2e715fd829b
+    command: ["start", "--main-service", "/home/deno/functions/main"]
+    environment:
+      EMBED_SECRET: ${EMBED_SECRET:-}
+    ports:
+      - "127.0.0.1:54321:9000"
+    volumes:
+      - ./supabase/functions:/home/deno/functions:ro
+      - functions_cache:/root/.cache
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
 
 secrets:
   gh_token:
@@ -29,3 +76,5 @@ volumes:
   web_node_modules:
   web_next:
   ui_node_modules:
+  db_data:
+  functions_cache:
