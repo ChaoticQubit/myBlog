@@ -4,7 +4,7 @@ import { returnPath } from "./request-guard.ts";
 
 export type NoticeEnv = Record<string, string | undefined>;
 export type Store = "database" | "file" | "live";
-export type DeployState = NotifyResult | "manual";
+export type DeployState = NotifyResult;
 
 const RERUN = "rerun `scripts/preview.sh --real`";
 const SAMPLE =
@@ -35,8 +35,6 @@ export const NOTICES: Readonly<Record<string, string>> = {
     "Saved to the live database. The public site shows this after its next build: the Vercel deploy starts automatically in a few seconds and takes about 2 to 3 minutes.",
   "saved-database-failed":
     "Saved to the live database, but the deploy could not be started. The public site shows this after its next deploy.",
-  "saved-database-manual":
-    "Saved to the live database. The public site shows this after its next deploy; saving on this page does not start one.",
   "saved-file-local": `Saved to the file in your checkout. The public site shows this after its next build: in the local preview, ${RERUN}; for the live site, run \`bun run publish\` and Vercel then builds automatically.`,
   "saved-file-prod": `Saved to the file in your checkout. The live site does not see it yet: run \`bun run publish\`, then Vercel builds automatically. The local preview shows it after you ${RERUN}.`,
   "saved-live-local":
@@ -52,8 +50,22 @@ export function savedKey(store: Store, target: "local" | "prod", deploy?: Deploy
   if (store === "file") return `saved-file-${target === "local" ? "local" : "prod"}`;
   if (target === "local") return "saved-database-local";
   if (deploy === "scheduled" || deploy === "coalesced") return "saved-database-scheduled";
-  if (deploy === "failed") return "saved-database-failed";
-  return "saved-database-manual";
+  assert(deploy === "failed", "a prod database save needs the result of its deploy");
+  return "saved-database-failed";
+}
+
+/**
+ * The sentence a page appends to its own notice when a prod save also asked for a deploy.
+ * A local save has none: nothing is deployed from the local target.
+ */
+export function deployNote(deploy: DeployState): string | undefined {
+  if (deploy === "scheduled" || deploy === "coalesced") {
+    return "The Vercel deploy starts automatically in a few seconds and takes about 2 to 3 minutes.";
+  }
+  if (deploy === "failed") {
+    return "The deploy could not be started, so the public site shows this after its next deploy.";
+  }
+  return undefined;
 }
 
 /** The query string that carries a notice back to its page. */
@@ -76,7 +88,7 @@ export function noticeText(
   if (key === undefined || !Object.hasOwn(NOTICES, key)) return undefined;
   let text = NOTICES[key] ?? "";
   if (SAMPLE_KEYS.has(key) && env.MYBLOG_CONTENT === "fixtures") text += SAMPLE;
-  if (key.startsWith("saved-") && detail) text = `${text} ${detail}`;
+  if ((key.startsWith("saved-") || key === "activated") && detail) text = `${text} ${detail}`;
   if ((key === "failed" || key === "rejected") && detail) {
     text += ` ${detail}${detail.endsWith(".") ? "" : "."}`;
   }
