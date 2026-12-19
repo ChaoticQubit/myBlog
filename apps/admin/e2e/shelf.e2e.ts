@@ -52,6 +52,35 @@ test.describe("the shelf screen", () => {
     await expect(again.getByLabel("Position")).toHaveValue("2");
   });
 
+  test("an edit form older than the stored row is refused with 409 and echoes the edit", async ({
+    browser,
+  }) => {
+    const owner = connect("owner_admin");
+    await owner.sql`insert into media_entries (kind, title, private) values ('film', ${`${PREFIX} stale`}, true)`;
+    await owner.close();
+    const first = await browser.newPage();
+    const second = await browser.newPage();
+    await first.goto("/shelf");
+    await second.goto("/shelf");
+    const form = (page: typeof first) =>
+      page.locator("li[data-entry]").filter({ hasText: `${PREFIX} stale` });
+    await form(first).getByLabel("Position").fill("4");
+    await form(first).getByRole("button", { name: "Save" }).click();
+    await expect(first.getByRole("status")).toHaveText("Saved.");
+    await form(second).getByLabel("Position").fill("9");
+    await form(second).getByLabel("Title").fill(`${PREFIX} stale second edit`);
+    const [response] = await Promise.all([
+      second.waitForResponse((r) => r.url().endsWith("/shelf/save")),
+      form(second).getByRole("button", { name: "Save" }).click(),
+    ]);
+    expect(response.status()).toBe(409);
+    expect(await response.text()).toContain(`title: ${PREFIX} stale second edit`);
+    await first.goto("/shelf");
+    await expect(form(first).getByLabel("Position")).toHaveValue("4");
+    await first.close();
+    await second.close();
+  });
+
   test("a link that is not https is refused and nothing is saved", async ({ page }) => {
     await page.goto("/shelf");
     const add = page.locator("form.shelf-add");

@@ -1,9 +1,7 @@
 import { MAX_SOURCE_CHARS } from "@myblog/content/frontmatter";
 import { type PinClientOptions, resolveRef, verifyPin } from "@myblog/content/resolve";
-import { snapshotShelf } from "@myblog/ui/lib/shelf";
 import {
   appendPin,
-  appendShelfSnapshot,
   assembleSource,
   ConflictError,
   clearBuffer,
@@ -18,13 +16,9 @@ import {
   saveEssay,
   writeBuffer,
 } from "../../../lib/essays.ts";
-import { listPublicMedia } from "../../../lib/shelf.ts";
-import {
-  checkDisplayedTarget,
-  connectResolved,
-  currentTarget,
-  resolveTarget,
-} from "../../../lib/target.ts";
+import { listPublicMedia, snapshotExtra } from "../../../lib/shelf.ts";
+import { connectResolved, type Resolved } from "../../../lib/target.ts";
+import { gate } from "../../projects/guard.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -125,10 +119,15 @@ async function insertPin(
 /** Copies the public shelf "At the moment" into the essay's session, by value. */
 async function snapshotIntoEssay(
   fields: EditorFields,
+  resolved: Resolved,
 ): Promise<{ fields: EditorFields; notice: Notice }> {
   try {
-    const entries = await listPublicMedia(connectResolved(resolveTarget()));
-    const next = { ...fields, extra: appendShelfSnapshot(fields.extra, snapshotShelf(entries)) };
+    const entries = await listPublicMedia(connectResolved(resolved));
+    const copied = snapshotExtra(fields.extra, entries);
+    if (!copied.ok) {
+      return { fields, notice: { kind: "error", text: `Shelf not snapshotted: ${copied.reason}` } };
+    }
+    const next = { ...fields, extra: copied.extra };
     assembleSource(next);
     return { fields: next, notice: { kind: "ok", text: "Shelf snapshot stored in the session." } };
   } catch (error) {
@@ -143,10 +142,8 @@ async function snapshotIntoEssay(
  */
 export async function POST(request: Request): Promise<Response> {
   const form = await request.formData();
-  const current = currentTarget();
-  const check = checkDisplayedTarget(form.get("displayedTarget"), current);
-  if (check === "invalid" || current === "invalid") return refuse(400, "missing displayed target");
-  if (check === "stale") return refuse(409, "the target changed since this page was shown");
+  const gated = gate(form);
+  if ("response" in gated) return gated.response;
   const key = form.get("key");
   const base = form.get("base");
   const place = form.get("place");
@@ -194,7 +191,7 @@ export async function POST(request: Request): Promise<Response> {
     return redirect(`/writing/${key}?preview=1&place=${place}`);
   }
   if (intent === "shelf") {
-    const result = await snapshotIntoEssay(fields);
+    const result = await snapshotIntoEssay(fields, gated.resolved);
     writeBuffer(root, key, { place, fields: result.fields, base, notice: result.notice });
     return redirect(`/writing/${key}?preview=1&place=${place}`);
   }

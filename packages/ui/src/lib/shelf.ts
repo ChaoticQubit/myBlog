@@ -15,7 +15,23 @@ export type ShelfEntry = {
   position: number;
 };
 
+export const SESSION_TITLE_MAX = 200;
+
 export type ShelfSnapshot = { book?: string; film?: string; game?: string };
+
+/**
+ * Fits a title into the essay session limit: a longer title is cut at a grapheme boundary and
+ * ends with an ellipsis, so the result never exceeds SESSION_TITLE_MAX UTF-16 units.
+ */
+export function clipTitle(title: string): string {
+  if (title.length <= SESSION_TITLE_MAX) return title;
+  let clipped = "";
+  for (const { segment } of new Intl.Segmenter("en", { granularity: "grapheme" }).segment(title)) {
+    if (clipped.length + segment.length > SESSION_TITLE_MAX - 1) break;
+    clipped += segment;
+  }
+  return `${clipped}\u2026`;
+}
 
 /**
  * The entries shown "At the moment": for each kind the first entry without a finish date,
@@ -27,7 +43,7 @@ export function snapshotShelf(entries: readonly ShelfEntry[]): ShelfSnapshot {
   for (const entry of entries) {
     invariant(SHELF_KINDS.includes(entry.kind), `unknown kind ${String(entry.kind)}`);
     if (entry.finishedOn === null && snapshot[entry.kind] === undefined) {
-      snapshot[entry.kind] = `${entry.title}`;
+      snapshot[entry.kind] = clipTitle(entry.title);
     }
   }
   return snapshot;

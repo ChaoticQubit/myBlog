@@ -13,6 +13,7 @@ export type EditableMedia = {
   finishedOn: string | null;
   position: number;
   hidden: boolean;
+  version: string;
 };
 
 type Props = {
@@ -110,6 +111,7 @@ export function ShelfEditor({ entries, displayedTarget, saveAction, notice }: Pr
               className="shelf-edit"
             >
               <input type="hidden" name="id" value={entry.id} />
+              <input type="hidden" name="version" value={entry.version} />
               <Fields entry={entry} />
               <label>
                 <input type="checkbox" name="hidden" defaultChecked={entry.hidden} />

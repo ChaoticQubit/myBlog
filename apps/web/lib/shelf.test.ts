@@ -19,7 +19,7 @@ describe("loadShelf with fixtures", () => {
   test("lists only public entries in position order", async () => {
     const titles = (await loadShelf(FIXTURES)).map((e) => e.title);
     expect(titles).not.toContain("Sample private game");
-    expect(titles.slice(0, 3)).toEqual(["Sample book", "Sample film", "Sample game"]);
+    expect(titles.slice(0, 3)).toEqual(["Sample game", "Sample film", "Sample book"]);
   });
 
   test("a link that is not https is dropped", async () => {

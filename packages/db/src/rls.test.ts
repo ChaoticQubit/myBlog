@@ -330,7 +330,7 @@ describe.skipIf(skipReason !== "")("row level security against the live database
       expect(rows.map((r) => r.title)).toEqual(["Public Book", "Public Game"]);
     });
 
-    test("media: the view exposes position and orders by position, start date and id", async () => {
+    test("media: the view exposes position and orders by position, start date and numeric id desc", async () => {
       await superSql`update media_entries set position = 5 where title = 'Public Book'`;
       await superSql`update media_entries set position = 1, started_on = '2026-01-01' where title = 'Public Game'`;
       try {
@@ -341,6 +341,19 @@ describe.skipIf(skipReason !== "")("row level security against the live database
         ]);
       } finally {
         await superSql`update media_entries set position = 0, started_on = null where title in ('Public Book', 'Public Game')`;
+      }
+    });
+
+    test("media: ties on position and start date list the newest id first, by number", async () => {
+      await superSql`insert into media_entries (kind, title, private, position)
+        select 'book', 'Tie ' || n, false, 7 from generate_series(1, 12) as n`;
+      try {
+        const rows = await web.sql`select title from public_media where position = 7`;
+        expect(rows.map((r) => r.title)).toEqual(
+          Array.from({ length: 12 }, (_, i) => `Tie ${12 - i}`),
+        );
+      } finally {
+        await superSql`delete from media_entries where title like 'Tie %'`;
       }
     });
 

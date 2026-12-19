@@ -6,4 +6,4 @@ CREATE OR REPLACE VIEW public.public_media WITH (security_barrier = true) AS
 SELECT m.id, m.kind, m.title, m.creator, m.url, m.note, m.started_on, m.finished_on, m.position
 FROM public.media_entries m
 WHERE NOT m.private
-ORDER BY m.position, m.started_on DESC NULLS LAST, m.id;
+ORDER BY m.position, m.started_on DESC NULLS LAST, m.id DESC;

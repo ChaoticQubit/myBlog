@@ -41,10 +41,10 @@ async function fromView(env: Env): Promise<ShelfEntry[]> {
   const { sql, close } = connect("web_reader", env);
   try {
     const rows = await sql<ViewRow[]>`
-      select id::text as id, kind, title, creator, url, note, started_on::text as started_on,
-             finished_on::text as finished_on, position
-      from public.public_media
-      order by position, started_on desc nulls last, id`;
+      select m.id::text as id, m.kind, m.title, m.creator, m.url, m.note,
+             m.started_on::text as started_on, m.finished_on::text as finished_on, m.position
+      from public.public_media m
+      order by m.position, m.started_on desc nulls last, m.id desc`;
     return rows.map(toEntry);
   } finally {
     await close();
@@ -74,7 +74,7 @@ async function fromFixtures(env: Env): Promise<ShelfEntry[]> {
       (a, b) =>
         a.position - b.position ||
         (b.startedOn ?? "").localeCompare(a.startedOn ?? "") ||
-        a.id - b.id,
+        b.id - a.id,
     );
 }
 
