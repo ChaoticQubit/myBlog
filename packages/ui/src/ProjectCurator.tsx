@@ -22,6 +22,7 @@ type Props = {
   syncAction: string;
   curateAction: string;
   notice?: string;
+  defaultLogin?: string;
 };
 
 /**
@@ -36,6 +37,7 @@ export function ProjectCurator({
   syncAction,
   curateAction,
   notice,
+  defaultLogin,
 }: Props) {
   return (
     <section className="project-curator">
@@ -44,7 +46,14 @@ export function ProjectCurator({
       <TargetForm action={syncAction} displayedTarget={displayedTarget} className="project-sync">
         <label>
           GitHub login
-          <input type="text" name="login" required maxLength={39} autoComplete="off" />
+          <input
+            type="text"
+            name="login"
+            required
+            maxLength={39}
+            autoComplete="off"
+            defaultValue={defaultLogin ?? ""}
+          />
         </label>
         <button type="submit">Sync public repositories</button>
       </TargetForm>
