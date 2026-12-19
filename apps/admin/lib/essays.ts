@@ -406,6 +406,29 @@ export function appendPin(
   return stringify({ ...record, session: { ...sessionRecord, sources } });
 }
 
+/**
+ * Stores the shelf shown "At the moment" in session.book, film and game of the extra YAML.
+ * The values are plain strings, so the essay keeps its own copy; a kind with no entry is
+ * removed, and every other session key is kept.
+ */
+export function appendShelfSnapshot(
+  extra: string,
+  snapshot: { book?: string; film?: string; game?: string },
+): string {
+  const record = parseRecord(extra, "the extra front matter");
+  const session = record.session ?? {};
+  if (session === null || typeof session !== "object" || Array.isArray(session)) {
+    throw new EssayInputError("session must be a mapping");
+  }
+  const { book: _book, film: _film, game: _game, ...rest } = session as Record<string, unknown>;
+  const copy: Record<string, string> = {};
+  for (const kind of ["book", "film", "game"] as const) {
+    const title = snapshot[kind];
+    if (typeof title === "string") copy[kind] = `${title}`;
+  }
+  return stringify({ ...record, session: { ...rest, ...copy } });
+}
+
 /** Removes the preview buffer once its essay is saved. */
 export function clearBuffer(root: string, place: Place, key: string): void {
   try {

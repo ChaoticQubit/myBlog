@@ -93,7 +93,7 @@ test("the index links every section and unbuilt ones say so", async ({ page }) =
   ]) {
     await expect(page.getByRole("main").getByRole("link", { name: label })).toBeVisible();
   }
-  await page.goto("/shelf");
+  await page.goto("/persona");
   await expect(page.getByText("Not built yet")).toBeVisible();
   expect((await page.request.get("/nope")).status()).toBe(404);
 });

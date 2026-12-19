@@ -127,6 +127,7 @@ export const mediaEntries = pgTable(
     note: text("note"),
     startedOn: date("started_on", { mode: "string" }),
     finishedOn: date("finished_on", { mode: "string" }),
+    position: integer("position").notNull().default(0),
     private: boolean("private").notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -303,6 +304,7 @@ export const publicMedia = pgView("public_media", {
   note: text("note"),
   startedOn: date("started_on", { mode: "string" }),
   finishedOn: date("finished_on", { mode: "string" }),
+  position: integer("position").notNull(),
 }).existing();
 
 export const activeResumePdf = pgView("active_resume_pdf", {

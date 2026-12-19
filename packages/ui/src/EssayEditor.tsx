@@ -156,6 +156,9 @@ export function EssayEditor({
         <button type="submit" name="intent" value="preview" formNoValidate>
           Preview
         </button>
+        <button type="submit" name="intent" value="shelf" formNoValidate>
+          Snapshot shelf
+        </button>
         <button type="submit" name="intent" value="save">
           Save
         </button>
