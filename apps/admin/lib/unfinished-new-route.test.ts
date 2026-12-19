@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { POST } from "../app/unfinished/save/route.ts";
 
-const HOST = "127.0.0.1:4100";
+const HOST = "admin.localhost:4100";
 let root = "";
 let targetFile = "";
 const saved = { root: process.env.ADMIN_CONTENT_ROOT, file: process.env.ADMIN_TARGET_FILE };
