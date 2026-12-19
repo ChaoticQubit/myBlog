@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 import { ContentError, loadEssays } from "../packages/content/src/load";
-import { verifyPin } from "../packages/content/src/resolve";
+import { type PinClientOptions, verifyPin } from "../packages/content/src/resolve";
 
 type Failure = { essay: string; pin: string; reason: string };
 
@@ -15,22 +15,26 @@ function loadFailures(error: unknown): Failure[] {
 }
 
 /**
- * Check every source pin of every essay the build publishes. The list comes
- * from `loadEssays`, so the build and this check never disagree, and any
- * content the loader refuses fails the check with the loader's own message.
+ * Check every source pin of every essay in real content, listed by `loadEssays` so the build and
+ * this check never disagree. A tree with no real content, or `MYBLOG_CONTENT=fixtures` in `env`,
+ * has nothing to check and makes no network call. It is never forced into production mode.
  */
-export async function checkPins(root: string, production: boolean): Promise<Failure[]> {
-  let published: ReturnType<typeof loadEssays>["published"];
+export async function checkPins(
+  root: string,
+  client: PinClientOptions = {},
+  env: { MYBLOG_CONTENT?: string } = {},
+): Promise<Failure[]> {
+  let content: ReturnType<typeof loadEssays>;
   try {
-    const env = { VERCEL_ENV: production ? "production" : undefined };
-    published = loadEssays({ root, env }).published;
+    content = loadEssays({ root, env: { MYBLOG_CONTENT: env.MYBLOG_CONTENT } });
   } catch (error) {
-    return loadFailures(error);
+    return loadFailures(error).filter((failure) => !failure.essay.startsWith("fixtures/"));
   }
+  if (content.origin !== "content") return [];
   const failures: Failure[] = [];
-  for (const { file, front } of published) {
+  for (const { file, front } of content.published) {
     for (const pin of front.session.sources) {
-      const outcome = await verifyPin(pin);
+      const outcome = await verifyPin(pin, client);
       if (outcome.status !== "verified") {
         failures.push({ essay: file, pin: pin.id, reason: `${outcome.status}: ${outcome.reason}` });
       }
@@ -39,10 +43,17 @@ export async function checkPins(root: string, production: boolean): Promise<Fail
   return failures;
 }
 
+const DEPLOY_ENVS = ["production", "preview"];
+
 if (import.meta.main) {
-  const root = resolve(process.argv[2] ?? join(import.meta.dir, ".."));
-  const production = process.env.VERCEL_ENV === "production";
-  const failures = await checkPins(root, production);
+  const args = process.argv.slice(2);
+  const deployOnly = args.includes("--deploy-only");
+  const root = resolve(args.find((arg) => !arg.startsWith("--")) ?? join(import.meta.dir, ".."));
+  if (deployOnly && !DEPLOY_ENVS.includes(process.env.VERCEL_ENV ?? "")) {
+    console.log("check-pins: skipped, not a production or preview build");
+    process.exit(0);
+  }
+  const failures = await checkPins(root, {}, { MYBLOG_CONTENT: process.env.MYBLOG_CONTENT });
   for (const failure of failures) {
     console.error(`${failure.essay} pin ${failure.pin}: ${failure.reason}`);
   }

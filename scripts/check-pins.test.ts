@@ -14,19 +14,30 @@ function root(files: Record<string, string>): string {
 }
 
 describe("checkPins", () => {
-  test("a repository with no essays has no failures outside production", async () => {
-    expect(await checkPins(root({}), false)).toEqual([]);
+  test("a tree with no essays has no failures and makes no network call", async () => {
+    expect(await checkPins(root({}))).toEqual([]);
   });
 
-  test("production with no essays fails like the build does", async () => {
-    const failures = await checkPins(root({}), true);
+  test("fixtures are never checked, whatever the source setting", async () => {
+    const dir = root({ "fixtures/essays/a.md": "broken" });
+    expect(await checkPins(dir)).toEqual([]);
+    expect(await checkPins(dir, {}, { MYBLOG_CONTENT: "fixtures" })).toEqual([]);
+  });
+
+  test("MYBLOG_CONTENT=fixtures skips real content too", async () => {
+    const dir = root({ "content/writing/a.md": "no front matter here" });
+    expect(await checkPins(dir, {}, { MYBLOG_CONTENT: "fixtures" })).toEqual([]);
+  });
+
+  test("an unknown MYBLOG_CONTENT value fails the check", async () => {
+    const failures = await checkPins(root({}), {}, { MYBLOG_CONTENT: "other" });
     expect(failures).toHaveLength(1);
-    expect(failures[0]?.reason).toContain("fixtures/");
+    expect(failures[0]?.reason).toContain("MYBLOG_CONTENT");
   });
 
   test("a published essay with unreadable front matter fails the check", async () => {
     const dir = root({ "content/writing/a.md": "no front matter here" });
-    const failures = await checkPins(dir, true);
+    const failures = await checkPins(dir);
     expect(failures).toHaveLength(1);
     expect(failures[0]?.essay).toBe("content/writing/a.md");
   });
@@ -34,19 +45,13 @@ describe("checkPins", () => {
   test("a published essay with no pins passes", async () => {
     const text =
       '---\ntitle: "T"\nslug: "t"\nsummary: "S"\nstatus: published\ndate: 2026-01-01\n---\n\nBody\n';
-    expect(await checkPins(root({ "content/writing/t.md": text }), true)).toEqual([]);
-  });
-
-  test("fixtures are checked outside production and refused in production", async () => {
-    const dir = root({ "fixtures/essays/a.md": "broken" });
-    expect(await checkPins(dir, false)).toHaveLength(1);
-    expect((await checkPins(dir, true))[0]?.reason).toContain("fixtures/");
+    expect(await checkPins(root({ "content/writing/t.md": text }))).toEqual([]);
   });
 
   test("a withdrawn essay no longer fails the check", async () => {
     const text =
       '---\ntitle: "T"\nslug: "t"\nsummary: "S"\nstatus: withdrawn\ndate: 2026-01-01\n---\n\nBody\n';
-    expect(await checkPins(root({ "content/writing/t.md": text }), true)).toEqual([]);
+    expect(await checkPins(root({ "content/writing/t.md": text }))).toEqual([]);
   });
 
   test("every extension and case the loader publishes is checked", async () => {
@@ -56,7 +61,7 @@ describe("checkPins", () => {
         "no front matter here",
       ]),
     );
-    const failures = await checkPins(root(files), true);
+    const failures = await checkPins(root(files));
     expect(failures.map((failure) => failure.essay).sort()).toEqual([
       "content/writing/a.md",
       "content/writing/b.markdown",
@@ -69,6 +74,6 @@ describe("checkPins", () => {
     const text =
       '---\ntitle: "T"\nslug: "t"\nsummary: "S"\nstatus: published\ndate: 2026-01-01\n---\n\nBody\n';
     const dir = root({ "content/writing/t.md": text, "content/writing/t.markdown": text });
-    expect((await checkPins(dir, true)).length).toBeGreaterThan(0);
+    expect((await checkPins(dir)).length).toBeGreaterThan(0);
   });
 });
