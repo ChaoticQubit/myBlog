@@ -10,7 +10,7 @@ type Options = {
   readonly outFile: string;
   readonly env: Record<string, string | undefined>;
   readonly readActive: () => Promise<readonly ActiveRow[]>;
-  readonly declaredSha256?: string | undefined;
+  readonly declaredSha256?: () => string | undefined;
 };
 
 /**
@@ -34,7 +34,7 @@ export async function publishActivePdf(options: Options): Promise<Outcome> {
   const rows = await options.readActive();
   assert(rows.length <= 1, "the database shows more than one active résumé");
   const row = rows[0];
-  const declared = options.declaredSha256;
+  const declared = options.declaredSha256?.();
   if (declared !== undefined && declared !== row?.sha256) {
     throw new Error(
       `content/resume.yaml declares digest ${declared.slice(0, 12)} but the active résumé is ${row ? row.sha256.slice(0, 12) : "absent"}`,
@@ -63,11 +63,11 @@ if (import.meta.main) {
   const outFile = join(process.cwd(), "public", "resume.pdf");
   const url = process.env.DATABASE_URL_WEB_READER ?? "";
   const { loadResume } = await import("@myblog/content/resume");
-  const resume = loadResume({ root: join(process.cwd(), "..", ".."), env: process.env });
   const outcome = await publishActivePdf({
     outFile,
     env: process.env,
-    declaredSha256: resume?.pdf?.sha256,
+    declaredSha256: () =>
+      loadResume({ root: join(process.cwd(), "..", ".."), env: process.env })?.pdf?.sha256,
     readActive: async () => {
       const { sql } = connect("web_reader", process.env);
       const rows = await sql<{ sha256: string; content: Uint8Array }[]>`

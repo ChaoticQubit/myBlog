@@ -142,7 +142,7 @@ describe("publishActivePdf", () => {
         await publishActivePdf({
           outFile,
           env: READER,
-          declaredSha256: row.sha256,
+          declaredSha256: () => row.sha256,
           readActive: async () => [row],
         }),
       ).toBe("copied");
@@ -152,7 +152,7 @@ describe("publishActivePdf", () => {
         publishActivePdf({
           outFile,
           env: READER,
-          declaredSha256: "f".repeat(64),
+          declaredSha256: () => "f".repeat(64),
           readActive: async () => [row],
         }),
       ).rejects.toThrow("declares");
@@ -163,10 +163,26 @@ describe("publishActivePdf", () => {
         publishActivePdf({
           outFile,
           env: READER,
-          declaredSha256: row.sha256,
+          declaredSha256: () => row.sha256,
           readActive: async () => [],
         }),
       ).rejects.toThrow("declares");
+    });
+    test("a yaml that cannot be read fails the build after the stale files are removed", async () => {
+      writeFileSync(outFile, "%PDF-1.7\nold\n");
+      writeFileSync(`${outFile}.tmp`, "stale");
+      await expect(
+        publishActivePdf({
+          outFile,
+          env: READER,
+          declaredSha256: () => {
+            throw new Error("content/resume.yaml: not valid");
+          },
+          readActive: async () => [row],
+        }),
+      ).rejects.toThrow("not valid");
+      expect(existsSync(outFile)).toBe(false);
+      expect(existsSync(`${outFile}.tmp`)).toBe(false);
     });
     test("no declared digest publishes as before", async () => {
       expect(await publishActivePdf({ outFile, env: READER, readActive: async () => [row] })).toBe(
