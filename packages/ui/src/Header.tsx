@@ -7,6 +7,7 @@ import { ThemeSwitch } from "./ThemeSwitch";
 const LINKS = [
   { href: "/", label: "Home" },
   { href: "/writing", label: "Writing" },
+  { href: "/projects", label: "Projects" },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {

@@ -14,6 +14,7 @@ const HEADER_STOPS = [
   "armansinghal.com",
   "Home",
   "Writing",
+  "Projects",
   "Search",
   "Dark mode",
 ];
