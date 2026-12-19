@@ -12,4 +12,4 @@ requirement = "REQ-THEME-1"
 fn = "theme_of"
 args = [{ name = "code", min = 0, max = 100000 }]
 observe = "resolveTheme(raw) in packages/ui/src/lib/theme.ts; code 0 maps to undefined, 1 to dark, 2 to light, 3 and up to a garbage string; LIGHT means light, DARK means dark"
-examples = [[0], [1], [2], [3], [4], [100000], [4294967295]]
+examples = [[0], [1], [2], [3], [4], [100000]]
