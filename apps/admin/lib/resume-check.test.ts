@@ -13,7 +13,13 @@ import {
   sharedSubtreePdf,
 } from "../../../fixtures/resume-adversarial.ts";
 import { samplePdf } from "../../../fixtures/resume-pdf.ts";
-import { checkPdf, compareResume, readDeclared, TOO_COMPLEX } from "./resume-check.ts";
+import {
+  CHECK_TIMEOUT_MS,
+  checkPdf,
+  compareResume,
+  readDeclared,
+  TOO_COMPLEX,
+} from "./resume-check.ts";
 
 const SHA = "b".repeat(64);
 
@@ -67,7 +73,7 @@ describe("checkPdf", () => {
       const started = performance.now();
       const refused = await checkPdf(bombPdf(1500));
       expect(refused).toEqual({ ok: false, reason: TOO_COMPLEX });
-      expect(performance.now() - started).toBeLessThan(10_000);
+      expect(performance.now() - started).toBeLessThan(CHECK_TIMEOUT_MS + 2_000);
       expect((await checkPdf(bombPdf(32))).ok).toBe(true);
     },
     SLOW,
