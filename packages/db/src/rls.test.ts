@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { getTableConfig, getViewConfig } from "drizzle-orm/pg-core";
 import postgres from "postgres";
-import { migrate, realRun } from "../../../scripts/db.ts";
+import { migrate, ROLE_LIMITS, realRun } from "../../../scripts/db.ts";
 import { assertRole, type Connection, closeAll, connect, type Env, type Role } from "./client.ts";
 import { tables, views } from "./schema.ts";
 
@@ -58,6 +58,7 @@ const roleEnv: Env =
         DATABASE_URL_OWNER_ADMIN: urlFor("owner_admin", passwords.owner_admin, scratch),
       };
 
+let scratchAdminUrl = "";
 let maintenance: postgres.Sql;
 let superSql: postgres.Sql;
 let web: Connection;
@@ -166,6 +167,27 @@ async function seed(): Promise<void> {
   await s`update settings set value = 'true' where key = 'ai_enabled'`;
 }
 
+function migrateScratch(scratchAdmin: string): void {
+  const logs: string[] = [];
+  migrate(
+    {
+      run: realRun,
+      env: {
+        DATABASE_URL_LOCAL: scratchAdmin,
+        WEB_READER_PASSWORD: passwords.web_reader,
+        INDEXER_PASSWORD: passwords.indexer,
+        OWNER_ADMIN_PASSWORD: passwords.owner_admin,
+      },
+      dotenv: () => ({}),
+      now: () => new Date(),
+      root,
+      log: (line) => logs.push(line),
+    },
+    "local",
+    "packages/db/migrations",
+  );
+}
+
 describe.skipIf(skipReason !== "")("row level security against the live database", () => {
   beforeAll(async () => {
     maintenance = postgres(adminUrl, { max: 1, onnotice: () => {} });
@@ -175,6 +197,7 @@ describe.skipIf(skipReason !== "")("row level security against the live database
       decodeURIComponent(new URL(adminUrl).password),
       scratch,
     );
+    scratchAdminUrl = scratchAdmin;
     superSql = postgres(scratchAdmin, { max: 2, onnotice: () => {} });
     await superSql.unsafe(`do $$ declare r text; begin
       foreach r in array array['anon','authenticated','service_role'] loop
@@ -185,23 +208,8 @@ describe.skipIf(skipReason !== "")("row level security against the live database
         end if;
       end loop;
     end $$`);
-    const logs: string[] = [];
-    migrate(
-      {
-        run: realRun,
-        env: {
-          DATABASE_URL_LOCAL: scratchAdmin,
-          WEB_READER_PASSWORD: passwords.web_reader,
-          INDEXER_PASSWORD: passwords.indexer,
-          OWNER_ADMIN_PASSWORD: passwords.owner_admin,
-        },
-        now: () => new Date(),
-        root,
-        log: (line) => logs.push(line),
-      },
-      "local",
-      "packages/db/migrations",
-    );
+    await maintenance`select extensions.pg_stat_statements_reset()`;
+    migrateScratch(scratchAdmin);
     web = connect("web_reader", roleEnv);
     indexer = connect("indexer", roleEnv);
     admin = connect("owner_admin", roleEnv);
@@ -696,6 +704,112 @@ describe.skipIf(skipReason !== "")("row level security against the live database
       const old =
         await admin.sql`select 1 from chat_budget where window_start < now() - interval '2 days'`;
       expect(old.length).toBe(0);
+    });
+  });
+
+  describe("role hardening", () => {
+    const expectedConfig = async (role: "web_reader" | "indexer"): Promise<string[]> => {
+      const limits = ROLE_LIMITS[role];
+      const [priv] =
+        await superSql`select has_parameter_privilege(current_user, 'temp_file_limit', 'SET') as ok`;
+      const entries = limits.settings.map(([k, v]) => `${k}=${v}`);
+      if (priv?.ok) entries.push(`temp_file_limit=${limits.tempFileLimit}`);
+      return entries.sort();
+    };
+    const liveConfig = async (role: string): Promise<string[]> => {
+      const rows =
+        await superSql`select coalesce(rolconfig, '{}') as c from pg_roles where rolname = ${role}`;
+      return [...((rows[0]?.c as string[]) ?? [])].sort();
+    };
+    const asRole = (role: Role, password: string) =>
+      postgres(urlFor(role, password, scratch), { max: 1, onnotice: () => {} });
+
+    test("role passwords never reach pg_stat_statements as plaintext", async () => {
+      for (const [role, password] of Object.entries(passwords)) {
+        const rows = await maintenance`select count(*)::int as n from extensions.pg_stat_statements
+          where query like ${`%${password}%`}`;
+        expect([role, rows[0]?.n]).toEqual([role, 0]);
+      }
+    });
+
+    test("the login still works with the verifier", async () => {
+      for (const connection of [web, indexer, admin]) await assertRole(connection);
+    });
+
+    test("connection limits and per-role settings are in place", async () => {
+      const rows = await superSql`select rolname, rolconnlimit from pg_roles
+        where rolname in ('web_reader','indexer','owner_admin') order by rolname`;
+      expect(rows.map((r) => [r.rolname, r.rolconnlimit])).toEqual([
+        ["indexer", ROLE_LIMITS.indexer.connectionLimit],
+        ["owner_admin", -1],
+        ["web_reader", ROLE_LIMITS.web_reader.connectionLimit],
+      ]);
+      expect(await liveConfig("web_reader")).toEqual(await expectedConfig("web_reader"));
+      expect(await liveConfig("indexer")).toEqual(await expectedConfig("indexer"));
+    });
+
+    test("app roles cannot create temporary tables", async () => {
+      await failsWith("42501", () => web.sql`create temp table t (id int)`);
+      await failsWith("42501", () => indexer.sql`create temp table t (id int)`);
+    });
+
+    test("a public fact passage cannot exist, so an expired fact is never readable", async () => {
+      await failsWith(
+        "23514",
+        () => indexer.sql`insert into search_passages (source_type, source_id, url, title, text, audience)
+          values ('fact', 'expired', '/about', 'Gone', 'EXPIRED-FACT-BODY', 'public')`,
+      );
+      await failsWith(
+        "23514",
+        () => indexer.sql`update search_passages set audience = 'public' where source_id = 'f1'`,
+      );
+      const rows =
+        await web.sql`select count(*)::int as n from public_search_passages where source_type = 'fact'`;
+      expect(rows[0]?.n).toBe(0);
+    });
+
+    test("a role that changes its own password and limits is put back by the next migrate", async () => {
+      const attacker = asRole("web_reader", passwords.web_reader);
+      try {
+        await attacker.unsafe("alter role web_reader set statement_timeout = 0");
+        await attacker.unsafe("alter role web_reader set idle_in_transaction_session_timeout = 0");
+        await attacker.unsafe("alter role web_reader set work_mem = '2GB'");
+        await attacker.unsafe(`alter role web_reader in database ${scratch} set lock_timeout = 0`);
+        await attacker.unsafe("alter role web_reader set search_path = pg_temp, public");
+        await attacker.unsafe("alter role web_reader password 'attacker-chosen-password-123'");
+      } finally {
+        await attacker.end({ timeout: 2 });
+      }
+      expect(await liveConfig("web_reader")).not.toEqual(await expectedConfig("web_reader"));
+      const locked = asRole("web_reader", passwords.web_reader);
+      await expect(locked`select 1`).rejects.toThrow();
+      await locked.end({ timeout: 2 });
+
+      migrateScratch(scratchAdminUrl);
+
+      expect(await liveConfig("web_reader")).toEqual(await expectedConfig("web_reader"));
+      const back = asRole("web_reader", passwords.web_reader);
+      expect((await back`select current_user`)[0]?.current_user).toBe("web_reader");
+      await back.end({ timeout: 2 });
+    });
+
+    test("drift to BYPASSRLS or a membership is caught by migrate", async () => {
+      await superSql.unsafe("alter role web_reader bypassrls inherit");
+      migrateScratch(scratchAdminUrl);
+      let [row] =
+        await superSql`select rolbypassrls, rolinherit from pg_roles where rolname = 'web_reader'`;
+      expect([row?.rolbypassrls, row?.rolinherit]).toEqual([false, false]);
+
+      await superSql.unsafe("grant pg_read_all_data to web_reader");
+      try {
+        expect(() => migrateScratch(scratchAdminUrl)).toThrow(/member of another role/);
+      } finally {
+        await superSql.unsafe("revoke pg_read_all_data from web_reader");
+      }
+      migrateScratch(scratchAdminUrl);
+      [row] =
+        await superSql`select rolbypassrls, rolinherit from pg_roles where rolname = 'web_reader'`;
+      expect([row?.rolbypassrls, row?.rolinherit]).toEqual([false, false]);
     });
   });
 

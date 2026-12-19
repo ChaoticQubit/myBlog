@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -11,12 +11,13 @@ import {
   statSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { decideSslMode, isLocalHost, TlsPolicyError } from "../packages/db/src/tls.ts";
 
 export type Target = "local" | "prod";
 
 export type Command =
   | { kind: "up" }
-  | { kind: "migrate"; target: Target; dir: string }
+  | { kind: "migrate"; target: Target; dir: string; setPasswords: boolean }
   | { kind: "backup"; target: Target }
   | { kind: "restore"; from: string; database: string | null; replace: boolean };
 
@@ -30,6 +31,7 @@ export type Run = (
 export type Deps = {
   run: Run;
   env: Record<string, string | undefined>;
+  dotenv: () => Record<string, string>;
   now: () => Date;
   root: string;
   log: (line: string) => void;
@@ -37,18 +39,55 @@ export type Deps = {
 
 export class UsageError extends Error {}
 
-const LOCAL_HOSTS = new Set(["db", "localhost", "127.0.0.1", "::1", "[::1]"]);
 const MIGRATION_NAME = /^\d{4}_[A-Za-z0-9_-]+\.sql$/;
 const DATABASE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const EXTENSIONS_SCHEMA = "extensions";
 const REQUIRED_EXTENSIONS = ["vector", "pg_trgm"];
 const DEFAULT_MIGRATIONS_DIR = "packages/db/migrations";
-const ROLE_PASSWORDS = [
-  ["web_reader", "WEB_READER_PASSWORD"],
-  ["indexer", "INDEXER_PASSWORD"],
-  ["owner_admin", "OWNER_ADMIN_PASSWORD"],
-] as const;
+const APP_ROLES = ["web_reader", "indexer", "owner_admin"] as const;
+const PASSWORD_VARIABLES = {
+  local: {
+    web_reader: "WEB_READER_PASSWORD",
+    indexer: "INDEXER_PASSWORD",
+    owner_admin: "OWNER_ADMIN_PASSWORD",
+  },
+  prod: {
+    web_reader: "PROD_WEB_READER_PASSWORD",
+    indexer: "PROD_INDEXER_PASSWORD",
+    owner_admin: "PROD_OWNER_ADMIN_PASSWORD",
+  },
+} as const;
 const PASSWORD_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
+const SCRAM_ITERATIONS = 4096;
+
+export type RoleLimits = {
+  connectionLimit: number;
+  settings: readonly (readonly [string, string])[];
+  tempFileLimit: string;
+};
+
+export const ROLE_LIMITS: Record<"web_reader" | "indexer", RoleLimits> = {
+  web_reader: {
+    connectionLimit: 20,
+    settings: [
+      ["statement_timeout", "8s"],
+      ["idle_in_transaction_session_timeout", "10s"],
+      ["lock_timeout", "2s"],
+      ["work_mem", "8MB"],
+    ],
+    tempFileLimit: "64MB",
+  },
+  indexer: {
+    connectionLimit: 4,
+    settings: [
+      ["statement_timeout", "60s"],
+      ["idle_in_transaction_session_timeout", "30s"],
+      ["lock_timeout", "5s"],
+      ["work_mem", "32MB"],
+    ],
+    tempFileLimit: "512MB",
+  },
+};
 
 function takeFlags(
   args: string[],
@@ -90,11 +129,12 @@ export function parseArgs(argv: string[]): Command {
       return { kind: "up" };
     }
     case "migrate": {
-      const { flags } = takeFlags(rest, ["--target", "--dir"], []);
+      const { flags, bools } = takeFlags(rest, ["--target", "--dir"], ["--set-passwords"]);
       return {
         kind: "migrate",
         target: parseTarget(flags.get("--target")),
         dir: flags.get("--dir") ?? DEFAULT_MIGRATIONS_DIR,
+        setPasswords: bools.has("--set-passwords"),
       };
     }
     case "backup": {
@@ -117,7 +157,7 @@ export function parseArgs(argv: string[]): Command {
     }
     default:
       throw new UsageError(
-        "usage: db.ts up | migrate --target local|prod [--dir DIR] | backup --target local|prod | restore --from FILE [--database NAME] [--replace]",
+        "usage: db.ts up | migrate --target local|prod [--dir DIR] [--set-passwords] | backup --target local|prod | restore --from FILE [--database NAME] [--replace]",
       );
   }
 }
@@ -140,9 +180,20 @@ export function connectionEnv(url: string, database?: string): Record<string, st
     PGDATABASE: database ?? (decodeURIComponent(parsed.pathname.slice(1)) || "postgres"),
     PGCONNECT_TIMEOUT: "10",
   };
-  const ssl = parsed.searchParams.get("sslmode");
-  if (ssl) env.PGSSLMODE = ssl;
   assert(env.PGHOST !== "", "connection host is empty");
+  let sslmode: string | null;
+  try {
+    sslmode = decideSslMode(env.PGHOST ?? "", parsed.searchParams.get("sslmode"));
+  } catch (error) {
+    if (error instanceof TlsPolicyError) throw new UsageError(error.message);
+    throw error;
+  }
+  if (sslmode === "verify-full" || sslmode === "verify-ca") {
+    env.PGSSLMODE = "verify-full";
+    env.PGSSLROOTCERT = "system";
+  } else if (sslmode !== null) {
+    env.PGSSLMODE = sslmode;
+  }
   return env;
 }
 
@@ -150,11 +201,38 @@ export function hostOf(url: string): string {
   return connectionEnv(url).PGHOST ?? "";
 }
 
-export function resolveUrl(target: Target, env: Deps["env"]): string {
+export function parseDotenv(text: string): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq < 1) continue;
+    let value = line.slice(eq + 1).trim();
+    const quote = value[0];
+    if ((quote === '"' || quote === "'") && value.length >= 2 && value.endsWith(quote)) {
+      value = value.slice(1, -1);
+    }
+    values[line.slice(0, eq).trim()] = value;
+  }
+  return values;
+}
+
+export function readDotenvFile(root: string): Record<string, string> {
+  const file = join(root, ".env");
+  return existsSync(file) ? parseDotenv(readFileSync(file, "utf8")) : {};
+}
+
+export function resolveUrl(
+  target: Target,
+  env: Deps["env"],
+  dotenv: Deps["dotenv"] = () => ({}),
+): string {
   if (target === "prod") {
-    const url = env.PROD_DATABASE_URL ?? "";
-    if (url === "") throw new UsageError("PROD_DATABASE_URL is not set; refusing to touch prod");
-    if (LOCAL_HOSTS.has(hostOf(url))) {
+    const url = dotenv().PROD_DATABASE_URL ?? "";
+    if (url === "")
+      throw new UsageError("PROD_DATABASE_URL is not set in .env; refusing to touch prod");
+    if (isLocalHost(hostOf(url))) {
       throw new UsageError("PROD_DATABASE_URL points at a local host; refusing");
     }
     return url;
@@ -165,7 +243,7 @@ export function resolveUrl(target: Target, env: Deps["env"]): string {
     if (password === "") throw new UsageError("DATABASE_URL_LOCAL and DB_PASSWORD are not set");
     url = `postgres://postgres:${encodeURIComponent(password)}@db:5432/postgres`;
   }
-  if (!LOCAL_HOSTS.has(hostOf(url))) {
+  if (!isLocalHost(hostOf(url))) {
     throw new UsageError("DATABASE_URL_LOCAL does not point at a local host; refusing");
   }
   return url;
@@ -179,7 +257,8 @@ export function stamp(now: Date): string {
 }
 
 function firstLine(text: string): string {
-  return text.trim().split("\n")[0] ?? "";
+  const lines = text.trim().split("\n");
+  return lines.find((line) => line.includes("ERROR:")) ?? lines[0] ?? "";
 }
 
 function psql(deps: Deps, url: string, args: string[], input?: string, database?: string) {
@@ -203,7 +282,7 @@ function psqlOrThrow(
 }
 
 export function backup(deps: Deps, target: Target): string {
-  const url = resolveUrl(target, deps.env);
+  const url = resolveUrl(target, deps.env, deps.dotenv);
   const dir = join(deps.root, "backups");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const final = join(dir, `${target}-${stamp(deps.now())}.sql`);
@@ -240,27 +319,134 @@ function listMigrations(dir: string): { name: string; sql: string; checksum: str
   });
 }
 
-function rolePasswordSql(env: Deps["env"]): string {
+export function scramVerifier(password: string, salt: Buffer = randomBytes(16)): string {
+  const salted = pbkdf2Sync(password, salt, SCRAM_ITERATIONS, 32, "sha256");
+  const clientKey = createHmac("sha256", salted).update("Client Key").digest();
+  const storedKey = createHash("sha256").update(clientKey).digest();
+  const serverKey = createHmac("sha256", salted).update("Server Key").digest();
+  const b64 = (b: Buffer) => b.toString("base64");
+  return `SCRAM-SHA-256$${SCRAM_ITERATIONS}:${b64(salt)}$${b64(storedKey)}:${b64(serverKey)}`;
+}
+
+function rolePasswordSql(
+  target: Target,
+  env: Record<string, string | undefined>,
+  setPasswords: boolean,
+): string {
+  if (target === "prod" && !setPasswords) return "";
+  const variables = PASSWORD_VARIABLES[target];
   const statements: string[] = [];
-  for (const [role, name] of ROLE_PASSWORDS) {
+  const missing: string[] = [];
+  for (const role of APP_ROLES) {
+    const name = variables[role];
     const password = env[name] ?? "";
-    if (password === "") continue;
+    if (password === "") {
+      missing.push(name);
+      continue;
+    }
     if (!PASSWORD_SHAPE.test(password)) {
       throw new UsageError(`${name} must be 16 to 128 letters, digits, "_" or "-"`);
     }
     statements.push(
-      `DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = '${role}') THEN ALTER ROLE ${role} PASSWORD '${password}'; END IF; END $$;`,
+      `DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = '${role}') THEN ALTER ROLE ${role} PASSWORD '${scramVerifier(password)}'; END IF; END $$;`,
     );
+  }
+  if (target === "prod" && missing.length > 0) {
+    throw new UsageError(`--set-passwords needs ${missing.join(", ")} in .env`);
   }
   return statements.join("\n");
 }
 
-export function migrate(deps: Deps, target: Target, dir: string): string[] {
-  const url = resolveUrl(target, deps.env);
+function roleList(): string {
+  return APP_ROLES.map((r) => `'${r}'`).join(", ");
+}
+
+export function roleHardeningSql(): string {
+  const blocks = (Object.keys(ROLE_LIMITS) as (keyof typeof ROLE_LIMITS)[]).map((role) => {
+    const limits = ROLE_LIMITS[role];
+    const sets = limits.settings.map(
+      ([key, value]) => `ALTER ROLE ${role} SET ${key} = '${value}';`,
+    );
+    return [
+      `ALTER ROLE ${role} CONNECTION LIMIT ${limits.connectionLimit};`,
+      ...sets,
+      `BEGIN ALTER ROLE ${role} SET temp_file_limit = '${limits.tempFileLimit}'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'temp_file_limit for ${role} needs a superuser'; END;`,
+    ].join("\n      ");
+  });
+  return `DO $do$
+DECLARE
+  r text;
+  d record;
+BEGIN
+  FOREACH r IN ARRAY ARRAY[${roleList()}] LOOP
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname = r) THEN
+      IF (SELECT rolsuper FROM pg_roles WHERE rolname = r) THEN
+        EXECUTE format('ALTER ROLE %I NOSUPERUSER', r);
+      END IF;
+      EXECUTE format('ALTER ROLE %I NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT', r);
+      EXECUTE format('ALTER ROLE %I RESET ALL', r);
+      FOR d IN
+        SELECT db.datname FROM pg_db_role_setting s
+        JOIN pg_database db ON db.oid = s.setdatabase
+        JOIN pg_roles ro ON ro.oid = s.setrole
+        WHERE ro.rolname = r
+      LOOP
+        EXECUTE format('ALTER ROLE %I IN DATABASE %I RESET ALL', r, d.datname);
+      END LOOP;
+    END IF;
+  END LOOP;
+  ${blocks
+    .map(
+      (body, i) =>
+        `IF EXISTS (SELECT FROM pg_roles WHERE rolname = '${Object.keys(ROLE_LIMITS)[i]}') THEN
+      ${body}
+  END IF;`,
+    )
+    .join("\n  ")}
+  EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname IN (${roleList()}) AND rolbypassrls) THEN
+    RAISE EXCEPTION 'an app role has BYPASSRLS';
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_roles
+    WHERE rolname IN ('web_reader', 'indexer') AND has_database_privilege(rolname, current_database(), 'TEMPORARY')
+  ) THEN
+    RAISE EXCEPTION 'an app role can still create temporary tables';
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_roles
+    WHERE rolname IN (${roleList()}) AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication)
+  ) THEN
+    RAISE EXCEPTION 'an app role has a privileged attribute';
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_auth_members m JOIN pg_roles ro ON ro.oid = m.member
+    WHERE ro.rolname IN (${roleList()})
+  ) THEN
+    RAISE EXCEPTION 'an app role is a member of another role';
+  END IF;
+END
+$do$;
+`;
+}
+
+export function migrate(deps: Deps, target: Target, dir: string, setPasswords = false): string[] {
+  const url = resolveUrl(target, deps.env, deps.dotenv);
   const migrations = listMigrations(resolve(deps.root, dir));
-  const passwords = rolePasswordSql(deps.env);
+  const passwords = rolePasswordSql(
+    target,
+    target === "prod" ? deps.dotenv() : deps.env,
+    setPasswords,
+  );
   if (target === "prod") backup(deps, "prod");
   const done = applyMigrations(deps, url, migrations);
+  psqlOrThrow(
+    deps,
+    url,
+    ["-q", "--single-transaction", "-f", "-"],
+    "harden roles",
+    roleHardeningSql(),
+  );
   if (passwords !== "") {
     psqlOrThrow(deps, url, ["-q", "-f", "-"], "set role passwords", passwords);
     deps.log("role passwords set");
@@ -319,20 +505,31 @@ function applyMigrations(
   return done;
 }
 
+function dropDatabase(deps: Deps, url: string, name: string, maintenance: string): void {
+  psqlOrThrow(
+    deps,
+    url,
+    ["-q", "-c", `DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`],
+    "drop database",
+    undefined,
+    maintenance,
+  );
+}
+
 export function restore(
   deps: Deps,
   from: string,
   database: string | null,
   replace: boolean,
 ): string {
-  const url = resolveUrl("local", deps.env);
+  const url = resolveUrl("local", deps.env, deps.dotenv);
   const file = resolve(deps.root, from);
   if (!existsSync(file) || statSync(file).size === 0) {
     throw new UsageError(`backup file not found or empty: ${file}`);
   }
   const name = database ?? `restore_${stamp(deps.now()).toLowerCase()}`;
   assert(DATABASE_NAME.test(name), "database name is invalid");
-  const maintenance = "postgres";
+  const maintenance = name === "postgres" ? "template1" : "postgres";
   const exists = psqlOrThrow(
     deps,
     url,
@@ -341,16 +538,7 @@ export function restore(
     undefined,
     maintenance,
   ).trim();
-  if (exists === "") {
-    psqlOrThrow(
-      deps,
-      url,
-      ["-q", "-c", `CREATE DATABASE "${name}"`],
-      "create database",
-      undefined,
-      maintenance,
-    );
-  } else {
+  if (exists !== "") {
     const tables = psqlOrThrow(
       deps,
       url,
@@ -363,22 +551,6 @@ export function restore(
       throw new UsageError(`database ${name} already has tables; pass --replace to overwrite it`);
     }
   }
-  const extensions = REQUIRED_EXTENSIONS.map(
-    (e) => `CREATE EXTENSION IF NOT EXISTS ${e} WITH SCHEMA ${EXTENSIONS_SCHEMA};`,
-  ).join("\n");
-  psqlOrThrow(
-    deps,
-    url,
-    [
-      "-q",
-      "--single-transaction",
-      "-c",
-      `DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA IF NOT EXISTS ${EXTENSIONS_SCHEMA}; ${extensions}`,
-    ],
-    "prepare database",
-    undefined,
-    name,
-  );
   const owner = connectionEnv(url).PGUSER;
   const foreignDefaults = /^ALTER DEFAULT PRIVILEGES FOR ROLE (\S+) /;
   const dump = readFileSync(file, "utf8")
@@ -388,7 +560,26 @@ export function restore(
       return role === undefined || role === owner;
     })
     .join("\n");
-  psqlOrThrow(deps, url, ["-q", "--single-transaction", "-f", "-"], "restore", dump, name);
+  const extensions = REQUIRED_EXTENSIONS.map(
+    (e) => `CREATE EXTENSION IF NOT EXISTS ${e} WITH SCHEMA ${EXTENSIONS_SCHEMA};`,
+  ).join("\n");
+  const script = `DROP SCHEMA IF EXISTS public CASCADE;\nCREATE SCHEMA IF NOT EXISTS ${EXTENSIONS_SCHEMA};\n${extensions}\n${dump}`;
+  if (exists === "") {
+    psqlOrThrow(
+      deps,
+      url,
+      ["-q", "-c", `CREATE DATABASE "${name}"`],
+      "create database",
+      undefined,
+      maintenance,
+    );
+  }
+  try {
+    psqlOrThrow(deps, url, ["-q", "--single-transaction", "-f", "-"], "restore", script, name);
+  } catch (error) {
+    if (exists === "") dropDatabase(deps, url, name, maintenance);
+    throw error;
+  }
   deps.log(`restored ${file} into database ${name}`);
   return name;
 }
@@ -419,7 +610,7 @@ export function execute(command: Command, deps: Deps): void {
       up(deps);
       return;
     case "migrate":
-      migrate(deps, command.target, command.dir);
+      migrate(deps, command.target, command.dir, command.setPasswords);
       return;
     case "backup":
       backup(deps, command.target);
@@ -452,6 +643,7 @@ if (import.meta.main) {
   const deps: Deps = {
     run: realRun,
     env: process.env,
+    dotenv: () => readDotenvFile(process.cwd()),
     now: () => new Date(),
     root: process.cwd(),
     log: (line) => console.log(line),

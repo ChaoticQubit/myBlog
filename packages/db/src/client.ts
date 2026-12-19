@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema.ts";
+import { decideSslMode } from "./tls.ts";
 
 export const ROLES = ["web_reader", "indexer", "owner_admin"] as const;
 export type Role = (typeof ROLES)[number];
@@ -31,7 +32,12 @@ export function connect(role: Role, env: Env = process.env): Connection {
   const key = `${role}\n${url}`;
   const cached = pools.get(key);
   if (cached) return cached;
+  const parsed = new URL(url);
+  const host = parsed.hostname.replace(/^\[|\]$/g, "");
+  const sslmode = decideSslMode(host, parsed.searchParams.get("sslmode"));
   const client = postgres(url, {
+    host,
+    ...(sslmode === null ? {} : { ssl: sslmode as postgres.Options<Record<string, never>>["ssl"] }),
     prepare: false,
     max: MAX_CONNECTIONS[role],
     idle_timeout: 20,
