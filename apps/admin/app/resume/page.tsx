@@ -50,6 +50,12 @@ export default async function ResumePage({
                 <li key={line}>{line}</li>
               ))}
             </ul>
+            {active ? (
+              <>
+                <p>To pair them, put this block in content/resume.yaml:</p>
+                <pre data-testid="resume-pair-block">{`pdf:\n  sha256: ${active.sha256}\n  pages: ${active.pages}`}</pre>
+              </>
+            ) : null}
           </div>
         ) : null}
         <h2>Upload a version</h2>
@@ -85,7 +91,7 @@ export default async function ResumePage({
                   <td>{version.pages ?? "unreadable"}</td>
                   <td>{version.sizeBytes}</td>
                   <td>
-                    <code>{version.sha256.slice(0, 12)}</code>
+                    <code>{version.sha256}</code>
                   </td>
                   <td>
                     {version.active ? "Active" : version.activatedAt ? "Earlier" : "Not activated"}

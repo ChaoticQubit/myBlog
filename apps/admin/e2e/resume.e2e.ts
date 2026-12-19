@@ -14,12 +14,18 @@ test.beforeAll(() => {
 });
 
 test.beforeEach(async () => {
+  try {
+    await sql`select 1`;
+  } catch (error) {
+    if (process.env.REQUIRE_DB === "1") throw error;
+    test.skip(true, `database is not reachable: ${(error as Error).message}`);
+  }
   writeFileSync(TARGET_FILE, "local\n");
   await sql`delete from resume_pdfs`;
 });
 
 test.afterAll(async () => {
-  await sql`delete from resume_pdfs`;
+  await sql`delete from resume_pdfs`.catch(() => undefined);
   await sql.end({ timeout: 5 });
 });
 
@@ -47,6 +53,8 @@ test("upload, activate, mismatch flag, roll back, and one active row throughout"
   await expect(page.getByTestId("resume-notice")).toContainText("Activated");
   await expect(page.getByRole("row", { name: /first\.pdf/ })).toContainText("Active");
   await expect(page.getByTestId("resume-mismatch")).toContainText("declares no pdf block");
+  const [row] = await sql<{ sha256: string }[]>`select sha256 from resume_pdfs where active`;
+  await expect(page.getByTestId("resume-pair-block")).toContainText(`sha256: ${row?.sha256}`);
 
   const href = await page.getByRole("link", { name: "Preview" }).getAttribute("href");
   const preview = await page.request.get(href as string);

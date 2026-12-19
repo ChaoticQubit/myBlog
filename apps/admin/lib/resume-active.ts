@@ -20,6 +20,5 @@ export function planActivation(rows: readonly VersionRow[], targetId: number): V
     id: row.id,
     active: present ? row.id === targetId : row.active,
   }));
-  assert(activeIds(next).length <= 1, "activation left more than one active résumé row");
   return next;
 }

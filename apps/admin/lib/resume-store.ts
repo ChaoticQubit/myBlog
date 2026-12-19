@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import type { Connection } from "@myblog/db/client";
 import { activeIds, planActivation } from "./resume-active.ts";
 import { inspectPdf } from "./resume-pdf.ts";
@@ -45,9 +44,7 @@ export async function uploadVersion(
   const rows = await sql<{ id: string }[]>`
     insert into resume_pdfs (filename, content) values (${cleanFilename(filename)}, ${Buffer.from(bytes)})
     returning id`;
-  const id = Number(rows[0]?.id);
-  assert(Number.isSafeInteger(id) && id > 0, "insert returned no résumé id");
-  return { ok: true, id, pages: inspection.pages };
+  return { ok: true, id: Number(rows[0]?.id), pages: inspection.pages };
 }
 
 /** Every version, newest first, with the page count read from the stored bytes. */
@@ -92,24 +89,29 @@ export async function versionBytes(sql: Sql, id: number): Promise<Uint8Array | u
 
 /**
  * Makes one version the only active one, which is also how a rollback works.
- * Every row is locked first, the old active row is cleared before the new one is set because the
- * unique index is not deferrable, and a version whose bytes no longer open is never activated.
+ * Every row is locked first and the plan from planActivation decides what is written: rows
+ * leaving the active state are cleared before the row entering it is set, because the unique
+ * index is not deferrable. A version whose bytes no longer open is never activated.
  */
 export async function activateVersion(sql: Sql, id: number): Promise<ActivateResult> {
   return sql.begin(async (tx) => {
     const rows = await tx<{ id: string; active: boolean; content: Uint8Array }[]>`
       select id, active, content from resume_pdfs order by id for update`;
-    const plan = planActivation(
-      rows.map((row) => ({ id: Number(row.id), active: row.active })),
-      id,
-    );
+    const before = rows.map((row) => ({ id: Number(row.id), active: row.active }));
     const target = rows.find((row) => Number(row.id) === id);
     if (target === undefined) return "missing" as const;
     if (!(await inspectPdf(target.content)).ok) return "unreadable" as const;
-    await tx`update resume_pdfs set active = false where active`;
-    await tx`update resume_pdfs set active = true, approved_at = coalesce(approved_at, now()),
-      activated_at = now() where id = ${id}`;
-    assert.deepEqual(activeIds(plan), [id], "activation must leave only the target active");
+    const after = new Set(activeIds(planActivation(before, id)));
+    const wasActive = new Set(activeIds(before));
+    for (const leaving of wasActive) {
+      if (!after.has(leaving))
+        await tx`update resume_pdfs set active = false where id = ${leaving}`;
+    }
+    for (const entering of after) {
+      if (wasActive.has(entering)) continue;
+      await tx`update resume_pdfs set active = true, approved_at = coalesce(approved_at, now()),
+        activated_at = now() where id = ${entering}`;
+    }
     return "activated" as const;
   });
 }

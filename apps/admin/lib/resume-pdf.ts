@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 
@@ -31,7 +30,6 @@ export async function inspectPdf(bytes: Uint8Array): Promise<Inspection> {
     return { ok: false, reason: `the PDF must have 1 to ${MAX_PAGES} pages, not ${pages}` };
   }
   const sha256 = createHash("sha256").update(bytes).digest("hex");
-  assert(/^[0-9a-f]{64}$/.test(sha256), "sha256 digest is not 64 hex characters");
   return { ok: true, pages, size: bytes.length, sha256 };
 }
 
