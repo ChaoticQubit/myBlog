@@ -283,12 +283,54 @@ describe("serializeProfile", () => {
     );
     const loaded = roundTrip(existing, {
       name: "New",
-      handles: [{ label: "Y", url: "https://example.test/y" }],
+      handles: [{ label: "Y", url: "https://example.test/x" }],
       body: "B\n",
     });
     expect(loaded.name).toBe("New");
     expect(loaded.shortBio).toBeUndefined();
     expect(loaded.unknownKeys).toEqual(["extra", "handles[0].note"]);
+  });
+
+  const two = profile(
+    'name: "N"\nhandles:\n  - label: "A"\n    url: "https://example.test/a"\n    note: belongs to A\n  - label: "B"\n    url: "https://example.test/b"\n    note: belongs to B\n',
+  );
+
+  test("deleting a handle never moves its extra keys onto another handle", () => {
+    const out = serializeProfile(two, {
+      name: "N",
+      handles: [{ label: "B", url: "https://example.test/b" }],
+      body: "",
+    });
+    expect(out).toContain("belongs to B");
+    expect(out).not.toContain("belongs to A");
+  });
+
+  test("reordering handles keeps each extra key with its handle", () => {
+    const out = serializeProfile(two, {
+      name: "N",
+      handles: [
+        { label: "B", url: "https://example.test/b" },
+        { label: "A", url: "https://example.test/a" },
+      ],
+      body: "",
+    });
+    expect(out.indexOf("belongs to B")).toBeLessThan(out.indexOf("belongs to A"));
+    expect(out.indexOf("https://example.test/b")).toBeLessThan(out.indexOf("belongs to B"));
+    expect(out.indexOf("belongs to B")).toBeLessThan(out.indexOf("https://example.test/a"));
+  });
+
+  test("a handle whose url changed keeps its extras through the label, and none are reused", () => {
+    const out = serializeProfile(two, {
+      name: "N",
+      handles: [
+        { label: "A", url: "https://example.test/a2" },
+        { label: "New", url: "https://example.test/new" },
+      ],
+      body: "",
+    });
+    expect(out).toContain("belongs to A");
+    expect(out).not.toContain("belongs to B");
+    expect(out.match(/belongs to A/g)).toHaveLength(1);
   });
 
   test("invalid input is refused with the loadProfile limits", () => {

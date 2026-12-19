@@ -19,10 +19,13 @@ import {
   contentRoot,
   fileToken,
   handleProfileSave,
+  inspectProfile,
+  linksToken,
   MAX_CONTACT_LINKS,
   parseContactForm,
   parseProfileForm,
   profilePath,
+  RequestError,
   readContactLinks,
   replaceContactLinks,
   writeAtomic,
@@ -254,6 +257,75 @@ describe("handleProfileSave refusals", () => {
   });
 });
 
+describe("a profile the editor could not read is never overwritten", () => {
+  const cases: [string, string][] = [
+    [
+      "a handle with an http url",
+      '---\nname: "Old"\nlong_bio: "Keep me"\nhandles:\n  - label: "A"\n    url: "http://a.test"\n---\n\nBody to keep.\n',
+    ],
+    ["no front matter", "Body without front matter that must stay.\n"],
+    [
+      "a name over 100 characters",
+      `---\nname: "${"a".repeat(101)}"\nlong_bio: "Keep me"\n---\n\nBody.\n`,
+    ],
+  ];
+
+  for (const [name, text] of cases) {
+    test(`${name}: inspect says unreadable and the save answers 409 with the file untouched`, async () => {
+      const file = profilePath(dir);
+      writeFileSync(file, text);
+      expect(inspectProfile(dir).state).toBe("unreadable");
+      const response = await handleProfileSave(
+        post(
+          form({
+            ...goodFields(fileToken(file)),
+            contactKind: [],
+            contactLabel: [],
+            contactUrl: [],
+          }),
+        ),
+        env(),
+      );
+      expect(response.status).toBe(409);
+      expect(readFileSync(file, "utf8")).toBe(text);
+    });
+  }
+
+  test("a missing file is readable and carries the missing token", () => {
+    const state = inspectProfile(dir);
+    expect(state.state).toBe("ok");
+    if (state.state === "ok") expect(state.token).toBe(fileToken(profilePath(dir)));
+  });
+});
+
+describe("contact links the page did not read are never replaced", () => {
+  test("contact rows without a links token answer 409 and write nothing", async () => {
+    const file = profilePath(dir);
+    const response = await handleProfileSave(post(form(goodFields(fileToken(file)))), env());
+    expect(response.status).toBe(409);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  test("a request with no contact fields and no links token saves the file only", async () => {
+    const file = profilePath(dir);
+    const fields: Record<string, string | string[]> = { ...goodFields(fileToken(file)) };
+    for (const key of ["contactKind", "contactLabel", "contactUrl", "contactPublic"])
+      delete fields[key];
+    const response = await handleProfileSave(post(form(fields)), env());
+    expect(response.status).toBe(303);
+    expect(readFileSync(file, "utf8")).toContain("Sample Person");
+  });
+
+  test("the links token follows the rows in order", () => {
+    const a: ContactLink = { kind: "web", label: "A", url: "https://a.test", public: true };
+    const b: ContactLink = { kind: "web", label: "B", url: "https://b.test", public: false };
+    expect(linksToken([a, b])).toBe(linksToken([a, b]));
+    expect(linksToken([a, b])).not.toBe(linksToken([b, a]));
+    expect(linksToken([a])).not.toBe(linksToken([{ ...a, public: false }]));
+    expect(linksToken([])).not.toBe(linksToken([a]));
+  });
+});
+
 describe("contact links against the real database", () => {
   let saved: ContactLink[] = [];
 
@@ -312,7 +384,13 @@ describe("contact links against the real database", () => {
 
   dbTest("a save writes the file and the links, and the file loads back", async () => {
     const file = profilePath(dir);
-    const response = await handleProfileSave(post(form(goodFields(fileToken(file)))), env());
+    const owner = connect("owner_admin");
+    const seen = linksToken(await readContactLinks(owner));
+    const withToken = (): Record<string, string | string[]> => ({
+      ...goodFields(fileToken(file)),
+      linksToken: seen,
+    });
+    const response = await handleProfileSave(post(form(withToken())), env());
     expect(response.status).toBe(303);
     const loaded = loadProfile({ root: dir, env: {} });
     expect(loaded.name).toBe("Sample Person");
@@ -321,8 +399,34 @@ describe("contact links against the real database", () => {
       { kind: "web", label: "Site", url: "https://example.test/", public: true },
       { kind: "email", label: "Mail", url: "mailto:person@example.test", public: false },
     ]);
-    const again = await handleProfileSave(post(form(goodFields(fileToken(file)))), env());
+    const fresh = linksToken(await readContactLinks(owner));
+    const again = await handleProfileSave(
+      post(form({ ...goodFields(fileToken(file)), linksToken: fresh })),
+      env(),
+    );
     expect(again.status).toBe(303);
     expect(readdirSync(join(dir, "content"))).toEqual(["about.md"]);
+  });
+
+  dbTest("a links token that no longer matches gives 409 and keeps links and file", async () => {
+    const owner = connect("owner_admin");
+    const keep: ContactLink = {
+      kind: "web",
+      label: "Keep",
+      url: "https://keep.test",
+      public: true,
+    };
+    await replaceContactLinks(owner, [keep]);
+    const file = profilePath(dir);
+    const stale = linksToken([]);
+    const response = await handleProfileSave(
+      post(form({ ...goodFields(fileToken(file)), linksToken: stale })),
+      env(),
+    );
+    expect(response.status).toBe(409);
+    expect(existsSync(file)).toBe(false);
+    expect(await readContactLinks(owner)).toEqual([keep]);
+    await expect(replaceContactLinks(owner, [], stale)).rejects.toBeInstanceOf(RequestError);
+    expect(await readContactLinks(owner)).toEqual([keep]);
   });
 });

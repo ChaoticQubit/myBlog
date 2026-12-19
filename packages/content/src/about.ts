@@ -200,6 +200,7 @@ function existingDocument(existing: string | undefined): {
 /**
  * Render a profile file from the owner's input, starting from the existing file.
  * Keys this loader does not know, at the top and inside each handle, are kept.
+ * A handle's extra keys follow its url, then its label, never its position.
  * The result is checked with the same limits as loadProfile and throws a
  * FrontMatterError when it would not load.
  */
@@ -217,15 +218,25 @@ export function serializeProfile(existing: string | undefined, input: ProfileInp
   if (input.handles.length === 0) {
     document.delete("handles");
   } else {
-    const items = input.handles.map((handle, index) => {
-      const old = previous[index];
-      const extras = isRecord(old)
-        ? Object.fromEntries(
-            Object.entries(old).filter(([key]) => !KNOWN_HANDLE_KEYS.includes(key)),
-          )
-        : {};
-      return { label: handle.label, url: handle.url, ...extras };
-    });
+    const taken = new Set<number>();
+    const claim = (
+      match: (old: Record<string, unknown>) => boolean,
+    ): Record<string, unknown> | undefined => {
+      const at = previous.findIndex((old, i) => !taken.has(i) && isRecord(old) && match(old));
+      if (at === -1) return undefined;
+      taken.add(at);
+      return Object.fromEntries(
+        Object.entries(previous[at] as Record<string, unknown>).filter(
+          ([key]) => !KNOWN_HANDLE_KEYS.includes(key),
+        ),
+      );
+    };
+    const extras = input.handles.map((handle) => claim((old) => old.url === handle.url));
+    const items = input.handles.map((handle, index) => ({
+      label: handle.label,
+      url: handle.url,
+      ...(extras[index] ?? claim((old) => old.label === handle.label)),
+    }));
     document.set("handles", document.createNode(items));
   }
   const front = document.toString({ lineWidth: 0 });

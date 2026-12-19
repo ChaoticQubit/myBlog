@@ -90,3 +90,22 @@ test("a stale target and a foreign origin are refused", async ({ page, request }
   });
   expect(same.status()).toBe(409);
 });
+
+test("a profile file that fails to load shows the error, no form, and is never overwritten", async ({
+  page,
+  request,
+}) => {
+  const broken =
+    '---\nname: "Old"\nlong_bio: "Keep me"\nhandles:\n  - label: "A"\n    url: "http://a.test"\n---\n\nBody to keep.\n';
+  writeFileSync(ABOUT, broken);
+  await page.goto("/profile");
+  await expect(page.getByText("cannot be loaded")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
+  const forced = await request.post("/profile/save", {
+    headers: { Origin: ORIGIN },
+    form: { displayedTarget: "local", name: "Typed" },
+  });
+  expect(forced.status()).toBe(409);
+  expect(readFileSync(ABOUT, "utf8")).toBe(broken);
+});

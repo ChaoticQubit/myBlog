@@ -11,7 +11,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { type Handle, type ProfileInput, serializeProfile } from "@myblog/content/about";
+import {
+  type Handle,
+  loadProfile,
+  type Profile,
+  type ProfileInput,
+  serializeProfile,
+} from "@myblog/content/about";
 import { FrontMatterError } from "@myblog/content/frontmatter";
 import type { Connection } from "@myblog/db/client";
 import { judgeRequest, returnPath } from "./request-guard.ts";
@@ -37,6 +43,7 @@ const MAX_LABEL = 100;
 const MAX_URL = 500;
 const MAX_FILE_BYTES = 1_000_000;
 const CONTACT_URL = /^(https:\/\/|mailto:)\S+$/u;
+const CONTACT_FIELDS = ["contactKind", "contactLabel", "contactUrl", "contactPublic"] as const;
 const MISSING_TOKEN = `0:${createHash("sha256").update("").digest("hex")}`;
 
 export class RequestError extends Error {
@@ -85,6 +92,23 @@ export function fileToken(file: string): string {
   if (!existsSync(file)) return MISSING_TOKEN;
   const bytes = readFileSync(file);
   return `${Math.trunc(statSync(file).mtimeMs)}:${createHash("sha256").update(bytes).digest("hex")}`;
+}
+
+export type ProfileState =
+  | { readonly state: "ok"; readonly profile: Profile; readonly token: string }
+  | { readonly state: "unreadable"; readonly error: string };
+
+/**
+ * Reads the profile the way the page and the save both must: a missing file is an empty
+ * profile, a file that exists but fails to load is "unreadable" and never gets a token.
+ */
+export function inspectProfile(root: string): ProfileState {
+  try {
+    const profile = loadProfile({ root, env: {} });
+    return { state: "ok", profile, token: fileToken(profilePath(root)) };
+  } catch (error) {
+    return { state: "unreadable", error: error instanceof Error ? error.message : "unknown error" };
+  }
 }
 
 /** The current file text, or undefined while the file does not exist. */
@@ -184,14 +208,32 @@ export function parseContactForm(form: FormData): ContactLink[] {
   return links;
 }
 
-/** Replaces every contact link, in order, inside one transaction as owner_admin. */
+/** A hash of the link rows in order, proving the page read exactly these rows. */
+export function linksToken(rows: readonly ContactLink[]): string {
+  const flat = rows.map((r) => [r.kind, r.label, r.url, r.public]);
+  return createHash("sha256").update(JSON.stringify(flat)).digest("hex");
+}
+
+/**
+ * Replaces every contact link, in order, inside one transaction as owner_admin. With
+ * expectedToken the current rows are read inside the transaction first; a mismatch throws
+ * RequestError 409 and nothing is deleted.
+ */
 export async function replaceContactLinks(
   connection: Connection,
   links: readonly ContactLink[],
+  expectedToken?: string,
 ): Promise<void> {
   assert(connection.role === "owner_admin", "contact links are written as owner_admin only");
   assert(links.length <= MAX_CONTACT_LINKS, "too many contact links");
   await connection.sql.begin(async (tx) => {
+    if (expectedToken !== undefined) {
+      const current = await tx<ContactLink[]>`
+        select kind, label, url, public from contact_links order by position, id for update`;
+      if (linksToken([...current]) !== expectedToken) {
+        throw new RequestError(409, "the contact links changed since this page was shown");
+      }
+    }
     await tx`delete from contact_links where true`;
     for (const [position, link] of links.entries()) {
       await tx`
@@ -245,8 +287,12 @@ export async function handleProfileSave(
     const root = contentRoot(env);
     assertPlainPath(root);
     const file = profilePath(root);
+    const state = inspectProfile(root);
+    if (state.state === "unreadable") {
+      return refuse(409, `content/about.md cannot be loaded, fix it by hand first: ${state.error}`);
+    }
     const token = field(form, "token");
-    if (token !== fileToken(file))
+    if (token !== state.token)
       return refuse(409, "content/about.md changed since this page was shown");
     let content: string;
     try {
@@ -256,7 +302,12 @@ export async function handleProfileSave(
       throw error;
     }
     const links = parseContactForm(form);
-    await replaceContactLinks(connectResolved(resolved, env), links);
+    const seen = field(form, "linksToken");
+    const sentLinks = CONTACT_FIELDS.some((name) => form.has(name));
+    if (seen === "" && sentLinks) {
+      return refuse(409, "the contact links were not read by this page, so they are not replaced");
+    }
+    if (seen !== "") await replaceContactLinks(connectResolved(resolved, env), links, seen);
     if (token !== fileToken(file)) return refuse(409, "content/about.md changed while saving");
     writeAtomic(file, content);
   } catch (error) {
