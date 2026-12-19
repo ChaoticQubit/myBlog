@@ -55,7 +55,10 @@ function inlineScriptHashes(file: string, html: string): string[] {
 function dynamicCovered(page: string, routes: readonly string[]): boolean {
   const pattern = page
     .split("/")
-    .map((part) => (/^\[[a-zA-Z]+\]$/.test(part) ? "[a-z0-9_-]+" : part))
+    .map((part) => {
+      if (/^\[\.\.\.[a-zA-Z]+\]$/.test(part)) return "[a-z0-9_/-]+";
+      return /^\[[a-zA-Z]+\]$/.test(part) ? "[a-z0-9_-]+" : part;
+    })
     .join("/");
   return routes.some((route) => new RegExp(`^${pattern}$`).test(route));
 }
