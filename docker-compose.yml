@@ -1,3 +1,29 @@
+x-work-volumes: &work-volumes
+  - .:/work
+  - ${MYBLOG_GIT_COMMON:-./.git}:${MYBLOG_GIT_COMMON:-/work/.git}
+  - node_modules:/work/node_modules
+  - web_node_modules:/work/apps/web/node_modules
+  - web_next:/work/apps/web/.next
+  - admin_node_modules:/work/apps/admin/node_modules
+  - admin_next:/work/apps/admin/.next
+  - ui_node_modules:/work/packages/ui/node_modules
+  - db_pkg_node_modules:/work/packages/db/node_modules
+
+x-work-environment: &work-environment
+  BEND_NO_TELEMETRY: "1"
+  DATABASE_URL_LOCAL: postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres
+  EMBED_URL: http://functions:9000
+  EMBED_SECRET: ${EMBED_SECRET:-}
+  DB_PASSWORD: ${DB_PASSWORD:-}
+  PROD_DATABASE_URL: ${PROD_DATABASE_URL:-}
+  PROD_OWNER_ADMIN_URL: ${PROD_OWNER_ADMIN_URL:-}
+  WEB_READER_PASSWORD: ${WEB_READER_PASSWORD:-}
+  INDEXER_PASSWORD: ${INDEXER_PASSWORD:-}
+  OWNER_ADMIN_PASSWORD: ${OWNER_ADMIN_PASSWORD:-}
+  DATABASE_URL_WEB_READER: postgres://web_reader:${WEB_READER_PASSWORD:-}@db:5432/postgres
+  DATABASE_URL_INDEXER: postgres://indexer:${INDEXER_PASSWORD:-}@db:5432/postgres
+  DATABASE_URL_OWNER_ADMIN: postgres://owner_admin:${OWNER_ADMIN_PASSWORD:-}@db:5432/postgres
+
 services:
   dev:
     profiles: ["dev"]
@@ -8,29 +34,24 @@ services:
       secrets:
         - gh_token
     working_dir: /work
-    volumes:
-      - .:/work
-      - ${MYBLOG_GIT_COMMON:-./.git}:${MYBLOG_GIT_COMMON:-/work/.git}
-      - node_modules:/work/node_modules
-      - web_node_modules:/work/apps/web/node_modules
-      - web_next:/work/apps/web/.next
-      - ui_node_modules:/work/packages/ui/node_modules
-      - db_pkg_node_modules:/work/packages/db/node_modules
-    environment:
-      BEND_NO_TELEMETRY: "1"
-      DATABASE_URL_LOCAL: postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres
-      EMBED_URL: http://functions:9000
-      EMBED_SECRET: ${EMBED_SECRET:-}
-      DB_PASSWORD: ${DB_PASSWORD:-}
-      PROD_DATABASE_URL: ${PROD_DATABASE_URL:-}
-      WEB_READER_PASSWORD: ${WEB_READER_PASSWORD:-}
-      INDEXER_PASSWORD: ${INDEXER_PASSWORD:-}
-      OWNER_ADMIN_PASSWORD: ${OWNER_ADMIN_PASSWORD:-}
-      DATABASE_URL_WEB_READER: postgres://web_reader:${WEB_READER_PASSWORD:-}@db:5432/postgres
-      DATABASE_URL_INDEXER: postgres://indexer:${INDEXER_PASSWORD:-}@db:5432/postgres
-      DATABASE_URL_OWNER_ADMIN: postgres://owner_admin:${OWNER_ADMIN_PASSWORD:-}@db:5432/postgres
+    volumes: *work-volumes
+    environment: *work-environment
     tty: true
     stdin_open: true
+
+  admin:
+    profiles: ["admin"]
+    image: myblog-dev:local
+    working_dir: /work
+    command:
+      - sh
+      - -c
+      - cd /work && bun install --frozen-lockfile && cd apps/admin && exec bun --bun next dev -p 4100 -H 0.0.0.0
+    ports:
+      - "127.0.0.1:4100:4100"
+    volumes: *work-volumes
+    environment: *work-environment
+    restart: "no"
 
   db:
     profiles: ["supabase"]
@@ -82,6 +103,8 @@ volumes:
   node_modules:
   web_node_modules:
   web_next:
+  admin_node_modules:
+  admin_next:
   ui_node_modules:
   db_pkg_node_modules:
   db_data:

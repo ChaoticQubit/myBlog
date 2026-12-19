@@ -11,6 +11,7 @@
     "typecheck": "bun run --filter '*' typecheck",
     "test:unit": "bun test",
     "test:testos": "testos run --app . --workflow check --yes --budget-usd 0.01 && bun scripts/testos-gate.ts",
+    "admin:dev": "docker compose --profile admin up admin",
     "build": "bun run --filter '*' build",
     "db:up": "bun scripts/db.ts up",
     "db:migrate": "bun scripts/db.ts migrate",

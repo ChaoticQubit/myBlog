@@ -27,7 +27,7 @@ Without compose:
 
     docker compose --profile dev run --rm dev bash
 
-The repository is mounted at `/work`. Every `node_modules` folder (the root and one per workspace) and `apps/web/.next` are named volumes, so installs and builds inside the container never mix with the host's macOS binaries. A new workspace adds its `node_modules` volume to `docker-compose.yml`.
+The repository is mounted at `/work`. Every `node_modules` folder (the root and one per workspace), `apps/web/.next` and `apps/admin/.next` are named volumes, so installs and builds inside the container never mix with the host's macOS binaries. A new workspace adds its `node_modules` volume to `docker-compose.yml`.
 
 ## Check
 
@@ -79,3 +79,9 @@ Test: `scripts/dev.sh bun run test:db` runs the migrate, backup, restore round t
 Embed call:
 
     curl -X POST http://127.0.0.1:54321/embed -H "x-embed-secret: $EMBED_SECRET" -H 'content-type: application/json' -d '{"input":["hello"]}'
+
+## Admin
+
+    bun run admin:dev
+
+Starts the `admin` profile: the local owner dashboard at `http://127.0.0.1:4100`. The port is published on `127.0.0.1` only. The app inside the container binds `0.0.0.0` so the published port reaches it, and its proxy rejects any `Host` other than `127.0.0.1:4100` or `localhost:4100`. The repository-root file `.admin-target` (`local` or `prod`, gitignored) picks the database; `prod` needs `PROD_OWNER_ADMIN_URL` in `.env` and shows a PRODUCTION banner.
