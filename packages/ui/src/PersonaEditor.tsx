@@ -27,7 +27,12 @@ export type PreviewResult =
 
 type Props = {
   draft: EditableVersion | null;
-  published: { publishedAt: string; voice: string } | null;
+  published: {
+    publishedAt: string;
+    voice: string;
+    styleExamples: readonly string[];
+    boundaries: string;
+  } | null;
   facts: readonly EditableFact[];
   aiEnabled: boolean;
   displayedTarget: AdminState;
@@ -122,7 +127,7 @@ export function PersonaEditor(props: Props) {
           Voice examples, one per line
           <textarea
             name="styleExamples"
-            defaultValue={(draft?.styleExamples ?? []).join("\n")}
+            defaultValue={(draft?.styleExamples ?? published?.styleExamples ?? []).join("\n")}
             rows={4}
           />
         </label>
@@ -130,7 +135,7 @@ export function PersonaEditor(props: Props) {
           Boundaries
           <textarea
             name="boundaries"
-            defaultValue={draft?.boundaries ?? ""}
+            defaultValue={draft?.boundaries ?? published?.boundaries ?? ""}
             maxLength={1000}
             rows={2}
           />

@@ -36,7 +36,13 @@ export type FactView = {
 };
 export type PersonaView = {
   draft: VersionView | null;
-  published: { id: number; publishedAt: string; voice: string } | null;
+  published: {
+    id: number;
+    publishedAt: string;
+    voice: string;
+    styleExamples: string[];
+    boundaries: string;
+  } | null;
   facts: FactView[];
   aiEnabled: boolean;
 };
@@ -187,8 +193,8 @@ type FactRow = {
   version: string;
 };
 
-/** The driver may hand timestamps over as text under some runtimes, so every one goes through here. */
-function instant(value: Date | string | null): Date | null {
+/** A timestamp as a Date. Timestamps were observed arriving as text under bun, so all go through here. */
+export function instant(value: Date | string | null): Date | null {
   if (value === null) return null;
   const date = new Date(value);
   assert(!Number.isNaN(date.getTime()), "the database returned an unreadable timestamp");
@@ -229,8 +235,8 @@ export async function loadPersona(connection: Connection, now: Date): Promise<Pe
   >`select id::text as id, voice, style_examples, boundaries, published, published_at::text as published_at,
       updated_at::text as version
     from persona_versions order by id desc`;
-  const draft = versions.find((v) => !v.published);
   const live = versions.find((v) => v.published);
+  const draft = versions.find((v) => !v.published && Number(v.id) > Number(live?.id ?? 0));
   const setting = await connection.sql<{ value: unknown }[]>`
     select value from settings where key = 'ai_enabled'`;
   const rows = await factRows(connection);
@@ -245,7 +251,13 @@ export async function loadPersona(connection: Connection, now: Date): Promise<Pe
         }
       : null,
     published: live?.published_at
-      ? { id: Number(live.id), publishedAt: live.published_at, voice: live.voice }
+      ? {
+          id: Number(live.id),
+          publishedAt: live.published_at,
+          voice: live.voice,
+          styleExamples: live.style_examples,
+          boundaries: live.boundaries,
+        }
       : null,
     facts: rows.map((row) => ({
       id: Number(row.id),
@@ -304,7 +316,9 @@ export async function saveVoice(
     } else {
       const changed = await tx`update persona_versions set voice = ${v.voice},
         style_examples = ${examples}::jsonb, boundaries = ${v.boundaries}
-        where id = ${id} and not published and updated_at = ${v.version as string}::timestamptz`;
+        where id = ${id} and not published
+          and id > coalesce((select max(id) from persona_versions where published), 0)
+          and updated_at = ${v.version as string}::timestamptz`;
       if (changed.count !== 1) {
         return {
           ok: false as const,
@@ -326,7 +340,8 @@ export async function publishVersion(connection: Connection, id: unknown): Promi
   const target = parseId(id);
   if (target === null) return { ok: false, reason: "unknown version" };
   return connection.sql.begin(async (tx) => {
-    const draft = await tx`select 1 from persona_versions where id = ${target} and not published`;
+    const draft = await tx`select 1 from persona_versions where id = ${target} and not published
+      and id > coalesce((select max(id) from persona_versions where published), 0)`;
     if (draft.count !== 1) return { ok: false as const, reason: "unknown draft" };
     await tx`update persona_versions set published = false where published`;
     await tx`update persona_versions set published = true, published_at = now()

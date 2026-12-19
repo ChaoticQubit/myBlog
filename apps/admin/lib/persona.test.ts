@@ -7,6 +7,7 @@ import { migrate, realRun } from "../../../scripts/db.ts";
 import {
   approveFact,
   type FactInput,
+  instant,
   loadPersona,
   parseFact,
   parseVoice,
@@ -56,6 +57,15 @@ describe("parseVoice", () => {
     });
     expect(parseVoice({ ...GOOD_VOICE, id: "3", version: VERSION }).ok).toBe(true);
     expect(parseVoice({ ...GOOD_VOICE, id: "abc", version: VERSION }).ok).toBe(false);
+  });
+});
+
+describe("instant", () => {
+  test("reads a Date, text and null, and refuses text that is no time", () => {
+    expect(instant(null)).toBeNull();
+    expect(instant("2026-01-02 03:04:05+00")?.toISOString()).toBe("2026-01-02T03:04:05.000Z");
+    expect(instant(new Date(0))?.getTime()).toBe(0);
+    expect(() => instant("garbage")).toThrow("unreadable timestamp");
   });
 });
 
@@ -331,6 +341,28 @@ describe.skipIf(skipReason !== "")("the persona against the real database", () =
     const count = await superSql`select 1 from persona_versions where published`;
     expect(count.count).toBe(1);
     expect(await publishVersion(admin, "999999")).toMatchObject({ ok: false });
+  });
+
+  test("after a second publish the retired version is neither the draft nor editable", async () => {
+    await saveVoice(admin, { ...GOOD_VOICE, voice: "Sample first" });
+    const first = (await loadPersona(admin, NOW())).draft;
+    await publishVersion(admin, String(first?.id));
+    await saveVoice(admin, { ...GOOD_VOICE, voice: "Sample second" });
+    const second = (await loadPersona(admin, NOW())).draft;
+    await publishVersion(admin, String(second?.id));
+    const view = await loadPersona(admin, NOW());
+    expect(view.draft).toBeNull();
+    expect(view.published?.styleExamples).toHaveLength(2);
+    expect(view.published?.boundaries).toBe("Sample boundary");
+    const retired = await saveVoice(admin, {
+      ...GOOD_VOICE,
+      id: String(first?.id),
+      voice: "Sample overwrite",
+      version: first?.version,
+    });
+    expect(retired).toMatchObject({ ok: false });
+    expect(await publishVersion(admin, String(first?.id))).toMatchObject({ ok: false });
+    expect((await loadPersona(admin, NOW())).published?.voice).toBe("Sample second");
   });
 
   test("a stale voice form is refused with 409", async () => {
