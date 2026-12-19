@@ -72,6 +72,8 @@ services:
     environment:
       MYBLOG_CONTENT: ${MYBLOG_CONTENT:-}
       DATABASE_URL_WEB_READER: postgres://web_reader:${WEB_READER_PASSWORD:-}@db:5432/postgres
+      EMBED_URL: http://functions:9000
+      EMBED_SECRET: ${EMBED_SECRET:-}
     healthcheck:
       test:
         [

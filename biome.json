@@ -8,6 +8,7 @@
       "!**/test-results",
       "!**/.claude",
       "!**/.testy",
+      "!**/.playwright-mcp",
       "!**/next-env.d.ts",
       "!bun.lock",
       "!docs",
