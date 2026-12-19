@@ -69,3 +69,41 @@ def Ref.num(r: Ref) -> Nat:
       n
     case Unnumbered{}:
       0n
+
+type Live is Data:
+  Active{n: Nat}
+  Idle{}
+
+def in_range(+n: Nat, +total: Nat) -> Bool:
+  Bool.and(Nat.is_le(1n, n), Nat.is_le(n, total))
+
+def live.keep(held: Bool, +cur: Nat) -> Live:
+  match held:
+    case True{}:
+      Active{cur}
+    case False{}:
+      Idle{}
+
+def live.pick(moves: Bool, +pos: Nat, held: Bool, +cur: Nat) -> Live:
+  match moves:
+    case True{}:
+      Active{pos}
+    case False{}:
+      live.keep(held, cur)
+
+def live_of(+total: Nat, +cur: Nat, +pos: Nat) -> Live:
+  live.pick(in_range(pos, total), pos, in_range(cur, total), cur)
+
+def Live.held(l: Live) -> Bool:
+  match l:
+    case Active{n}:
+      True{}
+    case Idle{}:
+      False{}
+
+def Live.at(l: Live) -> Nat:
+  match l:
+    case Active{+n}:
+      n
+    case Idle{}:
+      0n

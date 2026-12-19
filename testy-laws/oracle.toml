@@ -21,3 +21,11 @@ fn = "ref_of"
 args = [{ name = "pos", min = 0, max = 200 }]
 observe = "referenceNumber(numberProjects(slugs), slug) in packages/ui/src/lib/numbering.ts, where pos is the 1-based place of slug in the owner order and 0 means slug is absent; REF n means number n, NONE means undefined"
 examples = [[0], [1], [2], [3], [4], [200]]
+
+[[law]]
+name = "req_resume_1__one_active"
+requirement = "REQ-RESUME-1"
+fn = "live_of"
+args = [{ name = "total", min = 0, max = 30 }, { name = "cur", min = 0, max = 35 }, { name = "pos", min = 0, max = 35 }]
+observe = "the ids with active set in planActivation(rows, pos) in apps/admin/lib/resume-active.ts, where rows hold ids 1 to total and only id cur starts active when 1 <= cur <= total, and pos is the target id; ACTIVE n means exactly the row with id n is active, NONE means no row is"
+examples = [[0, 0, 0], [3, 0, 2], [3, 2, 3], [3, 2, 2], [3, 2, 0], [3, 2, 9], [3, 9, 0], [3, 9, 1], [30, 35, 35]]

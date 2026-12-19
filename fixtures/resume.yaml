@@ -1,0 +1,25 @@
+name: Sample Person
+updated: 2026-01-15
+entries:
+  - kind: role
+    title: Sample Engineer
+    organization: Sample Organization
+    start: 2024-03
+    end: present
+    description: Sample description of a role.
+    evidence:
+      - label: Sample essay
+        href: /writing/where-does-an-agent-wake-up
+  - kind: education
+    title: Sample Degree
+    organization: Sample University
+    start: "2018"
+    end: "2022"
+  - kind: project
+    title: Sample project
+    description: Sample description of a project.
+    evidence:
+      - label: Sample repository
+        href: https://example.com/sample
+  - kind: skill
+    title: Sample skill

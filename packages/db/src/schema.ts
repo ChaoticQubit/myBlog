@@ -151,6 +151,8 @@ export const resumePdfs = pgTable(
     approvedAt: stamp("approved_at"),
     active: boolean("active").notNull().default(false),
     activatedAt: stamp("activated_at"),
+    pages: integer("pages"),
+    sanitized: boolean("sanitized").notNull().default(false),
   },
   (t) => [uniqueIndex("resume_pdfs_one_active_idx").on(sql`(true)`).where(sql`${t.active}`)],
 );
