@@ -54,7 +54,8 @@ function pathProblem(path: string): string | null {
 }
 
 function parseLines(value: unknown): LineRange {
-  const pair = Array.isArray(value) && value.length === 2 ? { start: value[0], end: value[1] } : value;
+  const pair =
+    Array.isArray(value) && value.length === 2 ? { start: value[0], end: value[1] } : value;
   if (!isRecord(pair)) fail("lines", "must be [start, end] or an object with start and end");
   const { start, end } = pair;
   if (typeof start !== "number" || !Number.isSafeInteger(start) || start < 1) {

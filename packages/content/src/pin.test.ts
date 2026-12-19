@@ -252,7 +252,10 @@ describe("review fixes", () => {
   });
 
   test("accepts the front matter [start, end] form", () => {
-    expect(parsePin({ ...base, path: "a.rs", lines: [180, 186] }).lines).toEqual({ start: 180, end: 186 });
+    expect(parsePin({ ...base, path: "a.rs", lines: [180, 186] }).lines).toEqual({
+      start: 180,
+      end: 186,
+    });
     expect(() => parsePin({ ...base, path: "a.rs", lines: [1, 2, 3] })).toThrow("pin.lines");
   });
 
