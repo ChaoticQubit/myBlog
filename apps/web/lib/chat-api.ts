@@ -90,6 +90,15 @@ async function readBody(request: Request): Promise<unknown> {
   }
 }
 
+/**
+ * The host the browser addressed: the Host header, which survives `next start -H 0.0.0.0`, and
+ * the host of `request.url` only when the header is absent.
+ */
+export function requestHost(request: Request): string {
+  const header = request.headers.get("host");
+  return header !== null && header !== "" ? header : new URL(request.url).host;
+}
+
 function sameOrigin(request: Request, host: string): boolean {
   const origin = request.headers.get("origin");
   if (origin === null) return true;
@@ -331,7 +340,7 @@ function fakeChatDeps(request: Request): ChatApiDeps {
       allow: () => true,
       now: () => new Date(),
     },
-    host: new URL(request.url).host,
+    host: requestHost(request),
   };
 }
 
@@ -355,6 +364,6 @@ export function productionDeps(request: Request, env: Env = process.env): ChatAp
     aiEnabled,
     takeBudget,
     chat,
-    host: new URL(request.url).host,
+    host: requestHost(request),
   };
 }

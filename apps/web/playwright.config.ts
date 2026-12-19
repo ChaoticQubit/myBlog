@@ -34,7 +34,8 @@ function searchReaderUrl(): string {
  * `E2E_PROFILE=empty` is the second invocation: it drops `MYBLOG_CONTENT`, so
  * there is no profile, and runs only the profile and discovery specs. `DATABASE_URL_WEB_READER`
  * is blanked in both so contact links never depend on a database.
- * The default server also sets `MYBLOG_E2E_FAKE_CHAT=1`, so `/api/chat` answers from in-memory
+ * The default server binds 0.0.0.0 like the compose `web` service, so `request.url` carries that address
+ * and the chat origin check has to use the Host header. It also sets `MYBLOG_E2E_FAKE_CHAT=1`, so `/api/chat` answers from in-memory
  * samples for `persona.spec.ts`. `search.spec.ts` is the exception: it runs against a second server on its own port, started
  * from the same build, whose database is seeded by `scripts/search-e2e-db.ts` with the fixture
  * index. That server has no embed function, so it answers in keyword mode.
@@ -64,7 +65,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `bun run build && bun --bun next start -p ${PORT}`,
+      command: `bun run build && bun --bun next start -p ${PORT} -H 0.0.0.0`,
       url: `http://localhost:${PORT}`,
       reuseExistingServer: !process.env.CI,
       timeout: BUILD_TIMEOUT_MS,

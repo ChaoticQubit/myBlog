@@ -10,6 +10,7 @@ import {
   keywordQuery,
   MAX_BODY_BYTES,
   productionDeps,
+  requestHost,
   visitorKey,
 } from "./chat-api";
 
@@ -193,6 +194,40 @@ describe("the request boundary", () => {
     expect(res.status).toBe(403);
     const ok = await chatResponse(post(ask, { origin: "http://x.test" }), deps);
     expect(ok.status).toBe(200);
+  });
+
+  test("the origin is checked against the Host the browser addressed, not the bound address", async () => {
+    const bound = (headers: Record<string, string>) =>
+      new Request("http://0.0.0.0:3000/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify(ask),
+      });
+    const viaHost = bound({ host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000" });
+    const { deps } = setup({ host: requestHost(viaHost) });
+    expect((await chatResponse(viaHost, deps)).status).toBe(200);
+    const cross = bound({ host: "127.0.0.1:3000", origin: "https://evil.example" });
+    expect((await chatResponse(cross, deps)).status).toBe(403);
+    const bad = bound({ host: "127.0.0.1:3000", origin: "not a url" });
+    expect((await chatResponse(bad, deps)).status).toBe(403);
+    const none = bound({ host: "127.0.0.1:3000" });
+    expect((await chatResponse(none, deps)).status).toBe(200);
+  });
+
+  test("requestHost falls back to the url host when no Host header is sent", () => {
+    expect(
+      requestHost(new Request("http://0.0.0.0:3000/x", { headers: { host: "a.test:1" } })),
+    ).toBe("a.test:1");
+    const plain = new Request("http://0.0.0.0:3000/x");
+    const stripped = { url: plain.url, headers: new Headers() } as Request;
+    expect(requestHost(stripped)).toBe("0.0.0.0:3000");
+  });
+
+  test("productionDeps takes its host from the Host header", () => {
+    const req = new Request("http://0.0.0.0:3000/api/chat", {
+      headers: { host: "127.0.0.1:3000" },
+    });
+    expect(productionDeps(req, { MYBLOG_E2E_FAKE_CHAT: "1" }).host).toBe("127.0.0.1:3000");
   });
 });
 
