@@ -206,7 +206,10 @@ export function databaseDeps(env: Env): Pick<SearchDeps, "query" | "liveProjects
 /** The dependencies the route uses: the build's searchable list, the embed function and the database. */
 export function productionDeps(env: Env = process.env): SearchDeps {
   return {
-    searchable: readSearchable(env),
+    searchable: readSearchable({
+      ...env,
+      MYBLOG_SEARCHABLE: env.MYBLOG_SEARCHABLE ?? process.env.MYBLOG_SEARCHABLE,
+    }),
     embed: embedFromEnv(env),
     ...databaseDeps(env),
   };

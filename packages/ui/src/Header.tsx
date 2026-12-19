@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { SearchDialog } from "./SearchDialog";
 import { ThemeSwitch } from "./ThemeSwitch";
 
 const LINKS = [
@@ -17,7 +18,7 @@ function isActive(pathname: string, href: string): boolean {
 }
 
 /**
- * Masthead with the wordmark, primary navigation, search slot and theme switch.
+ * Masthead with the wordmark, primary navigation, search dialog and theme switch.
  * Every link is a plain anchor, so navigation works without JavaScript.
  */
 export function Header() {
@@ -44,19 +45,7 @@ export function Header() {
                 })}
               </ul>
             </nav>
-            <button type="button" className="icon-button" aria-keyshortcuts="Control+K Meta+K">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.5-3.5" />
-              </svg>
-              <span>Search</span>
-            </button>
+            <SearchDialog />
             <ThemeSwitch />
           </div>
         </div>
