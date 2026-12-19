@@ -86,7 +86,7 @@ test.describe("writing index", () => {
       .getByRole("navigation", { name: "Primary" })
       .getByRole("link")
       .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
-    expect(hrefs).toEqual(["/", "/writing", "/projects", "/shelf"]);
+    expect(hrefs).toEqual(["/", "/writing", "/projects", "/shelf", "/about"]);
     for (const href of hrefs) expect((await request.get(href)).status()).toBe(200);
   });
 });

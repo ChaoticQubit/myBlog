@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/writing", label: "Writing" },
   { href: "/projects", label: "Projects" },
   { href: "/shelf", label: "Shelf" },
+  { href: "/about", label: "About" },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {

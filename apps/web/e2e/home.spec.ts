@@ -16,6 +16,7 @@ const HEADER_STOPS = [
   "Writing",
   "Projects",
   "Shelf",
+  "About",
   "Search",
   "Dark mode",
 ];
