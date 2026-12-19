@@ -201,7 +201,7 @@ function subtree(root: string, rev: string, empty: string): string {
 /**
  * Publish essays: commit uncommitted `content/` on dev, then put on prod the three-way merge of
  * dev's content changes since the last published dev commit into prod's content. Prod is fetched
- * into a private ref and pushed with an explicit lease; dev is never merged or reset. A dry run
+ * into a private ref and pushed with an explicit lease, then dev is pushed fast-forward only; dev is never merged or reset. A dry run
  * prints the same files and conflicts, may fetch and look up pins, and writes no ref but prod's.
  */
 export async function publish(options: PublishOptions): Promise<PublishResult> {
@@ -360,6 +360,14 @@ export async function publish(options: PublishOptions): Promise<PublishResult> {
       );
     }
     log(`published ${files.length} file(s) as ${commit.slice(0, 7)} on ${remote}/prod`);
+
+    try {
+      git(root, ["push", "-q", remote, "dev:refs/heads/dev"]);
+    } catch (error) {
+      throw new PublishError(
+        `prod is live (${commit.slice(0, 7)} on ${remote}/prod) but git push ${remote} dev failed: ${error instanceof Error ? error.message : String(error)}\nthe reindex hook did not run; fetch ${remote}, merge ${remote}/dev into dev, and run git push ${remote} dev`,
+      );
+    }
 
     const ahead = git(root, [
       "rev-list",
