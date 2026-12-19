@@ -118,13 +118,13 @@ export function backupRow(root: string): HealthRow {
   }
 }
 
-/** Chat requests counted in the last 24 hours; counts only, never a message. */
+/** Global chat requests counted in the last 24 hours; visitor rows excluded, never a message. */
 export async function budgetRow(connection: Connection): Promise<HealthRow> {
   const label = "Chat budget";
   const rows = await connection.sql<{ total: number; recent: number }[]>`
     select count(*)::int as total,
       coalesce(sum(requests) filter (where window_start > now() - interval '24 hours'), 0)::int as recent
-    from chat_budget`;
+    from chat_budget where scope = 'global'`;
   const row = rows[0];
   if (row === undefined || row.total === 0) {
     return { key: "budget", label, status: "not built", detail: "not built" };

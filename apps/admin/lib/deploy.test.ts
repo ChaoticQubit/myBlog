@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createDeployer, type DeployOutcome, validateHookUrl } from "./deploy.ts";
+import { join } from "node:path";
+import {
+  afterPublicSave,
+  createDeployer,
+  type DeployOutcome,
+  parseDebounceMs,
+  validateHookUrl,
+} from "./deploy.ts";
 import type { Resolved } from "./target.ts";
 
 const prod: Resolved = { target: "prod", url: "postgres://x@prod.invalid/p" };
@@ -134,5 +141,68 @@ describe("the deployer", () => {
   test("a prod notice with no target is refused by the invariant", () => {
     const { instance } = deployer();
     expect(() => instance.notify({ target: "staging", url: "" } as unknown as Resolved)).toThrow();
+  });
+});
+
+describe("validateHookUrl return value", () => {
+  test("returns the normalised href, not the raw text", () => {
+    expect(validateHookUrl("https://API.vercel.com/x y", {})).toBe("https://api.vercel.com/x%20y");
+  });
+});
+
+describe("the debounce setting", () => {
+  test("unset or empty gives the default and a whole number in range is used", () => {
+    expect(parseDebounceMs({})).toBe(3000);
+    expect(parseDebounceMs({ ADMIN_DEPLOY_DEBOUNCE_MS: "" })).toBe(3000);
+    expect(parseDebounceMs({ ADMIN_DEPLOY_DEBOUNCE_MS: "0" })).toBe(0);
+    expect(parseDebounceMs({ ADMIN_DEPLOY_DEBOUNCE_MS: "60000" })).toBe(60000);
+  });
+
+  test("a malformed value is refused with a message naming the variable", () => {
+    for (const bad of ["abc", "-1", "1.5", "60001", "1e3", " 5", "NaN"]) {
+      expect(() => parseDebounceMs({ ADMIN_DEPLOY_DEBOUNCE_MS: bad })).toThrow(
+        "ADMIN_DEPLOY_DEBOUNCE_MS",
+      );
+    }
+  });
+
+  test("loading the module with a malformed value refuses at startup", () => {
+    const run = Bun.spawnSync(["bun", "-e", 'await import("./lib/deploy.ts")'], {
+      cwd: join(import.meta.dir, ".."),
+      env: { ...process.env, ADMIN_DEPLOY_DEBOUNCE_MS: "soon" },
+      stderr: "pipe",
+    });
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stderr.toString()).toContain("ADMIN_DEPLOY_DEBOUNCE_MS");
+  });
+});
+
+describe("afterPublicSave", () => {
+  test("never throws and records a failed outcome when scheduling breaks", async () => {
+    const recorded: DeployOutcome[] = [];
+    const record = async (_resolved: Resolved, outcome: DeployOutcome) => {
+      recorded.push(outcome);
+    };
+    const broken = {
+      notify: () => {
+        throw new Error("boom with secret-value");
+      },
+    };
+    expect(afterPublicSave(prod, { deployer: broken, record })).toBe("failed");
+    await wait(20);
+    expect(recorded).toEqual([{ ok: false, reason: "the deploy could not be scheduled" }]);
+  });
+
+  test("a failing recorder is swallowed too", async () => {
+    const broken = {
+      notify: () => {
+        throw new Error("boom");
+      },
+    };
+    const record = async () => {
+      throw new Error("db down");
+    };
+    expect(afterPublicSave(prod, { deployer: broken, record })).toBe("failed");
+    await wait(20);
   });
 });

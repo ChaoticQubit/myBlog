@@ -13,6 +13,7 @@ export const TARGET_FILE = join(tmpdir(), "myblog-admin-e2e-target");
 export const WRITING_ROOT = join(tmpdir(), "myblog-admin-e2e-root");
 export const PIN_PORT = 4198;
 export const HOOK_PORT = 4199;
+export const GITHUB_PORT = 4197;
 export const PROD_DB_URL = process.env.E2E_PROD_ADMIN_URL || "";
 export const LOCAL_DB_URL = localUrl;
 
@@ -53,6 +54,7 @@ export default defineConfig({
       PROD_OWNER_ADMIN_URL: PROD_DB_URL || prodUrl,
       VERCEL_DEPLOY_HOOK_URL: `http://127.0.0.1:${HOOK_PORT}/hook`,
       ADMIN_DEPLOY_ALLOW_LOOPBACK: "1",
+      ADMIN_GITHUB_API_BASE: `http://127.0.0.1:${GITHUB_PORT}`,
       ADMIN_DEPLOY_DEBOUNCE_MS: "400",
     },
   },

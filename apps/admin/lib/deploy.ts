@@ -8,7 +8,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost"]);
 
 export type DeployOutcome = { ok: boolean; status?: number; reason?: string };
-export type NotifyResult = "scheduled" | "coalesced" | "local";
+export type NotifyResult = "scheduled" | "coalesced" | "local" | "failed";
 export type Recorder = (resolved: Resolved, outcome: DeployOutcome) => Promise<void>;
 export type DeployOptions = {
   env?: Env;
@@ -33,11 +33,11 @@ export function validateHookUrl(raw: string, env: Env): string {
     env.ADMIN_DEPLOY_ALLOW_LOOPBACK === "1" &&
     parsed.protocol === "http:" &&
     LOOPBACK_HOSTS.has(parsed.hostname);
-  const vercel = raw.startsWith(HOOK_PREFIX) && parsed.origin === "https://api.vercel.com";
+  const vercel = parsed.href.startsWith(HOOK_PREFIX) && parsed.origin === "https://api.vercel.com";
   if (!(loopback || vercel) || parsed.username !== "" || parsed.password !== "") {
     throw new Error("the deploy hook must start with https://api.vercel.com/");
   }
-  return raw;
+  return parsed.href;
 }
 
 /** True only when the owner has set a hook address; the address itself is never exposed. */
@@ -45,17 +45,23 @@ export function hookConfigured(env: Env = process.env): boolean {
   return (env.VERCEL_DEPLOY_HOOK_URL ?? "") !== "";
 }
 
-function debounceFrom(env: Env, given: number | undefined): number {
-  if (given !== undefined) return given;
+/**
+ * Reads ADMIN_DEPLOY_DEBOUNCE_MS: unset or empty gives the default, anything else must be a
+ * plain whole number of milliseconds from 0 to 60000, or this throws naming the variable.
+ */
+export function parseDebounceMs(env: Env): number {
   const raw = env.ADMIN_DEPLOY_DEBOUNCE_MS;
   if (raw === undefined || raw === "") return DEFAULT_DEBOUNCE_MS;
-  const value = Number(raw);
-  assert(
-    Number.isInteger(value) && value >= 0 && value <= MAX_DEBOUNCE_MS,
-    "ADMIN_DEPLOY_DEBOUNCE_MS must be a whole number of milliseconds up to 60000",
-  );
+  const value = /^\d{1,5}$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!(Number.isInteger(value) && value <= MAX_DEBOUNCE_MS)) {
+    throw new Error(
+      "ADMIN_DEPLOY_DEBOUNCE_MS must be a whole number of milliseconds from 0 to 60000",
+    );
+  }
   return value;
 }
+
+const CONFIGURED_DEBOUNCE_MS = parseDebounceMs(process.env);
 
 /** Writes the result as an owner_admin audit event in the database the save went to. */
 export const recordAudit: Recorder = async (resolved, outcome) => {
@@ -100,7 +106,7 @@ export function createDeployer(options: DeployOptions = {}) {
   const env = options.env ?? process.env;
   const doFetch = options.fetch ?? fetch;
   const record = options.record ?? recordAudit;
-  const windowMs = debounceFrom(env, options.debounceMs);
+  const windowMs = options.debounceMs ?? parseDebounceMs(env);
   let pending: { resolved: Resolved } | null = null;
 
   async function fire(): Promise<void> {
@@ -134,14 +140,28 @@ export function createDeployer(options: DeployOptions = {}) {
   return { notify };
 }
 
-type Slot = { __adminDeployer?: ReturnType<typeof createDeployer> };
+type Deployer = { notify: (resolved: Resolved) => NotifyResult };
+type Slot = { __adminDeployer?: Deployer };
+type AfterSaveOptions = { deployer?: Deployer; record?: Recorder };
 
 /**
  * Called by a route right after a save that changed public data. Only a prod target deploys.
- * The deployer lives on globalThis so every route bundle shares one debounce window.
+ * The deployer lives on globalThis so every route bundle shares one debounce window. It never
+ * throws: a failure to schedule is recorded as a failed deploy and the save keeps its answer.
  */
-export function afterPublicSave(resolved: Resolved): NotifyResult {
-  const slot = globalThis as Slot;
-  slot.__adminDeployer ??= createDeployer();
-  return slot.__adminDeployer.notify(resolved);
+export function afterPublicSave(resolved: Resolved, options: AfterSaveOptions = {}): NotifyResult {
+  try {
+    const slot = globalThis as Slot;
+    slot.__adminDeployer ??= createDeployer({ debounceMs: CONFIGURED_DEBOUNCE_MS });
+    return (options.deployer ?? slot.__adminDeployer).notify(resolved);
+  } catch {
+    const record = options.record ?? recordAudit;
+    const outcome = { ok: false, reason: "the deploy could not be scheduled" };
+    void Promise.resolve()
+      .then(() => record(resolved, outcome))
+      .catch(() => {
+        console.error("deploy: the failure could not be recorded");
+      });
+    return "failed";
+  }
 }

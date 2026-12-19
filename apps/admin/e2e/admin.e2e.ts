@@ -8,6 +8,7 @@ import { type Connection, connect as connectDb } from "@myblog/db/client";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import {
   ADMIN_KEY,
+  GITHUB_PORT,
   HOOK_PORT,
   LOCAL_DB_URL,
   PIN_PORT,
@@ -729,5 +730,86 @@ test.describe("health and the deploy trigger", () => {
     await expect(page.locator('[data-key="search"]')).toContainText("not built");
     await expect(page.locator('[data-key="budget"]')).toContainText("not built");
     expect(await page.content()).not.toContain(`${HOOK_PORT}`);
+  });
+
+  test.describe("a GitHub sync", () => {
+    const FIXTURE_LOGIN = "sync-fixture-owner";
+    let github: Server;
+    let prodConnection: Connection;
+
+    test.beforeAll(async () => {
+      github = createServer((req, res) => {
+        if (req.url?.startsWith(`/users/${FIXTURE_LOGIN}/repos`)) {
+          res.setHeader("Content-Type", "application/json");
+          res.end(
+            JSON.stringify([
+              {
+                id: 880001,
+                name: "sync-fixture-repo",
+                full_name: `${FIXTURE_LOGIN}/sync-fixture-repo`,
+                private: false,
+                visibility: "public",
+                owner: { login: FIXTURE_LOGIN, id: 880000 },
+                html_url: `https://github.com/${FIXTURE_LOGIN}/sync-fixture-repo`,
+                description: "A synthetic repository",
+                language: "TypeScript",
+                fork: false,
+                archived: false,
+                topics: [],
+              },
+            ]),
+          );
+          return;
+        }
+        res.statusCode = 404;
+        res.end("{}");
+      });
+      await new Promise<void>((done) => github.listen(GITHUB_PORT, "127.0.0.1", done));
+      prodConnection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: PROD_DB_URL });
+    });
+
+    test.afterAll(async () => {
+      for (const sql of [connection.sql, prodConnection.sql]) {
+        await sql`delete from projects where repository_id in
+          (select id from repositories where full_name like ${`${FIXTURE_LOGIN}/%`})`;
+        await sql`delete from repositories where full_name like ${`${FIXTURE_LOGIN}/%`}`;
+      }
+      await prodConnection.close();
+      await new Promise((done) => github.close(done));
+    });
+
+    const sync = (request: APIRequestContext, target: string, login: string) =>
+      request.post("/projects/sync", {
+        headers: origin,
+        maxRedirects: 0,
+        form: { displayedTarget: target, login },
+      });
+
+    const settle = () => new Promise((done) => setTimeout(done, 1500));
+
+    test("a complete sync on prod makes one call and a failed one makes none", async ({
+      request,
+    }) => {
+      writeFileSync(TARGET_FILE, "prod\n");
+      const failed = await sync(request, "prod", "sync-missing-owner");
+      expect(failed.status()).toBe(303);
+      expect(failed.headers().location).toContain("Sync%20failed");
+      await settle();
+      expect(hookCalls).toBe(0);
+      const done = await sync(request, "prod", FIXTURE_LOGIN);
+      expect(done.status()).toBe(303);
+      expect(done.headers().location).toContain("Synced%201%20repositories");
+      await expect.poll(() => hookCalls, { timeout: 5000 }).toBe(1);
+      await settle();
+      expect(hookCalls).toBe(1);
+    });
+
+    test("a complete sync on the local target never calls the hook", async ({ request }) => {
+      const done = await sync(request, "local", FIXTURE_LOGIN);
+      expect(done.status()).toBe(303);
+      expect(done.headers().location).toContain("Synced%201%20repositories");
+      await settle();
+      expect(hookCalls).toBe(0);
+    });
   });
 });
