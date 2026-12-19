@@ -62,6 +62,11 @@ const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const CONTROL_CHARS = /\p{Cc}/u;
+const SITE_BASE = "https://site.invalid";
+
+/** Words the site routes use under /writing, so no essay may take one as a slug. */
+export const RESERVED_SLUGS: ReadonlySet<string> = new Set(["index", "feed", "page"]);
 const SECTION_PATTERN = /^[\p{L}\p{N}_-]{1,100}$/u;
 const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const DATE_PATTERN =
@@ -274,8 +279,11 @@ function parseLinks(raw: Record<string, unknown>, path: string): string[] {
   return items.map((item) => {
     const field = `${path}links`;
     if (typeof item !== "string" || item.length > MAX_LINK) fail(field, "must hold short URLs");
+    if (CONTROL_CHARS.test(item)) fail(field, "must not hold control characters");
     const local = item.startsWith("/") && !item.startsWith("//") && !item.includes("\\");
-    if (!local) {
+    if (local) {
+      if (new URL(item, SITE_BASE).origin !== SITE_BASE) fail(field, "must stay on this site");
+    } else {
       let url: URL;
       try {
         url = new URL(item);
@@ -394,6 +402,7 @@ export function parseFrontMatter(source: string, options: ParseOptions = {}): Pa
   const unknownKeys = keysOutside(data, KNOWN_KEYS, "");
   const slug = text(data, "slug", "", MAX_SLUG);
   if (!SLUG_PATTERN.test(slug)) fail("slug", "must be lowercase words joined by hyphens");
+  if (RESERVED_SLUGS.has(slug)) fail("slug", `must not be the reserved word ${slug}`);
   const status = data.status ?? "draft";
   if (!STATUSES.includes(status as EssayStatus)) {
     fail("status", "must be draft, published or withdrawn");
@@ -406,6 +415,9 @@ export function parseFrontMatter(source: string, options: ParseOptions = {}): Pa
   }
   const previousSlugs = slugList(data, "previous_slugs");
   if (previousSlugs.includes(slug)) fail("previous_slugs", "must not list the current slug");
+  if (previousSlugs.some((old) => RESERVED_SLUGS.has(old))) {
+    fail("previous_slugs", "must not list a reserved word");
+  }
   const front: EssayFrontMatter = {
     title: resolveTitle(data, body, options),
     slug,

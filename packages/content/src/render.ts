@@ -41,6 +41,30 @@ export const RESERVED_IDS: ReadonlySet<string> = new Set([
   "top",
 ]);
 
+export const MAX_RENDERED_CHARS = 8_000_000;
+export const MAX_TABLE_CELLS = 5_000;
+
+export type RenderLimits = {
+  readonly maxRenderedChars: number;
+  readonly maxTableCells: number;
+};
+
+const DEFAULT_LIMITS: RenderLimits = {
+  maxRenderedChars: MAX_RENDERED_CHARS,
+  maxTableCells: MAX_TABLE_CELLS,
+};
+
+/** An essay whose rendering would pass a size bound, naming the field at fault. */
+export class RenderError extends Error {
+  readonly field: string;
+
+  constructor(field: string, reason: string) {
+    super(`essay ${field} ${reason}`);
+    this.name = "RenderError";
+    this.field = field;
+  }
+}
+
 type Node = {
   type: string;
   value?: string;
@@ -283,6 +307,32 @@ function decorate(headings: Heading[]) {
   };
 }
 
+/**
+ * Counts every table cell the essay will render, padding included, before the
+ * tree becomes HTML, so a small table cannot grow into a huge page.
+ */
+function boundTables(maxCells: number) {
+  return () => (tree: Node & { align?: unknown[] }) => {
+    let cells = 0;
+    const walk = (node: Node & { align?: unknown[] }) => {
+      if (node.type === "table") {
+        const rows = node.children ?? [];
+        const widest = Math.max(
+          node.align?.length ?? 0,
+          ...rows.map((row) => row.children?.length ?? 0),
+        );
+        cells += widest * rows.length;
+        if (cells > maxCells) {
+          throw new RenderError("body", `must hold at most ${maxCells} table cells`);
+        }
+        return;
+      }
+      for (const child of node.children ?? []) walk(child);
+    };
+    walk(tree);
+  };
+}
+
 function collectFootnotes(into: string[]) {
   return () => (tree: Node) => {
     const walk = (node: Node) => {
@@ -301,7 +351,11 @@ function collectFootnotes(into: string[]) {
  * focusable so they can scroll. Footnote references stay plain Markdown
  * links, so they read correctly without any script.
  */
-export async function renderEssay(markdown: string): Promise<RenderedEssay> {
+export async function renderEssay(
+  markdown: string,
+  limits: Partial<RenderLimits> = {},
+): Promise<RenderedEssay> {
+  const bound = { ...DEFAULT_LIMITS, ...limits };
   assert.equal(typeof markdown, "string", "markdown must be a string");
   if (markdown.length > MAX_SOURCE_CHARS) {
     throw new Error(`markdown exceeds ${MAX_SOURCE_CHARS} characters`);
@@ -311,6 +365,7 @@ export async function renderEssay(markdown: string): Promise<RenderedEssay> {
   const file = await unified()
     .use(remarkParse)
     .use(remarkGfm)
+    .use(boundTables(bound.maxTableCells))
     .use(collectFootnotes(footnotes))
     .use(remarkRehype, { allowDangerousHtml: false })
     .use(rehypeSanitize, SANITIZE_SCHEMA)
@@ -318,5 +373,9 @@ export async function renderEssay(markdown: string): Promise<RenderedEssay> {
     .use(highlight)
     .use(rehypeStringify, { allowDangerousHtml: false })
     .process(markdown);
-  return { html: String(file), footnotes, headings };
+  const html = String(file);
+  if (html.length > bound.maxRenderedChars) {
+    throw new RenderError("body", `must render to at most ${bound.maxRenderedChars} characters`);
+  }
+  return { html, footnotes, headings };
 }

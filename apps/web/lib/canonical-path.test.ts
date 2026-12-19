@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { canonicalPath } from "./canonical-path";
+import { assertCanonical, canonicalPath } from "./canonical-path";
 
 describe("canonicalPath", () => {
   test("decodes every percent-encoded unreserved character", () => {
@@ -54,5 +54,20 @@ describe("canonicalPath", () => {
       expect(out.startsWith("//")).toBe(false);
       expect(out.startsWith("/\\")).toBe(false);
     }
+  });
+});
+
+describe("assertCanonical", () => {
+  test("throws on a protocol-relative or backslash-led path", () => {
+    expect(() => assertCanonical("//x")).toThrow("exactly one slash");
+    expect(() => assertCanonical("/\\x")).toThrow("exactly one slash");
+    expect(() => assertCanonical("x")).toThrow("exactly one slash");
+    expect(() => assertCanonical("")).toThrow("exactly one slash");
+  });
+
+  test("accepts a path with one leading slash", () => {
+    expect(() => assertCanonical("/")).not.toThrow();
+    expect(() => assertCanonical("/a//b")).not.toThrow();
+    expect(() => assertCanonical("/%2F%2Fx")).not.toThrow();
   });
 });

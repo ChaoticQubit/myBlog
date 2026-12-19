@@ -332,8 +332,48 @@ describe("slugs and updates", () => {
     );
   });
 
+  test("rejects control characters and off-site resolution in update links", () => {
+    const link = (value: string) =>
+      update(GOOD.map((l) => (l === GOOD[7] ? `links: [${value}]` : l)));
+    for (const bad of ['"/\\t/evil.example/x"', '"/\\n/evil.example"', '"/\\r/evil.example"']) {
+      expect(fieldOf(() => parseFrontMatter(link(bad)))).toBe("updates[0].links");
+    }
+    expect(fieldOf(() => parseFrontMatter(link('"/a\\u0000b"')))).toBe("updates[0].links");
+    expect(fieldOf(() => parseFrontMatter(link('"/a\\u007fb"')))).toBe("updates[0].links");
+    expect(fieldOf(() => parseFrontMatter(link('"https://exa\\tmple.com/x"')))).toBe(
+      "updates[0].links",
+    );
+    expect(parseFrontMatter(link("/writing/a?b=1#c")).front.updates[0]?.links).toEqual([
+      "/writing/a?b=1#c",
+    ]);
+  });
+
   test("rejects duplicate update ids", () => {
     const two = withExtra(`updates:\n  - ${GOOD.join("\n    ")}\n  - ${GOOD.join("\n    ")}`);
     expect(fieldOf(() => parseFrontMatter(two))).toBe("updates");
+  });
+});
+
+describe("reserved slugs", () => {
+  const slugged = (slug: string) => DRAFT.replace('slug: "t"', `slug: "${slug}"`);
+
+  test("index and the route words are refused with a slug field error", () => {
+    for (const word of ["index", "feed", "page"]) {
+      expect(fieldOf(() => parseFrontMatter(slugged(word)))).toBe("slug");
+    }
+  });
+
+  test("a word that only starts with a route word is fine", () => {
+    for (const word of ["index-of-things", "feedback", "pages", "my-page"]) {
+      expect(parseFrontMatter(slugged(word)).front.slug).toBe(word);
+    }
+  });
+
+  test("a previous slug cannot be a route word", () => {
+    for (const word of ["index", "feed", "page"]) {
+      expect(fieldOf(() => parseFrontMatter(withExtra(`previous_slugs: [${word}]`)))).toBe(
+        "previous_slugs",
+      );
+    }
   });
 });

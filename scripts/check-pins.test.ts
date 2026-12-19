@@ -14,8 +14,14 @@ function root(files: Record<string, string>): string {
 }
 
 describe("checkPins", () => {
-  test("a repository with no essays has no failures", async () => {
-    expect(await checkPins(root({}), true)).toEqual([]);
+  test("a repository with no essays has no failures outside production", async () => {
+    expect(await checkPins(root({}), false)).toEqual([]);
+  });
+
+  test("production with no essays fails like the build does", async () => {
+    const failures = await checkPins(root({}), true);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.reason).toContain("fixtures/");
   });
 
   test("a published essay with unreadable front matter fails the check", async () => {
@@ -26,13 +32,43 @@ describe("checkPins", () => {
   });
 
   test("a published essay with no pins passes", async () => {
-    const text = '---\ntitle: "T"\nslug: "t"\nsummary: "S"\nstatus: published\n---\n\nBody\n';
+    const text =
+      '---\ntitle: "T"\nslug: "t"\nsummary: "S"\nstatus: published\ndate: 2026-01-01\n---\n\nBody\n';
     expect(await checkPins(root({ "content/writing/t.md": text }), true)).toEqual([]);
   });
 
-  test("fixtures are skipped in production", async () => {
+  test("fixtures are checked outside production and refused in production", async () => {
     const dir = root({ "fixtures/essays/a.md": "broken" });
-    expect(await checkPins(dir, true)).toEqual([]);
     expect(await checkPins(dir, false)).toHaveLength(1);
+    expect((await checkPins(dir, true))[0]?.reason).toContain("fixtures/");
+  });
+
+  test("a withdrawn essay no longer fails the check", async () => {
+    const text =
+      '---\ntitle: "T"\nslug: "t"\nsummary: "S"\nstatus: withdrawn\ndate: 2026-01-01\n---\n\nBody\n';
+    expect(await checkPins(root({ "content/writing/t.md": text }), true)).toEqual([]);
+  });
+
+  test("every extension and case the loader publishes is checked", async () => {
+    const files = Object.fromEntries(
+      ["a.md", "b.markdown", "c.MD", "d.Markdown"].map((name) => [
+        `content/writing/${name}`,
+        "no front matter here",
+      ]),
+    );
+    const failures = await checkPins(root(files), true);
+    expect(failures.map((failure) => failure.essay).sort()).toEqual([
+      "content/writing/a.md",
+      "content/writing/b.markdown",
+      "content/writing/c.MD",
+      "content/writing/d.Markdown",
+    ]);
+  });
+
+  test("a duplicate slug fails the check as it fails the build", async () => {
+    const text =
+      '---\ntitle: "T"\nslug: "t"\nsummary: "S"\nstatus: published\ndate: 2026-01-01\n---\n\nBody\n';
+    const dir = root({ "content/writing/t.md": text, "content/writing/t.markdown": text });
+    expect((await checkPins(dir, true)).length).toBeGreaterThan(0);
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ContentError, loadEssays } from "./load";
@@ -27,6 +27,16 @@ function put(dir: string, name: string, text: string | Uint8Array): void {
   writeFileSync(join(root, dir, name), text);
 }
 
+function problems(run: () => unknown): readonly string[] {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof ContentError) return error.problems;
+    throw error;
+  }
+  throw new Error("expected a ContentError");
+}
+
 const PROD = { VERCEL_ENV: "production" };
 
 describe("loadEssays", () => {
@@ -50,7 +60,7 @@ describe("loadEssays", () => {
     const set = loadEssays({ root, env: PROD });
     expect(set.published.map((e) => e.front.slug)).toEqual(["pub"]);
     expect(set.withdrawn).toEqual([]);
-    expect(Object.keys(set.redirects)).toEqual([]);
+    expect(set.redirects.size).toBe(0);
   });
 
   test("never reads drafts/", () => {
@@ -75,7 +85,14 @@ describe("loadEssays", () => {
 
   test("maps previous slugs of published essays to the live slug", () => {
     put("content/writing", "pub.md", essay("pub", "previous_slugs: [older, oldest]\n"));
-    expect(loadEssays({ root, env: PROD }).redirects).toEqual({ older: "pub", oldest: "pub" });
+    const { redirects } = loadEssays({ root, env: PROD });
+    expect(redirects).toBeInstanceOf(Map);
+    expect([...redirects]).toEqual([
+      ["older", "pub"],
+      ["oldest", "pub"],
+    ]);
+    expect(redirects.get("constructor")).toBeUndefined();
+    expect(redirects.get("__proto__")).toBeUndefined();
   });
 
   test("ignores other extensions, dotfiles, folders and symlinks", () => {
@@ -96,16 +113,6 @@ describe("loadEssays", () => {
 });
 
 describe("loadEssays failures", () => {
-  function problems(run: () => unknown): readonly string[] {
-    try {
-      run();
-    } catch (error) {
-      if (error instanceof ContentError) return error.problems;
-      throw error;
-    }
-    throw new Error("expected a ContentError");
-  }
-
   test("names the file and field of invalid front matter, and lists every file", () => {
     put("content/writing", "a.md", essay("a", "", { date: "2026-02-30" }));
     put("content/writing", "b.md", essay("b").replace("summary", "sumary"));
@@ -184,10 +191,50 @@ describe("fixture fallback", () => {
 });
 
 describe("the fixture folder", () => {
-  test("the sample draft is never published", async () => {
+  test("the sample draft is never published", () => {
     const repo = join(import.meta.dir, "../../..");
-    const set = loadEssays({ root: repo, env: {} });
+    for (const name of ["where-does-an-agent-wake-up.md", "a-sample-draft-never-published.md"]) {
+      put("fixtures/essays", name, readFileSync(join(repo, "fixtures", "essays", name)));
+    }
+    const set = loadEssays({ root, env: {} });
     expect(set.origin).toBe("fixtures");
     expect(set.published.map((e) => e.front.slug)).toEqual(["where-does-an-agent-wake-up"]);
+  });
+});
+
+describe("a symlinked content folder", () => {
+  test("content/writing as a symlink is refused", () => {
+    rmSync(join(root, "content", "writing"), { recursive: true });
+    symlinkSync(join(root, "drafts"), join(root, "content", "writing"));
+    put("drafts", "secret.md", essay("secret"));
+    const found = problems(() => loadEssays({ root, env: PROD }));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("content/writing");
+    expect(found[0]).toContain("symbolic link");
+  });
+
+  test("content as a symlink is refused", () => {
+    rmSync(join(root, "content"), { recursive: true });
+    mkdirSync(join(root, "drafts", "writing"));
+    symlinkSync(join(root, "drafts"), join(root, "content"));
+    expect(problems(() => loadEssays({ root, env: PROD }))[0]).toContain("symbolic link");
+  });
+
+  test("a root that is itself reached through a symlink still loads", () => {
+    put("content/writing", "a.md", essay("a"));
+    const alias = `${root}-alias`;
+    symlinkSync(root, alias);
+    try {
+      expect(loadEssays({ root: alias, env: PROD }).published).toHaveLength(1);
+    } finally {
+      rmSync(alias);
+    }
+  });
+});
+
+describe("reserved slugs", () => {
+  test("an essay named index is refused", () => {
+    put("content/writing", "index.md", essay("index"));
+    expect(problems(() => loadEssays({ root, env: PROD }))[0]).toContain("slug");
   });
 });

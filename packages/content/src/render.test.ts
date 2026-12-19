@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_SOURCE_CHARS } from "./frontmatter";
-import { RESERVED_IDS, renderEssay, slugify } from "./render";
+import {
+  MAX_RENDERED_CHARS,
+  MAX_TABLE_CELLS,
+  RESERVED_IDS,
+  RenderError,
+  renderEssay,
+  slugify,
+} from "./render";
 
 describe("renderEssay", () => {
   test("renders paragraphs, emphasis and code", async () => {
@@ -258,5 +265,69 @@ describe("essay footnotes do not read the homepage order", () => {
     const second = await renderEssay(SOURCE);
     expect(second).toEqual(first);
     expect(first.footnotes).toEqual(["First.", "Second."]);
+  });
+});
+
+function table(columns: number, rows: number): string {
+  const header = `|${Array.from({ length: columns }, () => " h |").join("")}`;
+  const rule = `|${Array.from({ length: columns }, () => " - |").join("")}`;
+  const row = `|${Array.from({ length: columns }, () => " c |").join("")}`;
+  return [header, rule, ...Array.from({ length: rows }, () => row)].join("\n");
+}
+
+async function fieldOfRender(run: () => Promise<unknown>): Promise<string> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof RenderError) return error.field;
+    throw error;
+  }
+  throw new Error("expected a RenderError");
+}
+
+describe("rendering bounds", () => {
+  test("the bounds leave headroom over the largest fixture", async () => {
+    const fixture = readFileSync(
+      join(import.meta.dir, "../../../fixtures/essays/where-does-an-agent-wake-up.md"),
+      "utf8",
+    );
+    const { html } = await renderEssay(fixture);
+    expect(html.length * 100).toBeLessThan(MAX_RENDERED_CHARS);
+  });
+
+  test("a table at the cell bound renders and one cell more fails", async () => {
+    const columns = 10;
+    const rows = MAX_TABLE_CELLS / columns - 1;
+    const { html } = await renderEssay(table(columns, rows));
+    expect(html.match(/<td/g)?.length).toBe(columns * rows);
+    expect(await fieldOfRender(() => renderEssay(table(columns, rows + 1)))).toBe("body");
+  });
+
+  test("a small table that pads to a huge grid fails before it is built", async () => {
+    const wide = table(100, 100);
+    expect(wide.length).toBeLessThan(MAX_SOURCE_CHARS);
+    expect(await fieldOfRender(() => renderEssay(wide))).toBe("body");
+    const ragged = `${table(100, 0)}\n${Array.from({ length: 200 }, () => "| x |").join("\n")}`;
+    expect(await fieldOfRender(() => renderEssay(ragged))).toBe("body");
+  });
+
+  test("cells add up across tables", async () => {
+    const half = table(10, MAX_TABLE_CELLS / 10 / 2);
+    expect(await fieldOfRender(() => renderEssay(`${half}\n\ntext\n\n${half}`))).toBe("body");
+  });
+
+  test("output above the size bound fails the essay", async () => {
+    const source = "word *em* ".repeat(1000);
+    const { html } = await renderEssay(source);
+    expect(
+      await fieldOfRender(() => renderEssay(source, { maxRenderedChars: html.length - 1 })),
+    ).toBe("body");
+    expect((await renderEssay(source, { maxRenderedChars: html.length })).html).toBe(html);
+  });
+
+  test("the default output bound sits above the highlighted worst case", async () => {
+    const code = `\`\`\`js\n${"const a = b.c(d) + 1;\n".repeat(8000)}\`\`\``;
+    const { html } = await renderEssay(code);
+    expect(html.length).toBeLessThan(MAX_RENDERED_CHARS);
   });
 });

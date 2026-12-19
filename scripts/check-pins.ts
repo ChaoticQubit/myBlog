@@ -1,51 +1,38 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { parseFrontMatter } from "../packages/content/src/render";
+import { ContentError, loadEssays } from "../packages/content/src/load";
 import { verifyPin } from "../packages/content/src/resolve";
 
 type Failure = { essay: string; pin: string; reason: string };
 
-function markdownFiles(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".md"))
-    .sort()
-    .map((name) => join(dir, name));
+function loadFailures(error: unknown): Failure[] {
+  const problems = error instanceof ContentError ? error.problems : [String(error)];
+  return problems.map((problem) => {
+    const split = problem.indexOf(": ");
+    return split < 0
+      ? { essay: "content/writing", pin: "-", reason: problem }
+      : { essay: problem.slice(0, split), pin: "-", reason: problem.slice(split + 2) };
+  });
 }
 
 /**
- * Check every source pin of every published essay against GitHub, and of the
- * fixture essays outside production. Returns the failures, empty when sound.
+ * Check every source pin of every essay the build publishes. The list comes
+ * from `loadEssays`, so the build and this check never disagree, and any
+ * content the loader refuses fails the check with the loader's own message.
  */
 export async function checkPins(root: string, production: boolean): Promise<Failure[]> {
-  const files = markdownFiles(join(root, "content", "writing")).map((file) => ({
-    file,
-    published: true,
-  }));
-  if (!production) {
-    for (const file of markdownFiles(join(root, "fixtures", "essays"))) {
-      files.push({ file, published: false });
-    }
+  let published: ReturnType<typeof loadEssays>["published"];
+  try {
+    const env = { VERCEL_ENV: production ? "production" : undefined };
+    published = loadEssays({ root, env }).published;
+  } catch (error) {
+    return loadFailures(error);
   }
   const failures: Failure[] = [];
-  for (const { file, published } of files) {
-    const essay = file.slice(root.length + 1);
-    let front: ReturnType<typeof parseFrontMatter>["front"];
-    try {
-      front = parseFrontMatter(readFileSync(file, "utf8")).front;
-    } catch (error) {
-      failures.push({
-        essay,
-        pin: "-",
-        reason: error instanceof Error ? error.message : "invalid",
-      });
-      continue;
-    }
-    if (published && front.status !== "published") continue;
+  for (const { file, front } of published) {
     for (const pin of front.session.sources) {
       const outcome = await verifyPin(pin);
       if (outcome.status !== "verified") {
-        failures.push({ essay, pin: pin.id, reason: `${outcome.status}: ${outcome.reason}` });
+        failures.push({ essay: file, pin: pin.id, reason: `${outcome.status}: ${outcome.reason}` });
       }
     }
   }

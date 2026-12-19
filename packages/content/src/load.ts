@@ -1,4 +1,4 @@
-import { type Dirent, readdirSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { assertNotProduction } from "../../../fixtures/guard";
 import {
@@ -17,7 +17,7 @@ export type Essay = {
 export type ContentSet = {
   readonly published: readonly Essay[];
   readonly withdrawn: readonly string[];
-  readonly redirects: Readonly<Record<string, string>>;
+  readonly redirects: ReadonlyMap<string, string>;
   readonly warnings: readonly string[];
   readonly origin: "content" | "fixtures";
 };
@@ -53,6 +53,15 @@ function essayFiles(dir: string): string[] {
     .filter((entry) => entry.isFile() && ESSAY_FILE.test(entry.name))
     .map((entry) => entry.name)
     .sort();
+}
+
+function isRedirected(root: string, dir: string): boolean {
+  try {
+    return realpathSync(dir) !== join(realpathSync(root), "content", "writing");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 function readEssay(dir: string, name: string, label: string): Essay {
@@ -114,7 +123,8 @@ function byNewest(a: Essay, b: Essay): number {
 }
 
 /**
- * Read every essay from `content/writing`, never from `drafts/`. Drafts are
+ * Read every essay from `content/writing` under `options.root`, never from
+ * `drafts/`. A symbolic link at or above `content/writing` is refused. Drafts are
  * dropped from every public result. Published essays come newest first,
  * withdrawn slugs (the live one and its old ones) are listed for a 410, and
  * each old slug of a published essay maps to its live slug. Outside a
@@ -125,7 +135,11 @@ function byNewest(a: Essay, b: Essay): number {
 export function loadEssays(options: LoadOptions): ContentSet {
   const problems: string[] = [];
   let origin: ContentSet["origin"] = "content";
-  let essays = readAll(join(options.root, "content", "writing"), "content/writing", problems);
+  const contentDir = join(options.root, "content", "writing");
+  if (isRedirected(options.root, contentDir)) {
+    throw new ContentError(["content/writing: must not be or sit below a symbolic link"]);
+  }
+  let essays = readAll(contentDir, "content/writing", problems);
   if (essays.length === 0 && problems.length === 0) {
     assertNotProduction(options.env ?? process.env);
     origin = "fixtures";
@@ -139,8 +153,10 @@ export function loadEssays(options: LoadOptions): ContentSet {
     .filter((essay) => essay.front.status === "withdrawn")
     .flatMap((essay) => [essay.front.slug, ...essay.front.previousSlugs])
     .sort();
-  const redirects = Object.fromEntries(
-    published.flatMap((essay) => essay.front.previousSlugs.map((old) => [old, essay.front.slug])),
+  const redirects = new Map(
+    published.flatMap((essay) =>
+      essay.front.previousSlugs.map((old): [string, string] => [old, essay.front.slug]),
+    ),
   );
   const warnings = essays.flatMap((essay) =>
     essay.front.unknownKeys.map((key) => `${essay.file}: unknown key ${key}`),
