@@ -1,6 +1,6 @@
 name = "e2e"
 kind = "command"
 runner = "host"
-run = "bun install --frozen-lockfile && bun run test:e2e"
+run = "bun install --frozen-lockfile && (cd apps/web && bunx playwright install chromium webkit) && bun run test:e2e"
 timeout_s = 1800
 outputs = ["results"]
