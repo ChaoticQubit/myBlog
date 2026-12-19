@@ -41,9 +41,9 @@ describe("loadShelf with fixtures", () => {
   });
 
   test("production never takes fixtures", async () => {
-    await expect(loadShelf({ VERCEL_ENV: "production", MYBLOG_CONTENT: "fixtures" })).rejects.toThrow(
-      "fixtures must not be used",
-    );
+    await expect(
+      loadShelf({ VERCEL_ENV: "production", MYBLOG_CONTENT: "fixtures" }),
+    ).rejects.toThrow("fixtures must not be used");
   });
 
   test("an unknown MYBLOG_CONTENT value throws", async () => {

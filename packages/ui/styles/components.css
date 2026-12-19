@@ -472,3 +472,46 @@
   font-weight: 400;
   color: var(--muted);
 }
+
+.shelf-log {
+  margin-top: var(--space-6);
+}
+
+.shelf-log-heading {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--text-nav);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.shelf-log-list {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shelf-log-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+}
+
+.shelf-log-title {
+  font-size: 1.125rem;
+}
+
+.shelf-log-creator,
+.shelf-log-when {
+  font-family: var(--font-sans);
+  font-size: var(--text-nav);
+  color: var(--muted);
+}
+
+.shelf-log-note {
+  flex-basis: 100%;
+  margin: 0;
+}
