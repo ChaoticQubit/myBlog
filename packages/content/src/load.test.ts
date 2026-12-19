@@ -190,6 +190,29 @@ describe("fixture fallback", () => {
   });
 });
 
+describe("an explicit fixture source", () => {
+  const FIXTURES = { MYBLOG_CONTENT: "fixtures" };
+
+  test("loads fixtures even when content has real essays", () => {
+    put("content/writing", "real.md", essay("real"));
+    put("fixtures/essays", "f.md", essay("f"));
+    const set = loadEssays({ root, env: FIXTURES });
+    expect(set.origin).toBe("fixtures");
+    expect(set.published.map((e) => e.front.slug)).toEqual(["f"]);
+  });
+
+  test("is refused in a production build, even with real content", () => {
+    put("content/writing", "real.md", essay("real"));
+    put("fixtures/essays", "f.md", essay("f"));
+    const env = { ...FIXTURES, VERCEL_ENV: "production" };
+    expect(() => loadEssays({ root, env })).toThrow("fixtures/ must not be imported");
+  });
+
+  test("an unknown source value is a hard error", () => {
+    expect(() => loadEssays({ root, env: { MYBLOG_CONTENT: "other" } })).toThrow("MYBLOG_CONTENT");
+  });
+});
+
 describe("the fixture folder", () => {
   test("the sample draft is never published", () => {
     const repo = join(import.meta.dir, "../../..");

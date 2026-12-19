@@ -15,7 +15,8 @@ const matrix = [
 /**
  * Runs every spec against the production build in Chromium and WebKit at
  * 390 and 1440 px. The build is the package build script, because the CSP
- * hashes only exist after its two passes.
+ * hashes only exist after its two passes. `MYBLOG_CONTENT=fixtures` pins the
+ * content to `fixtures/essays`, so real essays never change what e2e asserts.
  */
 export default defineConfig({
   testDir: "./e2e",
@@ -34,5 +35,6 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: BUILD_TIMEOUT_MS,
+    env: { MYBLOG_CONTENT: "fixtures" },
   },
 });

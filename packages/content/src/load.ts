@@ -129,7 +129,8 @@ function byNewest(a: Essay, b: Essay): number {
  * withdrawn slugs (the live one and its old ones) are listed for a 410, and
  * each old slug of a published essay maps to its live slug. Outside a
  * production build, an empty `content/writing` falls back to
- * `fixtures/essays`. Any invalid file, duplicate slug or colliding old slug
+ * `fixtures/essays`. `MYBLOG_CONTENT=fixtures` forces that source whatever
+ * `content/writing` holds, and a production build refuses it. Any invalid file, duplicate slug or colliding old slug
  * throws one ContentError that lists them all.
  */
 export function loadEssays(options: LoadOptions): ContentSet {
@@ -139,9 +140,15 @@ export function loadEssays(options: LoadOptions): ContentSet {
   if (isRedirected(options.root, contentDir)) {
     throw new ContentError(["content/writing: must not be or sit below a symbolic link"]);
   }
-  let essays = readAll(contentDir, "content/writing", problems);
-  if (essays.length === 0 && problems.length === 0) {
-    assertNotProduction(options.env ?? process.env);
+  const env = options.env ?? process.env;
+  const source = env.MYBLOG_CONTENT;
+  if (source !== undefined && source !== "" && source !== "fixtures") {
+    throw new Error(`MYBLOG_CONTENT must be "fixtures" or unset, not ${source}`);
+  }
+  const forced = source === "fixtures";
+  let essays = forced ? [] : readAll(contentDir, "content/writing", problems);
+  if (forced || (essays.length === 0 && problems.length === 0)) {
+    assertNotProduction(env);
     origin = "fixtures";
     essays = readAll(join(options.root, "fixtures", "essays"), "fixtures/essays", problems);
   }
