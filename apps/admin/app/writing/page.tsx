@@ -1,3 +1,4 @@
+import { PageIntro } from "@myblog/ui/PageIntro";
 import Link from "next/link";
 import { contentRoot, listEssays } from "../../lib/essays.ts";
 import { PageFrame } from "../page-frame.tsx";
@@ -12,6 +13,10 @@ export default function WritingList() {
     <PageFrame>
       <section className="writing-list">
         <h1>Writing</h1>
+        <PageIntro>
+          Your essays. Drafts are private files; essays in content/writing and marked published show
+          on the public Writing page and the home page after the next publish.
+        </PageIntro>
         <p>
           <Link href="/writing/new">New essay</Link>
         </p>

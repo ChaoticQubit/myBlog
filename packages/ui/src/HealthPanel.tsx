@@ -1,3 +1,5 @@
+import { AdminNotice, PageIntro } from "./PageIntro";
+
 export type HealthItem = {
   key: string;
   label: string;
@@ -15,7 +17,11 @@ export function HealthPanel({ items, notice }: Props) {
   return (
     <section className="health-panel">
       <h1>Health</h1>
-      {notice ? <p role="status">{notice}</p> : null}
+      <PageIntro>
+        A checklist of what is set up. Each row is one part of the site, with its state in words:
+        ok, warn, error or not built. Nothing here is shown on the public site.
+      </PageIntro>
+      {notice ? <AdminNotice>{notice}</AdminNotice> : null}
       <dl>
         {items.map((item) => (
           <div key={item.key} data-key={item.key} data-status={item.status}>
