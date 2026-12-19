@@ -5,6 +5,7 @@
       "**",
       "!**/node_modules",
       "!**/.next",
+      "!**/test-results",
       "!**/.claude",
       "!**/.testy",
       "!**/next-env.d.ts",

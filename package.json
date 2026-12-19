@@ -10,6 +10,7 @@
     "format": "biome check --write .",
     "typecheck": "bun run --filter '*' typecheck",
     "test:unit": "bun test",
+    "test:e2e": "bun run --filter @myblog/web test:e2e",
     "test:testos": "testos run --app . --workflow check --yes --budget-usd 0.01 && bun scripts/testos-gate.ts",
     "build": "bun run --filter '*' build"
   },
