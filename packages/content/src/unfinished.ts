@@ -185,9 +185,17 @@ function readEntry(dir: string, name: string, label: string): Unfinished {
 
 function readAll(dir: string, label: string, problems: string[]): Unfinished[] {
   const entries: Unfinished[] = [];
+  const owner = new Map<string, string>();
   for (const name of entryFiles(dir)) {
     try {
-      entries.push(readEntry(dir, name, label));
+      const entry = readEntry(dir, name, label);
+      const other = owner.get(entry.front.slug);
+      if (other !== undefined) {
+        problems.push(`${entry.file}: slug ${entry.front.slug} is already used by ${other}`);
+        continue;
+      }
+      owner.set(entry.front.slug, entry.file);
+      entries.push(entry);
     } catch (error) {
       const reason = error instanceof TypeError ? "is not valid UTF-8" : (error as Error).message;
       problems.push(`${label}/${name}: ${reason}`);

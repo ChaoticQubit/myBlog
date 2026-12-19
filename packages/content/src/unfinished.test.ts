@@ -150,6 +150,14 @@ describe("loadUnfinished", () => {
     expect(found[1]).toContain("must equal the file name");
   });
 
+  test("refuses two files that share a slug", () => {
+    put("content/unfinished", "a.md", entry("a"));
+    put("content/unfinished", "a.markdown", entry("a"));
+    const found = problems(() => loadUnfinished({ root, env: {} }));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("slug a is already used by");
+  });
+
   test("a hidden entry that is invalid still fails the load", () => {
     put(
       "content/unfinished",

@@ -6,6 +6,7 @@ import {
   StoreError,
   saveEntry,
   setPublished,
+  UnsavedEditsError,
 } from "../../../lib/unfinished-store.ts";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ function field(form: FormData, name: string): string {
  * Saves, publishes or withdraws one entry in content/unfinished from a plain form POST.
  * The request guard runs here as well as in the proxy. The form must carry the target its
  * page displayed (stale gets 409) and the version of the entry it showed (changed gets 409).
+ * Publish and withdraw also refuse with 409 when the submitted text differs from the file.
  */
 export async function POST(request: Request): Promise<Response> {
   const host = request.headers.get("host");
@@ -37,11 +39,12 @@ export async function POST(request: Request): Promise<Response> {
   const action = field(form, "action");
   try {
     if (action === "save") saveEntry(contentRoot(), slug, field(form, "text"), version);
-    else if (action === "publish") setPublished(contentRoot(), slug, true, version);
-    else if (action === "withdraw") setPublished(contentRoot(), slug, false, version);
-    else return refuse(400, "unknown action");
+    else if (action === "publish" || action === "withdraw") {
+      setPublished(contentRoot(), slug, action === "publish", version, field(form, "text"));
+    } else return refuse(400, "unknown action");
   } catch (error) {
-    if (error instanceof ConflictError) return refuse(409, error.message);
+    if (error instanceof ConflictError || error instanceof UnsavedEditsError)
+      return refuse(409, error.message);
     if (error instanceof StoreError) return refuse(422, error.message);
     throw error;
   }

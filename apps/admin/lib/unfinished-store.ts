@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import {
+  FRONT_MATTER,
   FrontMatterError,
   MAX_SLUG,
   MAX_SOURCE_CHARS,
@@ -44,6 +45,14 @@ export class ConflictError extends StoreError {
   }
 }
 
+/** Publish or withdraw was asked for text that differs from the saved file. */
+export class UnsavedEditsError extends StoreError {
+  constructor() {
+    super("the text shown has edits that are not saved; save first, then publish or withdraw");
+    this.name = "UnsavedEditsError";
+  }
+}
+
 /** The repository root: ADMIN_CONTENT_ROOT when set, else two levels above the admin app. */
 export function contentRoot(
   env: Record<string, string | undefined> = process.env,
@@ -53,7 +62,7 @@ export function contentRoot(
 }
 
 const ENTRY_FILE = /^(?!\.)(.+)\.(md|markdown)$/i;
-const PUBLISHED_LINE = /^published:.*$/m;
+const PUBLISHED_KEY = /^(["']?)published\1[ \t]*:.*$/m;
 const MAX_FILE_BYTES = MAX_SOURCE_CHARS * 4;
 
 function entriesDir(root: string): string {
@@ -167,18 +176,50 @@ export function saveEntry(root: string, slug: string, text: string, version: str
   write(root, slug, text, version);
 }
 
-/** Publish or withdraw an entry by changing only its `published` line. */
+function withPublished(current: string, published: boolean): string {
+  const bom = current.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const clean = current.slice(bom.length);
+  const match = FRONT_MATTER.exec(clean);
+  if (match === null) throw new StoreError("the entry has no front matter block");
+  const block = match[1] ?? "";
+  const start = match[0].indexOf(block, 3);
+  const eol = clean.includes("\r\n") ? "\r\n" : "\n";
+  const line = `published: ${published}`;
+  const nextBlock = PUBLISHED_KEY.test(block)
+    ? block.replace(PUBLISHED_KEY, line)
+    : `${block}${eol}${line}`;
+  return `${bom}${clean.slice(0, start)}${nextBlock}${clean.slice(start + block.length)}`;
+}
+
+function sameText(a: string, b: string): boolean {
+  return a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n");
+}
+
+/**
+ * Publish or withdraw an entry by changing only the `published` key inside its
+ * front matter. `shownText` is the text the page displayed; when it differs from
+ * the file the call is refused so unsaved edits are never published or dropped.
+ * The result is reparsed and refused unless `published` equals the request.
+ */
 export function setPublished(
   root: string,
   slug: string,
   published: boolean,
   version: string,
+  shownText?: string,
 ): void {
   const { path } = locate(root, slug);
   const current = readFileSync(path, "utf8");
-  const line = `published: ${published}`;
-  const next = PUBLISHED_LINE.test(current)
-    ? current.replace(PUBLISHED_LINE, line)
-    : current.replace(/\r?\n---[ \t]*(\r?\n|$)/, `\n${line}\n---$1`);
+  if (shownText !== undefined && !sameText(shownText, current)) throw new UnsavedEditsError();
+  const next = withPublished(current, published);
+  let parsed: boolean;
+  try {
+    parsed = parseUnfinished(next).front.published;
+  } catch (error) {
+    throw new StoreError((error as Error).message);
+  }
+  if (parsed !== published) {
+    throw new StoreError(`could not set published to ${published}; edit the entry by hand`);
+  }
   write(root, slug, next, version);
 }

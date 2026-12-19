@@ -73,6 +73,27 @@ test("a change on disk since the page was shown gets 409 and is kept", async ({ 
   expect(readFileSync(file("sample-live"), "utf8")).toBe(other);
 });
 
+test("publish and withdraw with unsaved edits get 409 and write nothing", async ({ page }) => {
+  await page.goto("/unfinished");
+  for (const [slug, button] of [
+    ["sample-live", "Withdraw"],
+    ["sample-hidden", "Publish"],
+  ] as const) {
+    const card = page.getByRole("article", { name: slug });
+    await card
+      .getByLabel("Entry text")
+      .fill(`${entry(slug, slug === "sample-live")}\nunsaved edit\n`);
+    const [response] = await Promise.all([
+      page.waitForResponse((res) => res.url().endsWith("/unfinished/save")),
+      card.getByRole("button", { name: button }).click(),
+    ]);
+    expect(response.status()).toBe(409);
+    expect(await response.text()).toContain("not saved");
+    expect(readFileSync(file(slug), "utf8")).toBe(entry(slug, slug === "sample-live"));
+    await page.goto("/unfinished");
+  }
+});
+
 test("a changed target since the page was shown gets 409", async ({ page }) => {
   await page.goto("/unfinished");
   writeFileSync(TARGET_FILE, "prod\n");

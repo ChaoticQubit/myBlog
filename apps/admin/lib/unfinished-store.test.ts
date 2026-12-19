@@ -149,4 +149,57 @@ describe("setPublished", () => {
     put("a.md", source("a"));
     expect(trips(() => setPublished(root, "a", false, "0:x"))).toBe("ConflictError");
   });
+
+  test("never touches a published line in the body", () => {
+    const body = "published: true\n";
+    put("a.md", source("a").replace("body\n", body));
+    setPublished(root, "a", false, readEntry(root, "a")?.version ?? "");
+    const after = readFileSync(join(dir, "a.md"), "utf8");
+    expect(after).toBe(source("a", false).replace("body\n", body));
+  });
+
+  test("adds the key in the front matter when absent, leaving a body line alone", () => {
+    const text = source("a")
+      .replace("published: true\n", "")
+      .replace("body\n", "published: true\n");
+    put("a.md", text);
+    setPublished(root, "a", false, readEntry(root, "a")?.version ?? "");
+    const after = readFileSync(join(dir, "a.md"), "utf8");
+    expect(readEntry(root, "a")?.published).toBe(false);
+    expect(after.endsWith("---\n\npublished: true\n")).toBe(true);
+  });
+
+  test("handles a quoted key and spacing before the colon", () => {
+    for (const key of ['"published":', "'published':", "published :"]) {
+      put("a.md", source("a").replace("published:", key));
+      setPublished(root, "a", false, readEntry(root, "a")?.version ?? "");
+      const entry = readEntry(root, "a");
+      expect(entry?.error).toBeUndefined();
+      expect(entry?.published).toBe(false);
+      expect(readFileSync(join(dir, "a.md"), "utf8").match(/published/g)).toHaveLength(1);
+    }
+  });
+
+  test("refuses and writes nothing when the result does not parse to the request", () => {
+    const text = source("a").replace("published: true", "published: >\n  yes");
+    put("a.md", text);
+    const version = readEntry(root, "a")?.version ?? "";
+    expect(trips(() => setPublished(root, "a", true, version))).toBe("StoreError");
+    expect(readFileSync(join(dir, "a.md"), "utf8")).toBe(text);
+  });
+
+  test("refuses when the shown text differs from the file", () => {
+    put("a.md", source("a"));
+    const version = readEntry(root, "a")?.version ?? "";
+    const shown = source("a").replace("body", "edited");
+    expect(trips(() => setPublished(root, "a", false, version, shown))).toBe("UnsavedEditsError");
+    expect(readFileSync(join(dir, "a.md"), "utf8")).toBe(source("a"));
+  });
+
+  test("accepts shown text that differs only in line endings", () => {
+    put("a.md", source("a"));
+    const version = readEntry(root, "a")?.version ?? "";
+    setPublished(root, "a", false, version, source("a").replace(/\n/g, "\r\n"));
+    expect(readEntry(root, "a")?.published).toBe(false);
+  });
 });
