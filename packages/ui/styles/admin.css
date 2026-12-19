@@ -81,3 +81,27 @@
   color: #ffffff;
   background: #b00020;
 }
+
+.project-curator label {
+  display: block;
+  margin-block: 0.5rem;
+}
+
+.project-curator input[type="text"],
+.project-curator input[type="number"],
+.project-curator textarea {
+  display: block;
+  width: 100%;
+  max-width: 36rem;
+}
+
+.project-list {
+  padding: 0;
+  list-style: none;
+}
+
+.project-list li {
+  margin-block: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid currentColor;
+}

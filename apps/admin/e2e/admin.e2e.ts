@@ -362,3 +362,39 @@ test.describe("an invalid target", () => {
     });
   }
 });
+
+test.describe("the projects screen", () => {
+  test("renders inside the frame with the sync form built from the displayed target", async ({
+    page,
+  }) => {
+    const res = await page.goto("/projects");
+    expect(res?.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+    await expect(
+      page
+        .getByRole("button", { name: "Sync public repositories" })
+        .or(page.getByRole("alert").filter({ hasText: "database" })),
+    ).toBeVisible();
+  });
+
+  for (const path of ["/projects/sync", "/projects/curate"]) {
+    test(`${path} refuses a stale or missing displayed target`, async ({ request }) => {
+      const origin = { Origin: "http://127.0.0.1:4100" };
+      const stale = await request.post(path, {
+        headers: origin,
+        form: { displayedTarget: "prod", login: "fixture-owner", id: "1" },
+      });
+      expect(stale.status()).toBe(409);
+      const missing = await request.post(path, {
+        headers: origin,
+        form: { login: "fixture-owner", id: "1" },
+      });
+      expect(missing.status()).toBe(400);
+      const foreign = await request.post(path, {
+        headers: { Origin: "http://evil.example" },
+        form: { displayedTarget: "local", login: "fixture-owner", id: "1" },
+      });
+      expect(foreign.status()).toBe(403);
+    });
+  }
+});
