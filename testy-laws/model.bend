@@ -107,3 +107,34 @@ def Live.at(l: Live) -> Nat:
       n
     case Idle{}:
       0n
+
+type Verdict is Data:
+  Usable{}
+  Refused{}
+
+def Verdict.ok(v: Verdict) -> Bool:
+  match v:
+    case Usable{}:
+      True{}
+    case Refused{}:
+      False{}
+
+def gate(ok: Bool, v: Verdict) -> Verdict:
+  match ok:
+    case True{}:
+      v
+    case False{}:
+      Refused{}
+
+def elig.all(a: Bool, b: Bool, c: Bool, d: Bool, e: Bool, f: Bool, g: Bool) -> Verdict:
+  gate(a, gate(b, gate(c, gate(d, gate(e, gate(f, gate(g, Usable{})))))))
+
+def fact_of(+now: Nat, +approved: Nat, +aud: Nat, +from: Nat, +to: Nat, +expires: Nat, +revoked: Nat, +gen: Nat, +cur: Nat) -> Verdict:
+  elig.all(
+    Bool.and(Nat.is_le(1n, approved), Nat.is_le(approved, now)),
+    Nat.is_eq(aud, 1n),
+    Bool.or(Nat.is_eq(from, 0n), Nat.is_le(from, now)),
+    Bool.or(Nat.is_eq(to, 0n), Bool.not(Nat.is_le(to, now))),
+    Bool.or(Nat.is_eq(expires, 0n), Bool.not(Nat.is_le(expires, now))),
+    Nat.is_eq(revoked, 0n),
+    Nat.is_eq(gen, cur))

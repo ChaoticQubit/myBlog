@@ -25,6 +25,7 @@
       "dependencies": {
         "@myblog/content": "workspace:*",
         "@myblog/db": "workspace:*",
+        "@myblog/persona": "workspace:*",
         "@myblog/ui": "workspace:*",
         "next": "16.5.3",
         "react": "19.3.1",
@@ -72,6 +73,12 @@
       "devDependencies": {
         "@types/bun": "1.4.5",
         "drizzle-kit": "0.31.11",
+      },
+    },
+    "packages/persona": {
+      "name": "@myblog/persona",
+      "devDependencies": {
+        "@types/bun": "1.4.5",
       },
     },
     "packages/search": {
@@ -240,6 +247,8 @@
     "@myblog/content": ["@myblog/content@workspace:packages/content"],
 
     "@myblog/db": ["@myblog/db@workspace:packages/db"],
+
+    "@myblog/persona": ["@myblog/persona@workspace:packages/persona"],
 
     "@myblog/search": ["@myblog/search@workspace:packages/search"],
 

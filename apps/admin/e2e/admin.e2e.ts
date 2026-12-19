@@ -89,7 +89,7 @@ test("a POST with the matching Origin passes the proxy", async ({ request }) => 
   expect(res.status()).not.toBe(403);
 });
 
-test("the index links every section and unbuilt ones say so", async ({ page }) => {
+test("the index links every section and a built one opens", async ({ page }) => {
   await page.goto("/");
   for (const label of [
     "Writing",
@@ -104,7 +104,7 @@ test("the index links every section and unbuilt ones say so", async ({ page }) =
     await expect(page.getByRole("main").getByRole("link", { name: label })).toBeVisible();
   }
   await page.goto("/persona");
-  await expect(page.getByText("Not built yet")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Persona", level: 1 })).toBeVisible();
   expect((await page.request.get("/nope")).status()).toBe(404);
 });
 

@@ -29,3 +29,11 @@ fn = "live_of"
 args = [{ name = "total", min = 0, max = 30 }, { name = "cur", min = 0, max = 35 }, { name = "pos", min = 0, max = 35 }]
 observe = "the ids with active set in planActivation(rows, pos) in apps/admin/lib/resume-active.ts, where rows hold ids 1 to total and only id cur starts active when 1 <= cur <= total, and pos is the target id; ACTIVE n means exactly the row with id n is active, NONE means no row is"
 examples = [[0, 0, 0], [3, 0, 2], [3, 2, 3], [3, 2, 2], [3, 2, 0], [3, 2, 9], [3, 9, 0], [3, 9, 1], [30, 35, 35]]
+
+[[law]]
+name = "req_persona_1__eligibility"
+requirement = "REQ-PERSONA-1"
+fn = "fact_of"
+args = [{ name = "now", min = 0, max = 40 }, { name = "approved", min = 0, max = 40 }, { name = "aud", min = 0, max = 1 }, { name = "from", min = 0, max = 40 }, { name = "to", min = 0, max = 40 }, { name = "expires", min = 0, max = 40 }, { name = "revoked", min = 0, max = 1 }, { name = "gen", min = 0, max = 2 }, { name = "cur", min = 0, max = 2 }]
+observe = "isEligible(fact, now, gen) in packages/persona/src/eligibility.ts, where now is that many seconds after the epoch, approved, from, to and expires are the same kind of instant with 0 meaning absent, aud 1 means public and 0 private, revoked 1 means revoked and 0 not, cur is the fact generation and gen the generation the evidence carries; USABLE means true, REFUSED false"
+examples = [[10, 5, 1, 0, 0, 0, 0, 1, 1], [10, 0, 1, 0, 0, 0, 0, 1, 1], [10, 5, 0, 0, 0, 0, 0, 1, 1], [10, 10, 1, 0, 0, 0, 0, 1, 1], [10, 11, 1, 0, 0, 0, 0, 1, 1], [10, 5, 1, 10, 0, 0, 0, 1, 1], [10, 5, 1, 11, 0, 0, 0, 1, 1], [10, 5, 1, 0, 10, 0, 0, 1, 1], [10, 5, 1, 0, 11, 0, 0, 1, 1], [10, 5, 1, 0, 0, 10, 0, 1, 1], [10, 5, 1, 0, 0, 11, 0, 1, 1], [10, 5, 1, 0, 0, 0, 1, 1, 1], [10, 5, 1, 0, 0, 0, 0, 1, 2], [10, 5, 1, 0, 0, 0, 0, 0, 0], [40, 40, 1, 40, 0, 0, 0, 2, 2]]

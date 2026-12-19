@@ -2,7 +2,7 @@ import Base
 import ./model.bend as M
 
 def usage() -> String:
-  "usage:\n  oracle line_range START END_LINE LINE_COUNT\n  oracle theme_of CODE\n  oracle ref_of POS\n  oracle live_of TOTAL CURRENT POS"
+  "usage:\n  oracle line_range START END_LINE LINE_COUNT\n  oracle theme_of CODE\n  oracle ref_of POS\n  oracle live_of TOTAL CURRENT POS\n  oracle fact_of NOW APPROVED AUD FROM TO EXPIRES REVOKED GEN CUR"
 
 def fail(msg: String) -> IO(Unit):
   IO.die(Unit, 2, "oracle: " ++ msg)
@@ -114,19 +114,44 @@ def run.live(m: Maybe<&2, List<&2, Nat>>) -> IO(Unit):
         case other:
           fail("live_of takes 3 arguments: TOTAL CURRENT POS")
 
-def run.unknown(is_live: Bool, cmd: String, rest: List<String>) -> IO(Unit):
+def show.verdict(v: M.Verdict) -> String:
+  match v:
+    case M.Usable{}:
+      "USABLE"
+    case M.Refused{}:
+      "REFUSED"
+
+def run.fact(m: Maybe<&2, List<&2, Nat>>) -> IO(Unit):
+  match m:
+    case None{}:
+      bad_number()
+    case Some{xs}:
+      match xs:
+        case Con{n, Con{a, Con{u, Con{f, Con{t, Con{x, Con{r, Con{g, Con{c, Nil{}}}}}}}}}}:
+          IO.print(show.verdict(M.fact_of(n, a, u, f, t, x, r, g, c)))
+        case other:
+          fail("fact_of takes 9 arguments: NOW APPROVED AUD FROM TO EXPIRES REVOKED GEN CUR")
+
+def run.unknown(is_fact: Bool, cmd: String, rest: List<String>) -> IO(Unit):
+  match is_fact:
+    case True{}:
+      run.fact(args.parse(rest))
+    case False{}:
+      fail("unknown function '" ++ cmd ++ "'\n" ++ usage())
+
+def run.live_or(is_live: Bool, +cmd: String, rest: List<String>) -> IO(Unit):
   match is_live:
     case True{}:
       run.live(args.parse(rest))
     case False{}:
-      fail("unknown function '" ++ cmd ++ "'\n" ++ usage())
+      run.unknown(String.eq(cmd, "fact_of"), cmd, rest)
 
 def run.last(is_ref: Bool, +cmd: String, rest: List<String>) -> IO(Unit):
   match is_ref:
     case True{}:
       run.ref(args.parse(rest))
     case False{}:
-      run.unknown(String.eq(cmd, "live_of"), cmd, rest)
+      run.live_or(String.eq(cmd, "live_of"), cmd, rest)
 
 def run.other(is_theme: Bool, +cmd: String, rest: List<String>) -> IO(Unit):
   match is_theme:
