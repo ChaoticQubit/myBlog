@@ -1,5 +1,6 @@
 import { parseDocument } from "yaml";
 import { parsePin, type SourcePin } from "./pin";
+import { RESERVED_SLUGS } from "./reserved";
 
 export type EssayStatus = "draft" | "published" | "withdrawn";
 export type UpdateType = "correction" | "judgement";
@@ -66,7 +67,8 @@ const CONTROL_CHARS = /\p{Cc}/u;
 const SITE_BASE = "https://site.invalid";
 
 /** Words the site routes use under /writing, so no essay may take one as a slug. */
-export const RESERVED_SLUGS: ReadonlySet<string> = new Set(["index", "feed", "page"]);
+export { RESERVED_SLUGS };
+
 const SECTION_PATTERN = /^[\p{L}\p{N}_-]{1,100}$/u;
 const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const DATE_PATTERN =

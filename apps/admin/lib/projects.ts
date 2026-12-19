@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
+import { RESERVED_SLUGS } from "@myblog/content/reserved";
 import type { Connection } from "@myblog/db/client";
-import { cleanText } from "./github-sync.ts";
+import { cleanText, MAX_POSITION } from "./github-sync.ts";
 
-export const MAX_POSITION = 9999;
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_SLUG = 80;
 const MAX_TITLE = 120;
@@ -85,6 +85,7 @@ export async function curateProject(
   if (!SLUG_PATTERN.test(slug) || slug.length > MAX_SLUG) {
     return { ok: false, reason: "slug must be lower case words joined by hyphens" };
   }
+  if (RESERVED_SLUGS.has(slug)) return { ok: false, reason: "that slug is reserved" };
   const position = typeof input.position === "string" ? Number(input.position) : Number.NaN;
   if (!Number.isInteger(position) || position < 0 || position > MAX_POSITION) {
     return { ok: false, reason: `position must be 0 to ${MAX_POSITION}` };

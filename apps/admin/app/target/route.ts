@@ -22,10 +22,11 @@ export async function POST(request: Request): Promise<Response> {
   const target = form.get("target");
   if (!isTarget(target)) return refuse(400, "unknown admin target");
   const file = targetFilePath();
-  const check = checkDisplayedTarget(form.get("displayedTarget"), currentTarget());
+  const current = currentTarget();
+  const check = checkDisplayedTarget(form.get("displayedTarget"), current);
   if (check === "invalid") return refuse(400, "missing displayed target");
   if (check === "stale") return refuse(409, "the target changed since this page was shown");
-  if (form.get("displayedTarget") === "invalid" && target !== "local") {
+  if (current === "invalid" && target !== "local") {
     return refuse(400, "an invalid target can only be reset to local");
   }
   writeTarget(file, target);

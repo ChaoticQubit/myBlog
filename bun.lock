@@ -22,6 +22,7 @@
     "apps/admin": {
       "name": "@myblog/admin",
       "dependencies": {
+        "@myblog/content": "workspace:*",
         "@myblog/db": "workspace:*",
         "@myblog/ui": "workspace:*",
         "next": "16.5.3",

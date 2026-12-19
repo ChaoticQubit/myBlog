@@ -10,6 +10,7 @@ import {
   fetchRepositories,
   GithubError,
   MAX_DESCRIPTION,
+  MAX_POSITION,
   nextLink,
   parseRepository,
   syncRepositories,
@@ -18,6 +19,7 @@ import {
 import { curateProject, listProjects } from "./projects.ts";
 
 const LOGIN = "fixture-owner";
+const OWNER_ID = 4242;
 
 type Item = Record<string, unknown>;
 
@@ -28,7 +30,7 @@ function repo(id: number, name: string, extra: Item = {}): Item {
     full_name: `${LOGIN}/${name}`,
     private: false,
     visibility: "public",
-    owner: { login: LOGIN },
+    owner: { login: LOGIN, id: OWNER_ID },
     html_url: `https://github.com/${LOGIN}/${name}`,
     description: `About ${name}`,
     language: "TypeScript",
@@ -43,6 +45,7 @@ type Reply = { status: number; headers?: Record<string, string>; body?: unknown 
 let pages: Item[][] = [];
 let script: Map<number, Reply[]> = new Map();
 let hits: string[] = [];
+let linkStyle: "users" | "id" = "users";
 const server = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -63,7 +66,8 @@ const server = Bun.serve({
     const items = pages[page - 1] ?? [];
     const headers: Record<string, string> = {};
     if (page < pages.length) {
-      headers.Link = `<${server.url.origin}/users/${LOGIN}/repos?page=${page + 1}>; rel="next"`;
+      const path = linkStyle === "id" ? `/user/${OWNER_ID}/repos` : `/users/${LOGIN}/repos`;
+      headers.Link = `<${server.url.origin}${path}?page=${page + 1}>; rel="next"`;
     }
     return Response.json(items, { headers });
   },
@@ -93,6 +97,7 @@ describe("remote text", () => {
     expect(parseRepository(repo(5, "../etc"), LOGIN)).toBeNull();
     expect(parseRepository(repo(6, "a b"), LOGIN)).toBeNull();
     expect(parseRepository(repo(0, "zero"), LOGIN)).toBeNull();
+    expect(parseRepository(repo(9, "noid", { owner: { login: LOGIN } }), LOGIN)).toBeNull();
     expect(parseRepository("text", LOGIN)).toBeNull();
   });
 
@@ -116,6 +121,9 @@ describe("slugs and links", () => {
     expect(uniqueSlug("___", 11, new Set())).toBe("repo-11");
     expect(uniqueSlug("a".repeat(200), 12, new Set()).length).toBeLessThanOrEqual(80);
     expect(() => uniqueSlug("x", 0, new Set())).toThrow();
+    expect(uniqueSlug("index", 21, new Set())).toBe("index-21");
+    expect(uniqueSlug("Feed", 22, new Set())).toBe("feed-22");
+    expect(uniqueSlug("page", 23, new Set())).toBe("page-23");
   });
 
   test("the next page is read from the Link header", () => {
@@ -132,6 +140,7 @@ describe("fetching from a fake GitHub", () => {
     pages = [];
     script = new Map();
     hits = [];
+    linkStyle = "users";
   });
 
   test("every page is followed and private repositories never come through", async () => {
@@ -211,6 +220,63 @@ describe("fetching from a fake GitHub", () => {
       (e: unknown) => e,
     );
     expect((badLogin as GithubError).failure).toBe("malformed");
+  });
+
+  test("GitHub's numeric next links for the same owner id are followed past 100 repositories", async () => {
+    const all = Array.from({ length: 250 }, (_, i) => repo(i + 1, `r${i}`));
+    pages = [all.slice(0, 100), all.slice(100, 200), all.slice(200)];
+    linkStyle = "id";
+    const { records } = await fetchRepositories({ login: LOGIN, baseUrl: base });
+    expect(records.length).toBe(250);
+    expect(hits.map((h) => h.split("?")[0])).toEqual([
+      `/users/${LOGIN}/repos`,
+      `/user/${OWNER_ID}/repos`,
+      `/user/${OWNER_ID}/repos`,
+    ]);
+  });
+
+  test("a next link on any other path or owner id is refused", async () => {
+    const refused = [
+      `/user/${OWNER_ID + 1}/repos`,
+      `/user/0${OWNER_ID}/repos`,
+      "/user/abc/repos",
+      `/user/${OWNER_ID}/repos/extra`,
+      `/user/${OWNER_ID}/starred`,
+      "/users/someone-else/repos",
+      "/repositories/1300192/issues",
+      `/users/${LOGIN}/repos/`,
+    ];
+    for (const path of refused) {
+      script.set(1, [
+        {
+          status: 200,
+          headers: { Link: `<${base}${path}?page=2>; rel="next"` },
+          body: [repo(1, "one")],
+        },
+      ]);
+      const failure = await fetchRepositories({ login: LOGIN, baseUrl: base }).catch(
+        (e: unknown) => e,
+      );
+      expect((failure as GithubError).failure).toBe("malformed");
+    }
+    script.set(1, [
+      {
+        status: 200,
+        headers: { Link: `<${base}/user/${OWNER_ID}/repos?page=2>; rel="next"` },
+        body: [],
+      },
+    ]);
+    const unpinned = await fetchRepositories({ login: LOGIN, baseUrl: base }).catch(
+      (e: unknown) => e,
+    );
+    expect((unpinned as GithubError).failure).toBe("malformed");
+  });
+
+  test("a record whose owner id differs from page one is skipped", async () => {
+    pages = [[repo(1, "one")], [repo(2, "two", { owner: { login: LOGIN, id: OWNER_ID + 1 } })]];
+    const { records, skipped } = await fetchRepositories({ login: LOGIN, baseUrl: base });
+    expect(records.map((r) => r.githubId)).toEqual([1]);
+    expect(skipped).toBe(1);
   });
 
   test("an endless listing stops at the page cap", async () => {
@@ -321,6 +387,7 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
     pages = [];
     script = new Map();
     hits = [];
+    linkStyle = "users";
     await superSql`truncate projects, repositories, sync_batches, audit_events restart identity cascade`;
   });
 
@@ -442,14 +509,117 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
     expect((await web.sql`select slug from public_projects`).length).toBe(1);
   });
 
-  test("an empty listing never withholds anything", async () => {
+  test("an empty or fully invalid listing is a failed sync that changes nothing", async () => {
     pages = [[repo(1, "alpha")]];
     await run();
-    pages = [[]];
-    const result = await run();
-    expect(result).toMatchObject({ status: "complete", fetched: 0, missing: 0 });
-    const [row] = await listProjects(admin);
-    expect(row?.visibility).toBe("public");
+    const before = await counts();
+    for (const listing of [[[]], [[repo(1, "alpha", { private: true }), repo(2, "b/c")]]]) {
+      pages = listing;
+      const result = await run();
+      expect(result.status).toBe("failed");
+      expect((result as { error: string }).error).toContain("no usable public repositories");
+      expect(await counts()).toEqual(before);
+      const [row] = await listProjects(admin);
+      expect(row?.visibility).toBe("public");
+    }
+    const batches = await superSql`select status from sync_batches order by id`;
+    expect(batches.map((b) => b.status)).toEqual(["complete", "failed", "failed"]);
+  });
+
+  test("syncing another login never withholds the first login's repositories", async () => {
+    pages = [[repo(1, "alpha")]];
+    await run();
+    const theirs = (id: number, name: string) =>
+      repo(id, name, { owner: { login: "other-owner", id: 7 } });
+    pages = [[theirs(50, "x"), theirs(51, "y")]];
+    const other = await syncRepositories(admin, {
+      login: "other-owner",
+      baseUrl: base,
+      sleep: noSleep,
+    });
+    expect(other).toMatchObject({ status: "complete", fetched: 2, missing: 0 });
+    const visible =
+      await superSql`select name from repositories where observed_visibility = 'public' order by name`;
+    expect(visible.map((r) => r.name)).toEqual(["alpha", "x", "y"]);
+    pages = [[theirs(50, "x")]];
+    const again = await syncRepositories(admin, {
+      login: "OTHER-owner",
+      baseUrl: base,
+      sleep: noSleep,
+    });
+    expect(again).toMatchObject({ status: "complete", missing: 1 });
+    const left =
+      await superSql`select name from repositories where observed_visibility = 'public' order by name`;
+    expect(left.map((r) => r.name)).toEqual(["alpha", "x"]);
+  });
+
+  test("an older listing never commits after a newer one", async () => {
+    pages = [[repo(1, "alpha"), repo(2, "beta")]];
+    await run();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await fetch(input, init);
+      await gate;
+      return response;
+    }) as typeof fetch;
+    const older = syncRepositories(admin, { login: LOGIN, baseUrl: base, fetch: slow });
+    while (hits.length === 0) await Bun.sleep(5);
+    pages = [[repo(1, "alpha")]];
+    expect(await run()).toMatchObject({ status: "complete", missing: 1 });
+    release();
+    const result = await older;
+    expect(result.status).toBe("failed");
+    expect((result as { error: string }).error).toContain("newer sync");
+    const rows =
+      await superSql`select name, observed_visibility as v from repositories order by name`;
+    expect(rows.map((r) => [r.name, r.v])).toEqual([
+      ["alpha", "public"],
+      ["beta", "unknown"],
+    ]);
+    pages = [[repo(1, "alpha"), repo(2, "beta")]];
+    expect((await run()).status).toBe("complete");
+  });
+
+  test("positions given by sync stay within the curate bound", async () => {
+    pages = [[repo(1, "alpha")]];
+    await run();
+    await superSql`update projects set position = ${MAX_POSITION}`;
+    pages = [[repo(1, "alpha"), repo(2, "beta"), repo(3, "gamma")]];
+    expect(await run()).toMatchObject({ status: "complete", created: 2 });
+    const projects = await listProjects(admin);
+    expect(projects.map((p) => p.position)).toEqual([MAX_POSITION, MAX_POSITION, MAX_POSITION]);
+    const [, beta] = projects;
+    expect(
+      await curateProject(admin, {
+        id: beta?.id,
+        slug: "beta",
+        position: String(beta?.position),
+        hidden: "on",
+        titleOverride: "",
+        summaryOverride: "",
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  test("a repository named like a reserved page gets a numbered slug and curate refuses it", async () => {
+    pages = [[repo(1, "index"), repo(2, "feed"), repo(3, "page")]];
+    await run();
+    const projects = await listProjects(admin);
+    expect(projects.map((p) => p.slug)).toEqual(["index-1", "feed-2", "page-3"]);
+    for (const slug of ["index", "feed", "page"]) {
+      const result = await curateProject(admin, {
+        id: projects[0]?.id,
+        slug,
+        position: "1",
+        hidden: "on",
+        titleOverride: "",
+        summaryOverride: "",
+      });
+      expect(result).toEqual({ ok: false, reason: "that slug is reserved" });
+    }
   });
 
   test("hostile remote text is stored as capped plain text and rendered escaped", async () => {

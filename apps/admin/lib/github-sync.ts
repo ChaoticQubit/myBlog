@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { RESERVED_SLUGS } from "@myblog/content/reserved";
 import type { Connection } from "@myblog/db/client";
 
 export const GITHUB_API = "https://api.github.com";
 export const MAX_REPOSITORIES = 1000;
 export const MAX_DESCRIPTION = 500;
 export const MAX_TOPICS = 20;
+export const MAX_POSITION = 9999;
 const PER_PAGE = 100;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const LOGIN_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
@@ -16,6 +18,7 @@ const MAX_SLUG = 80;
 export type RepositoryRecord = {
   githubId: number;
   owner: string;
+  ownerId: number;
   name: string;
   fullName: string;
   htmlUrl: string;
@@ -26,7 +29,8 @@ export type RepositoryRecord = {
   topics: string[];
 };
 
-export type GithubFailure = "rate_limited" | "http" | "network" | "malformed" | "too_large";
+export type GithubFailure =
+  "rate_limited" | "http" | "network" | "malformed" | "too_large" | "stale";
 
 export class GithubError extends Error {
   readonly failure: GithubFailure;
@@ -92,7 +96,10 @@ export function parseRepository(raw: unknown, login: string): RepositoryRecord |
   if (typeof name !== "string" || !NAME_PATTERN.test(name) || name === "." || name === "..") {
     return null;
   }
-  const ownerRaw = (item.owner as { login?: unknown } | null | undefined)?.login;
+  const ownerObject = item.owner as { login?: unknown; id?: unknown } | null | undefined;
+  const ownerId = ownerObject?.id;
+  if (typeof ownerId !== "number" || !Number.isSafeInteger(ownerId) || ownerId < 1) return null;
+  const ownerRaw = ownerObject?.login;
   if (typeof ownerRaw !== "string" || !LOGIN_PATTERN.test(ownerRaw)) return null;
   if (ownerRaw.toLowerCase() !== login.toLowerCase()) return null;
   const topics = Array.isArray(item.topics)
@@ -101,6 +108,7 @@ export function parseRepository(raw: unknown, login: string): RepositoryRecord |
   return {
     githubId: id,
     owner: ownerRaw,
+    ownerId,
     name,
     fullName: `${ownerRaw}/${name}`,
     htmlUrl: `https://github.com/${ownerRaw}/${name}`,
@@ -154,7 +162,9 @@ function rateWait(response: Response, now: number): number | null {
 
 /**
  * Fetches every page of the login's public repositories and returns the valid records.
- * Only the API host is contacted, redirects are refused, bodies and waits are bounded,
+ * A next link must stay on the API host and be either the login's own listing or the numeric
+ * form GitHub rewrites it to for the owner id seen on page one; a record of another owner id
+ * is dropped. Only the API host is contacted, redirects are refused, bodies and waits are bounded,
  * 5xx and network errors retry with backoff, and a rate limit is waited out only when short.
  */
 export async function fetchRepositories(
@@ -173,6 +183,7 @@ export async function fetchRepositories(
   const timeoutMs = options.timeoutMs ?? 10_000;
   const records = new Map<number, RepositoryRecord>();
   let skipped = 0;
+  let ownerId: number | null = null;
   let url: string | null =
     `${base.origin}/users/${login}/repos?type=owner&sort=full_name&per_page=${PER_PAGE}`;
   for (let page = 0; url !== null; page += 1) {
@@ -228,7 +239,12 @@ export async function fetchRepositories(
     if (!Array.isArray(parsed)) throw new GithubError("malformed", "GitHub sent no list");
     for (const raw of parsed) {
       const record = parseRepository(raw, login);
-      if (record === null) skipped += 1;
+      if (record === null) {
+        skipped += 1;
+        continue;
+      }
+      ownerId ??= record.ownerId;
+      if (record.ownerId !== ownerId) skipped += 1;
       else records.set(record.githubId, record);
     }
     if (records.size > MAX_REPOSITORIES)
@@ -238,7 +254,9 @@ export async function fetchRepositories(
       url = null;
     } else {
       const target = new URL(next, base);
-      if (target.origin !== base.origin || target.pathname !== `/users/${login}/repos`) {
+      const listing = target.pathname === `/users/${login}/repos`;
+      const byId = ownerId !== null && target.pathname === `/user/${ownerId}/repos`;
+      if (target.origin !== base.origin || !(listing || byId)) {
         throw new GithubError("malformed", "GitHub sent an unexpected next page");
       }
       url = target.toString();
@@ -249,7 +267,7 @@ export async function fetchRepositories(
 
 /**
  * A site slug for a repository name: lower case, hyphen separated, at most 80 characters.
- * A taken or empty slug gets the numeric GitHub id so the result is always free.
+ * A taken, empty or reserved slug gets the numeric GitHub id so the result is always free.
  */
 export function uniqueSlug(name: string, githubId: number, taken: ReadonlySet<string>): string {
   assert(Number.isSafeInteger(githubId) && githubId > 0, "githubId must be a positive integer");
@@ -259,8 +277,9 @@ export function uniqueSlug(name: string, githubId: number, taken: ReadonlySet<st
     .replace(/^-+|-+$/g, "")
     .slice(0, MAX_SLUG)
     .replace(/-+$/g, "");
+  const numbered = `${base.slice(0, MAX_SLUG - 21)}-${githubId}`;
   const candidates =
-    base === "" ? [`repo-${githubId}`] : [base, `${base.slice(0, MAX_SLUG - 21)}-${githubId}`];
+    base === "" ? [`repo-${githubId}`] : RESERVED_SLUGS.has(base) ? [numbered] : [base, numbered];
   for (const candidate of candidates) {
     const slug = candidate.replace(/^-+/, "");
     if (SLUG_PATTERN.test(slug) && slug.length <= MAX_SLUG && !taken.has(slug)) return slug;
@@ -292,8 +311,9 @@ function failureText(error: unknown): string {
  * Pulls the login's public repositories and swaps them in as one batch.
  * Remote data is fetched in full first. The swap then runs in one transaction: the records form
  * a staged set (one JSON parameter), are upserted by GitHub id, repositories absent from a
- * complete listing become unknown, and each new repository gets a hidden project. Any failure rolls the
- * whole swap back, so the previous data stays, and a failed batch row records the error.
+ * complete listing of the same owner become unknown, and each new repository gets a hidden project
+ * with a position of at most MAX_POSITION. An empty listing, a listing that a newer completed sync
+ * overtook, or any other failure changes nothing and a failed batch row records the error.
  * Existing projects are never touched, so a rename or a partial listing keeps every curated value.
  */
 export async function syncRepositories(
@@ -303,16 +323,36 @@ export async function syncRepositories(
   assert(connection.role === "owner_admin", "sync must run as owner_admin");
   const sql = connection.sql;
   let fetched: { records: RepositoryRecord[]; skipped: number };
+  let startedAt: string;
   try {
+    const [clock] = await sql<{ t: string }[]>`select clock_timestamp()::text as t`;
+    assert(clock !== undefined, "the database must answer the clock");
+    startedAt = clock.t;
     fetched = await fetchRepositories(options);
+    if (fetched.records.length === 0) {
+      throw new GithubError(
+        "malformed",
+        `GitHub listed no usable public repositories (${fetched.skipped} skipped); nothing was changed`,
+      );
+    }
   } catch (error) {
     return recordFailure(connection, error);
   }
   try {
     return await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(4100001)`;
+      const [newer] = await tx<{ newer: boolean }[]>`
+        select exists (select 1 from sync_batches
+          where status = 'complete' and started_at > ${startedAt}::timestamptz) as newer`;
+      if (newer?.newer !== false) {
+        throw new GithubError(
+          "stale",
+          "a newer sync completed while this listing was being fetched; nothing was changed",
+        );
+      }
       const [batch] = await tx<{ id: string }[]>`
-        insert into sync_batches (status) values ('running') returning id::text as id`;
+        insert into sync_batches (status, started_at) values ('running', ${startedAt}::timestamptz)
+        returning id::text as id`;
       assert(batch !== undefined, "a batch row must be created");
       const batchId = Number(batch.id);
       const staged = tx`(select s.github_id, s.owner, s.name, s.full_name, s.html_url,
@@ -333,13 +373,11 @@ export async function syncRepositories(
           topics = excluded.topics, observed_visibility = 'public', last_verified_at = now(),
           fetched_at = now(), sync_batch_id = excluded.sync_batch_id`;
       await options.beforeSwap?.();
-      let missing = 0;
-      if (fetched.records.length > 0) {
-        const gone = await tx`update repositories set observed_visibility = 'unknown'
-          where observed_visibility = 'public'
-            and sync_batch_id is distinct from ${batchId}`;
-        missing = gone.count;
-      }
+      const gone = await tx`update repositories set observed_visibility = 'unknown'
+        where observed_visibility = 'public'
+          and sync_batch_id is distinct from ${batchId}
+          and lower(owner) = lower(${options.login})`;
+      const missing = gone.count;
       const slugRows = await tx<{ slug: string }[]>`select slug from projects`;
       const taken = new Set(slugRows.map((row) => row.slug));
       const fresh = await tx<{ id: string; github_id: string; name: string }[]>`
@@ -349,13 +387,13 @@ export async function syncRepositories(
       const [tail] = await tx<
         { top: number }[]
       >`select coalesce(max(position), 0) as top from projects`;
-      let position = (tail?.top ?? 0) + 1;
+      let position = Math.min((tail?.top ?? 0) + 1, MAX_POSITION);
       for (const repo of fresh) {
         const slug = uniqueSlug(repo.name, Number(repo.github_id), taken);
         taken.add(slug);
         await tx`insert into projects (slug, repository_id, hidden, position)
           values (${slug}, ${Number(repo.id)}, true, ${position})`;
-        position += 1;
+        position = Math.min(position + 1, MAX_POSITION);
       }
       await tx`update sync_batches set status = 'complete', finished_at = now(),
         repository_count = ${fetched.records.length} where id = ${batchId}`;
