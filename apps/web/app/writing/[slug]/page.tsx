@@ -36,6 +36,6 @@ export async function generateMetadata({ params }: { params: Promise<Params> }) 
 export default async function EssayPage({ params }: { params: Promise<Params> }) {
   const essay = findEssay((await params).slug);
   if (!essay) notFound();
-  const { html } = await renderEssay(essay.body);
-  return <EssayView front={essay.front} html={html} />;
+  const { html, headings } = await renderEssay(essay.body);
+  return <EssayView front={essay.front} html={html} headings={headings} />;
 }

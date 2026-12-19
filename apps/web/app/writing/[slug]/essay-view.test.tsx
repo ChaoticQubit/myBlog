@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseFrontMatter } from "@myblog/content/frontmatter";
@@ -31,8 +31,8 @@ Not much, and a lot.
 
 async function page(source: string): Promise<string> {
   const { front, body } = parseFrontMatter(source);
-  const { html } = await renderEssay(body);
-  return renderToStaticMarkup(<EssayView front={front} html={html} />);
+  const { html, headings } = await renderEssay(body);
+  return renderToStaticMarkup(<EssayView front={front} html={html} headings={headings} />);
 }
 
 describe("A17: a personal essay with no code, pins or media", () => {
@@ -119,5 +119,109 @@ describe("a pinned essay", () => {
     expect(html.match(/id="session"/g)).toHaveLength(1);
     expect(html.match(/id="essay"/g)).toHaveLength(1);
     expect(html.match(/id="session-heading"/g)).toHaveLength(1);
+  });
+});
+
+const UPDATES = `updates:
+  - id: later-view
+    date: 2026-11-20
+    section: what-changed
+    type: judgement
+    previous: "Walking without a watch is always better."
+    current: "It helps only when the route is familiar."
+    reason: "A month of unfamiliar routes."
+    links: ["https://example.com/notes"]
+  - id: typo-fix
+    date: 2026-11-05
+    type: correction
+    previous: "I said ten minutes."
+    current: "It was twenty minutes."
+    reason: "I misread my own note."
+  - id: gone
+    date: 2026-11-25
+    section: deleted-heading
+    type: correction
+    previous: "Old claim."
+    current: "New claim."
+    reason: "The section was rewritten."
+`;
+
+describe("changes of mind", () => {
+  const withUpdates = PERSONAL.replace("tags: [life]", `tags: [life]\n${UPDATES.trimEnd()}`);
+
+  test("an essay with no updates shows no notice and no history", async () => {
+    const html = await page(PERSONAL);
+    expect(html).not.toContain("update-notice");
+    expect(html).not.toContain("Changes of mind");
+    expect(html).not.toContain("update-mark");
+  });
+
+  test("shows a notice under the summary and the history after the essay", async () => {
+    const spy = spyOn(console, "warn").mockImplementation(() => {});
+    const html = await page(withUpdates);
+    spy.mockRestore();
+    expect(html).toContain("Changed since publication: 3 updates");
+    expect(html).toContain('<time dateTime="2026-11-25">Nov 25, 2026</time>');
+    expect(html.indexOf("update-notice")).toBeGreaterThan(html.indexOf("reading-summary"));
+    expect(html.indexOf("update-notice")).toBeLessThan(html.indexOf("reading-body"));
+    expect(html.indexOf('id="changes_of_mind"')).toBeGreaterThan(html.indexOf("reading-body"));
+    expect(html).toContain('href="#changes_of_mind"');
+  });
+
+  test("lists the history oldest first with correction and judgement labels", async () => {
+    const spy = spyOn(console, "warn").mockImplementation(() => {});
+    const html = await page(withUpdates);
+    spy.mockRestore();
+    const order = ["update_typo-fix", "update_later-view", "update_gone"].map((id) =>
+      html.indexOf(`id="${id}"`),
+    );
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(html).toContain('data-update-type="correction"');
+    expect(html).toContain('data-update-type="judgement"');
+    expect(html).toContain("What I thought then");
+    expect(html).toContain("What I think now");
+    expect(html).toContain("What the essay said");
+    expect(html).toContain("Walking without a watch is always better.");
+    expect(html).toContain("It helps only when the route is familiar.");
+    expect(html).toContain('href="https://example.com/notes"');
+  });
+
+  test("links the affected passage both ways and keeps the original paragraph", async () => {
+    const spy = spyOn(console, "warn").mockImplementation(() => {});
+    const html = await page(withUpdates);
+    spy.mockRestore();
+    expect(html).toContain('<a href="#update_later-view">');
+    expect(html).toContain('href="#what-changed"');
+    expect(html).toContain("Back to the passage: What changed");
+    expect(html).toContain("<p>Not much, and a lot.</p>");
+    expect(html.indexOf('id="what-changed"')).toBeLessThan(html.indexOf("#update_later-view"));
+    expect(html.indexOf("#update_later-view")).toBeLessThan(html.indexOf("Not much, and a lot."));
+  });
+
+  test("a vanished section falls back to article level, warns and still renders", async () => {
+    const warnings: string[] = [];
+    const spy = spyOn(console, "warn").mockImplementation((message: string) => {
+      warnings.push(message);
+    });
+    const html = await page(withUpdates);
+    spy.mockRestore();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("deleted-heading");
+    expect(html).toContain('id="update_gone"');
+    expect(html).toContain("About the essay as a whole.");
+    expect(html).not.toContain('href="#deleted-heading"');
+  });
+
+  test("ids stay unique, and no script or inline style is emitted", async () => {
+    const spy = spyOn(console, "warn").mockImplementation(() => {});
+    const html = await page(
+      withUpdates.replace("## What changed", "## Update later view\n\n## What changed"),
+    );
+    spy.mockRestore();
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("style=");
   });
 });
