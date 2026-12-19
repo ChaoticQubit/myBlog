@@ -10,6 +10,8 @@ const prodUrl = "postgres://owner_admin:x@prod.invalid:5432/postgres";
 process.env.PW_ADMIN_KEY ??= generateKey();
 export const ADMIN_KEY = process.env.PW_ADMIN_KEY;
 export const TARGET_FILE = join(tmpdir(), "myblog-admin-e2e-target");
+export const WRITING_ROOT = join(tmpdir(), "myblog-admin-e2e-root");
+export const PIN_PORT = 4198;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -42,6 +44,8 @@ export default defineConfig({
     env: {
       ADMIN_KEY,
       ADMIN_TARGET_FILE: TARGET_FILE,
+      MYBLOG_ROOT: WRITING_ROOT,
+      PIN_API_BASE_URL: `http://127.0.0.1:${PIN_PORT}`,
       DATABASE_URL_OWNER_ADMIN: localUrl,
       PROD_OWNER_ADMIN_URL: prodUrl,
     },
