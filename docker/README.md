@@ -86,4 +86,14 @@ Embed call:
 
     bun run admin:dev
 
-Starts the `admin` profile: the local owner dashboard at `http://127.0.0.1:4100`. The port is published on `127.0.0.1` only. The app inside the container binds `0.0.0.0` so the published port reaches it, and its proxy rejects any `Host` other than `127.0.0.1:4100` or `localhost:4100`. The repository-root file `.admin-target` (`local` or `prod`, gitignored) picks the database; `prod` needs `PROD_OWNER_ADMIN_URL` in `.env` and shows a PRODUCTION banner.
+Starts the `admin` profile: a production build (`next build && next start`, no dev server endpoints) of the local owner dashboard. The port is published on `127.0.0.1:4100` only. The app inside the container binds `0.0.0.0` so the published port reaches it, and its proxy rejects any `Host` other than `127.0.0.1:4100` or `localhost:4100`, and any request with two `Host` headers.
+
+Open the dashboard with the URL the server prints on every start, one line in the log:
+
+    admin: open http://127.0.0.1:4100/?key=<64 hex characters>
+
+The key is made at start, kept in memory and changes on every restart. The first GET with the right key sets the `admin_key` session cookie (`HttpOnly`, `SameSite=Strict`, no expiry, so it ends with the browser session) and redirects to the same path without the key. Every other request without that cookie gets 403, so another container or process that forges `Host` and `Origin` cannot read a page or flip the target. After a restart, open the new URL.
+
+The admin sits on its own compose network, shared only with `db`; the `dev` container is not on it. It receives only `DATABASE_URL_OWNER_ADMIN` and `PROD_OWNER_ADMIN_URL`. `scripts/admin-isolation.sh`, run on the host, checks the network, the environment and the key.
+
+The repository-root file `.admin-target` (`local` or `prod`, gitignored) picks the database; `prod` needs `PROD_OWNER_ADMIN_URL` in `.env`, a non-local host, and shows a PRODUCTION banner. A `local` target needs a local host (`127.0.0.1`, `localhost`, `db`). Every write form carries the target its page displayed and gets 409 when the target has changed since. An unreadable target shows an error and a reset form, and every write stays refused until it is reset.

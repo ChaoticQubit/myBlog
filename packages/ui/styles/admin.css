@@ -75,3 +75,9 @@
   max-width: 72rem;
   padding: 1rem;
 }
+
+.admin-error {
+  padding: 1rem;
+  color: #ffffff;
+  background: #b00020;
+}
