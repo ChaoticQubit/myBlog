@@ -52,6 +52,34 @@ test.describe("writing index", () => {
     expect((await request.get("/writing/by/year/1999")).status()).toBe(404);
   });
 
+  test("tags with no ASCII letter or a shared cleaned form get their own topic pages", async ({
+    page,
+    request,
+  }) => {
+    await page.goto("/writing");
+    const nav = page.getByRole("navigation", { name: "Filter by topic" });
+    for (const [label, slug] of [
+      ["日本語", "t-77710aed"],
+      ["C++", "c-cedb1bac"],
+      ["C", "c"],
+    ] as const) {
+      await expect(nav.getByRole("link", { name: label, exact: true })).toHaveAttribute(
+        "href",
+        `/writing/by/topic/${slug}`,
+      );
+      const response = await request.get(`/writing/by/topic/${slug}`);
+      expect(response.status()).toBe(200);
+      const policy = response.headers()["content-security-policy"] ?? "";
+      expect(policy).toContain("script-src 'self'");
+      expect(policy).not.toContain("unsafe-inline");
+    }
+    const moved = await request.get("/writing/by/topic/c%2Dcedb1bac", { maxRedirects: 0 });
+    expect(moved.status()).toBe(308);
+    expect(new URL(moved.headers().location ?? "", "http://localhost").pathname).toBe(
+      "/writing/by/topic/c-cedb1bac",
+    );
+  });
+
   test("header links go to real routes", async ({ page, request }) => {
     await page.goto("/writing");
     const hrefs = await page

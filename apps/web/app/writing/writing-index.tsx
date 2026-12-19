@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { calendarDay } from "@myblog/content/frontmatter";
 import { type ContentSet, loadEssays } from "@myblog/content/load";
@@ -47,14 +48,24 @@ function toEntries(set: ContentSet): Entry[] {
   }));
 }
 
-/** Turns a tag such as "Agents & Rust" into the URL segment "agents-rust". */
+const PLAIN_SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** The form in which two tags count as one topic: NFKC, lower case, trimmed. */
+export function normalizeTag(tag: string): string {
+  return tag.normalize("NFKC").toLowerCase().trim();
+}
+
+/**
+ * The URL segment of a tag, a pure function of that tag. A normalized tag
+ * that is already a plain slug is its own slug; any other gets its ASCII
+ * letters and digits plus 8 hex digits of its SHA-256, so no tag is empty.
+ */
 export function topicSlug(tag: string): string {
-  const slug = tag
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  assert(slug.length > 0, `tag ${JSON.stringify(tag)} has no letter or digit`);
-  return slug;
+  const normalized = normalizeTag(tag);
+  if (PLAIN_SLUG.test(normalized)) return normalized;
+  const clean = normalized.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const hash = createHash("sha256").update(normalized).digest("hex").slice(0, 8);
+  return `${clean.length > 0 ? clean : "t"}-${hash}`;
 }
 
 function yearOf(entry: Entry): string | undefined {
@@ -64,6 +75,7 @@ function yearOf(entry: Entry): string | undefined {
 /** Lists every topic (by slug) and every year (newest first) the entries use. */
 export function buildIndex(entries: readonly Entry[]): Index {
   const topics = new Map<string, Topic>();
+  const sources = new Map<string, string>();
   const years = new Set<string>();
   for (const entry of entries) {
     const year = yearOf(entry);
@@ -71,15 +83,18 @@ export function buildIndex(entries: readonly Entry[]): Index {
     const own = new Set<string>();
     for (const tag of entry.tags) {
       const slug = topicSlug(tag);
+      const normalized = normalizeTag(tag);
       const known = topics.get(slug);
       if (known === undefined) {
         topics.set(slug, { slug, label: tag, count: 0 });
+        sources.set(slug, normalized);
       } else {
         assert(
-          known.label.toLowerCase() === tag.toLowerCase(),
+          sources.get(slug) === normalized,
           `tags ${known.label} and ${tag} share the same topic slug`,
         );
       }
+      assert(slug.length > 0, `tag ${JSON.stringify(tag)} has an empty topic slug`);
       if (!own.has(slug)) {
         own.add(slug);
         const topic = topics.get(slug);

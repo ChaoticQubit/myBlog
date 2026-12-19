@@ -20,12 +20,23 @@ const ENTRIES: Entry[] = [
 ];
 
 describe("topicSlug", () => {
-  test("lowercases and joins words", () => {
-    expect(topicSlug("Agents & Rust")).toBe("agents-rust");
+  test("a tag that is already a slug is its own slug", () => {
+    expect(topicSlug("Agents")).toBe("agents");
+    expect(topicSlug("  rust-lang ")).toBe("rust-lang");
   });
 
-  test("refuses a tag with no letter or digit", () => {
-    expect(() => topicSlug("!!!")).toThrow();
+  test("any other tag gets a cleaned prefix and an 8 hex suffix", () => {
+    expect(topicSlug("Agents & Rust")).toMatch(/^agents-rust-[0-9a-f]{8}$/);
+    expect(topicSlug("C++")).toMatch(/^c-[0-9a-f]{8}$/);
+    expect(topicSlug("日本語")).toMatch(/^t-[0-9a-f]{8}$/);
+    expect(topicSlug("!!!")).toMatch(/^t-[0-9a-f]{8}$/);
+  });
+
+  test("the slug depends on the tag alone and merges normalized equals", () => {
+    expect(topicSlug("日本語")).toBe(topicSlug(" 日本語 "));
+    expect(topicSlug("Ｒｕｓｔ")).toBe("rust");
+    expect(topicSlug("C++")).not.toBe(topicSlug("C"));
+    expect(topicSlug("A B")).not.toBe(topicSlug("a-b"));
   });
 });
 
@@ -40,8 +51,36 @@ describe("buildIndex", () => {
     ]);
   });
 
-  test("refuses two tags that share one slug", () => {
-    const clash: Entry[] = [{ slug: "x", title: "X", summary: "", tags: ["A B", "a-b"] }];
+  test("a tag with no ASCII letter and two tags that clean alike all index", () => {
+    const odd: Entry[] = [
+      { slug: "x", title: "X", summary: "", date: "2026-01-01", tags: ["日本語"] },
+      { slug: "y", title: "Y", summary: "", date: "2026-01-02", tags: ["C++", "C", "c"] },
+    ];
+    const index = buildIndex(odd);
+    expect(index.topics.map((t) => t.label).sort()).toEqual(["C", "C++", "日本語"]);
+    expect(new Set(index.topics.map((t) => t.slug)).size).toBe(3);
+    expect(index.topics.every((t) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(t.slug))).toBe(true);
+    expect(index.topics.find((t) => t.label === "C")?.count).toBe(1);
+  });
+
+  test("the index and its filters render for those tags without throwing", () => {
+    const odd: Entry[] = [
+      { slug: "x", title: "X", summary: "", date: "2026-01-01", tags: ["日本語"] },
+      { slug: "y", title: "Y", summary: "", date: "2026-01-02", tags: ["C++", "C"] },
+    ];
+    expect(() => renderToStaticMarkup(<WritingIndex entries={odd} filter={{}} />)).not.toThrow();
+    for (const filter of allFilters(odd)) {
+      expect(filterEntries(odd, filter).length).toBeGreaterThan(0);
+      expect(() =>
+        renderToStaticMarkup(<WritingIndex entries={odd} filter={filter} />),
+      ).not.toThrow();
+    }
+    expect(filterEntries(odd, { topic: topicSlug("C++") }).map((e) => e.slug)).toEqual(["y"]);
+  });
+
+  test("refuses a tag that spells the slug of a different tag", () => {
+    const hashed = topicSlug("C++");
+    const clash: Entry[] = [{ slug: "x", title: "X", summary: "", tags: ["C++", hashed] }];
     expect(() => buildIndex(clash)).toThrow(/same topic slug/);
   });
 });
