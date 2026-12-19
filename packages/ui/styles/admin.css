@@ -1,13 +1,8 @@
 .admin {
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-sans);
   min-height: 100vh;
-  color: #e8e8e8;
-  background: #121212;
-}
-
-[data-theme="light"] .admin {
-  color: #1a1a1a;
-  background: #fafafa;
+  color: var(--ink);
+  background: var(--paper);
 }
 
 .admin[data-target="prod"] {
@@ -66,8 +61,17 @@
 
 .admin-switch {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
+  max-width: 30rem;
+}
+
+.admin-target-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
 }
 
 .admin-main {
@@ -234,4 +238,165 @@
 
 .persona-editor form {
   margin-block: 1rem;
+}
+
+.admin-main h1 {
+  margin-block: 1rem 0.5rem;
+  font-family: var(--font-serif);
+  font-size: var(--text-heading);
+  font-weight: 400;
+}
+
+.admin-main h2 {
+  margin-block: 2rem 0.5rem;
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  font-weight: 400;
+}
+
+.page-intro {
+  max-width: 44rem;
+  margin-block: 0 1.5rem;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.admin-notice {
+  max-width: 44rem;
+  margin-block: 1rem;
+  padding: 0.75rem 1rem;
+  color: var(--ink);
+  background: var(--raised);
+  border-inline-start: 4px solid var(--accent);
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  margin-block: 0.875rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field-hint {
+  margin: 0;
+  max-width: 40rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.field-check {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.field-check .field-hint {
+  grid-column: 2;
+}
+
+.admin-main
+  :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 40rem;
+  padding: 0.5rem 0.625rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+}
+
+.admin-main textarea {
+  line-height: 1.45;
+}
+
+.admin-main :is(input, select, textarea, button, a):focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: var(--focus-offset);
+}
+
+.admin-main button {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.admin-main button[type="submit"] {
+  font-weight: 600;
+  border-color: var(--accent);
+}
+
+.admin-main fieldset {
+  margin-block: 1.5rem;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--rule);
+}
+
+.admin-main legend {
+  padding-inline: 0.5rem;
+  font-weight: 600;
+}
+
+.row-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.row-group {
+  margin: 0;
+  padding: 0.5rem 1rem 0.75rem;
+  border: 1px solid var(--rule);
+}
+
+.row-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0 1rem;
+  align-items: start;
+}
+
+.row-fields .field input,
+.row-fields .field select {
+  max-width: none;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  margin-block: 0.5rem 0;
+}
+
+.admin-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1rem;
+}
+
+.admin-sections li {
+  padding: 1rem;
+  background: var(--raised);
+  border: 1px solid var(--rule);
+}
+
+.admin-sections a {
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+}
+
+.admin-sections p {
+  margin: 0.5rem 0 0;
+  font-size: 0.9375rem;
+  color: var(--muted-raised);
 }
