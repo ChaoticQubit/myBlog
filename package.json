@@ -13,7 +13,12 @@
     "pins:check": "bun scripts/check-pins.ts",
     "test:e2e": "bun run --filter @myblog/web test:e2e",
     "test:testos": "testos run --app . --workflow check --yes --budget-usd 0.01 && bun scripts/testos-gate.ts",
-    "build": "bun run --filter '*' build"
+    "build": "bun run --filter '*' build",
+    "db:up": "bun scripts/db.ts up",
+    "db:migrate": "bun scripts/db.ts migrate",
+    "db:backup": "bun scripts/db.ts backup",
+    "db:restore": "bun scripts/db.ts restore",
+    "test:db": "bun test ./scripts/db.integration.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
