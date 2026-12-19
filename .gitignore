@@ -20,6 +20,9 @@ playwright-report/
 test-results/
 .claude/worktrees/
 .claude/settings.local.json
+.claude/settings.json
+.claude/agents/
+.mcp.json
 .vercel/
 supabase/.branches/
 supabase/.temp/
