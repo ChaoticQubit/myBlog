@@ -31,6 +31,7 @@ export class DatabaseUrlError extends Error {}
 const MAX_CONNECTIONS: Record<Role, number> = { web_reader: 10, indexer: 4, owner_admin: 5 };
 
 const pools = new Map<string, Connection>();
+const leases = new Map<string, number>();
 
 function parseDatabaseUrl(name: string, url: string): URL {
   let parsed: URL;
@@ -75,7 +76,8 @@ function safeCause(error: unknown): string {
 }
 
 /**
- * Opens the pool for one role from its DATABASE_URL_* variable and returns it again on later calls.
+ * Opens the pool for one role from its DATABASE_URL_* variable and returns it again on later calls;
+ * each call is a lease, and the pool ends when the last lease closes.
  * Statements are never prepared, so the pool works behind a transaction pooler. The port in the
  * url is always used, and no error raised here carries the url or its credentials.
  */
@@ -87,7 +89,10 @@ export function connect(role: Role, env: Env = process.env): Connection {
   const trust = resolveTrust(env.PGSSLROOTCERT);
   const key = `${role}\n${trust.id}\n${url}`;
   const cached = pools.get(key);
-  if (cached) return cached;
+  if (cached) {
+    leases.set(key, (leases.get(key) ?? 0) + 1);
+    return cached;
+  }
   const host = parsed.hostname.replace(/^\[|\]$/g, "");
   const port = parsed.port === "" ? 5432 : Number(parsed.port);
   assert(Number.isInteger(port) && port > 0 && port < 65536, "the database port is out of range");
@@ -112,11 +117,19 @@ export function connect(role: Role, env: Env = process.env): Connection {
     db: drizzle(client, { schema }),
     sql: client,
     close: async () => {
+      const held = leases.get(key) ?? 0;
+      assert(held > 0, "a connection was closed more often than it was opened");
+      if (held > 1) {
+        leases.set(key, held - 1);
+        return;
+      }
+      leases.delete(key);
       pools.delete(key);
       await client.end({ timeout: 5 });
     },
   };
   pools.set(key, connection);
+  leases.set(key, 1);
   return connection;
 }
 
@@ -126,6 +139,9 @@ export async function assertRole(connection: Connection): Promise<void> {
   assert.equal(actual, connection.role, `${ROLE_ENV[connection.role]} connects as ${actual}`);
 }
 
+/** Ends every pool at once, whatever number of callers still hold it. */
 export async function closeAll(): Promise<void> {
-  await Promise.all([...pools.values()].map((c) => c.close()));
+  const open = [...pools.values()];
+  for (const key of pools.keys()) leases.set(key, 1);
+  await Promise.all(open.map((c) => c.close()));
 }

@@ -537,3 +537,33 @@ withDb("against a postgres behind a self-signed tls endpoint", () => {
     expect(error.message).not.toContain(PASSWORD);
   });
 });
+
+describe("shared pools", () => {
+  afterEach(closeAll);
+
+  test("one caller closing does not end the pool another still holds", async () => {
+    const env = envFor(urlFor("127.0.0.1", 1));
+    const first = connect("web_reader", env);
+    const second = connect("web_reader", env);
+    expect(second).toBe(first);
+    await first.close();
+    expect(connect("web_reader", env)).toBe(second);
+    await second.close();
+  });
+
+  test("the last close ends the pool and a later connect opens a new one", async () => {
+    const env = envFor(urlFor("127.0.0.1", 1));
+    const first = connect("web_reader", env);
+    await first.close();
+    const next = connect("web_reader", env);
+    expect(next).not.toBe(first);
+    await next.close();
+  });
+
+  test("closing more often than opening trips the assertion", async () => {
+    const env = envFor(urlFor("127.0.0.1", 1));
+    const first = connect("web_reader", env);
+    await first.close();
+    await expect(first.close()).rejects.toThrow("closed more often");
+  });
+});
