@@ -1,3 +1,4 @@
+import { afterPublicSave } from "../../../lib/deploy.ts";
 import { curateProject } from "../../../lib/projects.ts";
 import { returnPath } from "../../../lib/request-guard.ts";
 import { connectResolved } from "../../../lib/target.ts";
@@ -19,6 +20,7 @@ export async function POST(request: Request): Promise<Response> {
     titleOverride: form.get("titleOverride"),
     summaryOverride: form.get("summaryOverride"),
   });
+  if (result.ok) afterPublicSave(gated.resolved);
   const base = returnPath(request.headers.get("referer"), request.headers.get("host") ?? "");
   const path = base.split("?")[0] ?? "/projects";
   const notice = result.ok ? "Saved." : `Not saved: ${result.reason}`;

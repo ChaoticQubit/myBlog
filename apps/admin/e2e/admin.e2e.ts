@@ -4,8 +4,17 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
-import { ADMIN_KEY, PIN_PORT, TARGET_FILE, WRITING_ROOT } from "../playwright.config.ts";
+import { type Connection, connect as connectDb } from "@myblog/db/client";
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import {
+  ADMIN_KEY,
+  HOOK_PORT,
+  LOCAL_DB_URL,
+  PIN_PORT,
+  PROD_DB_URL,
+  TARGET_FILE,
+  WRITING_ROOT,
+} from "../playwright.config.ts";
 
 test.beforeEach(() => {
   writeFileSync(TARGET_FILE, "local\n");
@@ -618,4 +627,107 @@ test.describe("the projects screen", () => {
       expect(foreign.status()).toBe(403);
     });
   }
+});
+
+test.describe("health and the deploy trigger", () => {
+  test.skip(PROD_DB_URL === "", "needs the local stack and E2E_PROD_ADMIN_URL");
+  const origin = { Origin: "http://127.0.0.1:4100" };
+  let hook: Server;
+  let hookCalls = 0;
+  let hookStatus = 200;
+  let connection: Connection;
+  let projectId = 0;
+  let baseline = 0;
+
+  const maxAuditId = async () => {
+    const rows = await connection.sql<{ id: number }[]>`
+      select coalesce(max(id), 0)::int as id from audit_events where action = 'deploy.hook'`;
+    return rows[0]?.id ?? 0;
+  };
+
+  test.beforeAll(async () => {
+    hook = createServer((_req, res) => {
+      hookCalls += 1;
+      res.statusCode = hookStatus;
+      res.end("{}");
+    });
+    await new Promise<void>((done) => hook.listen(HOOK_PORT, "127.0.0.1", done));
+    connection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
+    const rows = await connection.sql<{ id: number }[]>`
+      insert into projects (slug, hidden) values ('health-fixture', false)
+      on conflict (slug) do update set hidden = false returning id`;
+    projectId = rows[0]?.id ?? 0;
+    baseline = await maxAuditId();
+  });
+
+  test.afterAll(async () => {
+    await new Promise((done) => hook.close(done));
+    await connection.sql`delete from projects where slug = 'health-fixture'`;
+    await connection.close();
+  });
+
+  test.beforeEach(async () => {
+    hookCalls = 0;
+    hookStatus = 200;
+    baseline = await maxAuditId();
+  });
+
+  const save = (request: APIRequestContext, target: string, position: number) =>
+    request.post("/projects/curate", {
+      headers: origin,
+      maxRedirects: 0,
+      form: {
+        displayedTarget: target,
+        id: String(projectId),
+        slug: "health-fixture",
+        position: String(position),
+      },
+    });
+
+  const lastDeploy = async () => {
+    const rows = await connection.sql<{ detail: { ok: boolean } }[]>`
+      select detail from audit_events where action = 'deploy.hook' and id > ${baseline} order by id desc limit 1`;
+    return rows[0]?.detail;
+  };
+
+  test("a save on the local target never calls the hook", async ({ request }) => {
+    const res = await save(request, "local", 1);
+    expect(res.status()).toBe(303);
+    await new Promise((done) => setTimeout(done, 1200));
+    expect(hookCalls).toBe(0);
+    expect(await lastDeploy()).toBeUndefined();
+  });
+
+  test("a burst of saves on prod makes one call and records it", async ({ request }) => {
+    writeFileSync(TARGET_FILE, "prod\n");
+    for (const position of [2, 3, 4]) {
+      expect((await save(request, "prod", position)).status()).toBe(303);
+    }
+    await expect.poll(() => hookCalls, { timeout: 5000 }).toBe(1);
+    await new Promise((done) => setTimeout(done, 1200));
+    expect(hookCalls).toBe(1);
+    await expect.poll(lastDeploy, { timeout: 5000 }).toMatchObject({ ok: true });
+  });
+
+  test("a failing hook is recorded and shown on the health page", async ({ request, page }) => {
+    writeFileSync(TARGET_FILE, "prod\n");
+    hookStatus = 500;
+    expect((await save(request, "prod", 5)).status()).toBe(303);
+    await expect.poll(lastDeploy, { timeout: 5000 }).toMatchObject({ ok: false });
+    await page.goto("/health");
+    const row = page.locator('[data-key="deploy"]');
+    await expect(row).toHaveAttribute("data-status", "error");
+    await expect(row).toContainText("the hook answered 500");
+  });
+
+  test("the health page shows every signal and never the hook address", async ({ page }) => {
+    await page.goto("/health");
+    await expect(page.getByRole("heading", { name: "Health", level: 1 })).toBeVisible();
+    for (const key of ["sync", "pins", "search", "backup", "budget", "deploy"]) {
+      await expect(page.locator(`[data-key="${key}"]`)).toBeVisible();
+    }
+    await expect(page.locator('[data-key="search"]')).toContainText("not built");
+    await expect(page.locator('[data-key="budget"]')).toContainText("not built");
+    expect(await page.content()).not.toContain(`${HOOK_PORT}`);
+  });
 });
