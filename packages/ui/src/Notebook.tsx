@@ -90,7 +90,7 @@ export function Notebook({ name, bio, links, essays, projects, shelf }: Notebook
           <h1 id="name" className="name">
             {name}
           </h1>
-          <p className="bio">{bio}</p>
+          {bio === "" ? null : <p className="bio">{bio}</p>}
           <IntroLinks links={links} />
         </div>
         <div className="intro-art">

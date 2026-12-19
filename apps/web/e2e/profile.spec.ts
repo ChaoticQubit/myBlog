@@ -7,6 +7,12 @@ const PLACEHOLDER = /lorem|todo|coming soon|placeholder|your name here/i;
 
 if (EMPTY) {
   test.describe("with no profile supplied", () => {
+    test("/ names the site and shows no invented profile", async ({ page }) => {
+      await page.goto("/");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("armansinghal.com");
+      await expect(page.getByRole("main")).not.toContainText("Sample Person");
+      await expect(page.locator(".bio")).toHaveCount(0);
+    });
     for (const path of ["/about", "/contact"]) {
       test(`${path} is a 404 with no invented content`, async ({ page }) => {
         const response = await page.goto(path);
@@ -18,6 +24,18 @@ if (EMPTY) {
   });
 } else {
   test.describe("with the synthetic profile", () => {
+    test("/ takes the name, bio and contact link from the profile", async ({ page }) => {
+      await page.goto("/");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sample Person");
+      await expect(page.locator(".bio")).toHaveText(
+        "A synthetic profile used only by tests and fixtures.",
+      );
+      await expect(page.getByRole("link", { name: "Contact" }).first()).toHaveAttribute(
+        "href",
+        "/contact",
+      );
+    });
+
     test("/about shows exactly the supplied facts", async ({ page }) => {
       const response = await page.goto("/about");
       expect(response?.status()).toBe(200);

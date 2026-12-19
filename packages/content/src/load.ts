@@ -130,7 +130,8 @@ function byNewest(a: Essay, b: Essay): number {
  * each old slug of a published essay maps to its live slug. Outside a
  * production build, an empty `content/writing` falls back to
  * `fixtures/essays`. `MYBLOG_CONTENT=fixtures` forces that source whatever
- * `content/writing` holds, and a production build refuses it. Any invalid file, duplicate slug or colliding old slug
+ * `content/writing` holds, and a production build refuses it. A production
+ * build with no essays is an empty set. Any invalid file, duplicate slug or colliding old slug
  * throws one ContentError that lists them all.
  */
 export function loadEssays(options: LoadOptions): ContentSet {
@@ -147,7 +148,8 @@ export function loadEssays(options: LoadOptions): ContentSet {
   }
   const forced = source === "fixtures";
   let essays = forced ? [] : readAll(contentDir, "content/writing", problems);
-  if (forced || (essays.length === 0 && problems.length === 0)) {
+  const emptyContent = essays.length === 0 && problems.length === 0;
+  if (forced || (emptyContent && env.VERCEL_ENV !== "production")) {
     assertNotProduction(env);
     origin = "fixtures";
     essays = readAll(join(options.root, "fixtures", "essays"), "fixtures/essays", problems);

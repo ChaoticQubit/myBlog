@@ -173,9 +173,11 @@ describe("fixture fallback", () => {
     expect(loadEssays({ root, env: {} }).origin).toBe("fixtures");
   });
 
-  test("production with an empty content folder refuses fixtures", () => {
+  test("production with an empty content folder is empty and never reads fixtures", () => {
     put("fixtures/essays", "f.md", essay("f"));
-    expect(() => loadEssays({ root, env: PROD })).toThrow("fixtures/ must not be imported");
+    const set = loadEssays({ root, env: PROD });
+    expect(set.origin).toBe("content");
+    expect(set.published).toEqual([]);
   });
 
   test("content wins over fixtures, and fixture drafts stay hidden", () => {
