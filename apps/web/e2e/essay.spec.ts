@@ -85,6 +85,31 @@ test.describe("A03 pinned essay", () => {
     await expect(page.locator(`[id="${backHref?.slice(1)}"]`)).toBeInViewport();
   });
 
+  test("highlighted code is colored apart from plain code text in both themes", async ({
+    page,
+  }) => {
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.theme = value;
+      }, theme);
+      const keyword = page.locator("pre .tok-keyword").first();
+      const plain = page.locator("pre .line > span:not([class])").first();
+      await expect(keyword).toBeVisible();
+      const [coloured, base] = await Promise.all([
+        keyword.evaluate((node) => getComputedStyle(node).color),
+        plain.evaluate((node) => getComputedStyle(node).color),
+      ]);
+      expect(coloured, theme).not.toBe(base);
+    }
+  });
+
+  test("a draft essay is never built and returns HTTP 404", async ({ page, request }) => {
+    const response = await page.goto("/writing/a-sample-draft-never-published");
+    expect(response?.status()).toBe(404);
+    const home = await request.get("/");
+    expect(await home.text()).not.toContain("a-sample-draft-never-published");
+  });
+
   test("an unknown slug returns HTTP 404", async ({ page }) => {
     const response = await page.goto("/writing/no-such-essay");
     expect(response?.status()).toBe(404);

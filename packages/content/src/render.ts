@@ -4,42 +4,42 @@ import rehypeStringify from "rehype-stringify";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
+import { bundledLanguages, createCssVariablesTheme, createHighlighter } from "shiki";
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { unified } from "unified";
-import { parse as parseYaml } from "yaml";
-import { parsePin, type SourcePin } from "./pin";
+import { MAX_SOURCE_CHARS } from "./frontmatter";
 
-export type RenderedEssay = { readonly html: string; readonly footnotes: readonly string[] };
+export type Heading = { readonly depth: number; readonly id: string; readonly text: string };
 
-export type EssayStatus = "draft" | "published";
-
-export type EssaySession = {
-  readonly sources: readonly SourcePin[];
-  readonly book?: string;
-  readonly film?: string;
+export type RenderedEssay = {
+  readonly html: string;
+  readonly footnotes: readonly string[];
+  readonly headings: readonly Heading[];
 };
 
-export type FrontMatter = {
-  readonly title: string;
-  readonly slug: string;
-  readonly summary: string;
-  readonly tags: readonly string[];
-  readonly status: EssayStatus;
-  readonly projects: readonly string[];
-  readonly date?: string;
-  readonly session: EssaySession;
-  readonly unknownKeys: readonly string[];
-};
-
-export type ParsedEssay = { readonly front: FrontMatter; readonly body: string };
-
-export const MAX_SOURCE_CHARS = 200_000;
-const MAX_ALIASES = 20;
-const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
-const KNOWN_KEYS = ["title", "slug", "summary", "tags", "status", "projects", "date", "session"];
-const KNOWN_SESSION_KEYS = ["sources", "book", "film"];
-const KNOWN_SOURCE_KEYS = ["id", "primary", "repository", "commit", "path", "lines", "label"];
+/**
+ * Ids the pages themselves own. A heading can never take one, so an essay
+ * cannot capture a jump link or an aria-controls target.
+ */
+export const RESERVED_IDS: ReadonlySet<string> = new Set([
+  "essay",
+  "session",
+  "session-heading",
+  "sources",
+  "main",
+  "name",
+  "essays-heading",
+  "shelf-heading",
+  "projects-heading",
+  "landscape-clip",
+  "content",
+  "header",
+  "footer",
+  "nav",
+  "search",
+  "skip",
+  "top",
+]);
 
 type Node = {
   type: string;
@@ -116,14 +116,6 @@ const SANITIZE_SCHEMA: Schema = {
   required: { input: { type: "checkbox", disabled: true } },
 };
 
-function fail(field: string, reason: string): never {
-  throw new Error(`front matter ${field} ${reason}`);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function nodeText(node: Node): string {
   if (node.type === "text" || node.type === "inlineCode") return node.value ?? "";
   return (node.children ?? []).map(nodeText).join("");
@@ -139,23 +131,146 @@ export function slugify(text: string): string {
   return slug === "" ? "section" : slug;
 }
 
-function decorate() {
-  return (tree: Node) => {
-    const used = new Set<string>();
+const HIGHLIGHT_THEME = createCssVariablesTheme({
+  name: "css-variables",
+  variablePrefix: "--tok-",
+  variableDefaults: {},
+  fontStyle: false,
+});
+const TOKEN_VARIABLE = /^var\(--tok-token-([a-z-]+)\)$/;
+const TOKEN_KINDS: ReadonlySet<string> = new Set([
+  "constant",
+  "string",
+  "comment",
+  "keyword",
+  "parameter",
+  "function",
+  "string-expression",
+  "punctuation",
+  "link",
+]);
+
+type Highlighter = Awaited<ReturnType<typeof createHighlighter>>;
+
+let highlighter: Promise<Highlighter> | undefined;
+
+function getHighlighter(): Promise<Highlighter> {
+  highlighter ??= createHighlighter({
+    themes: [HIGHLIGHT_THEME],
+    langs: [],
+    engine: createJavaScriptRegexEngine(),
+  });
+  return highlighter;
+}
+
+function isBundledLanguage(lang: string): lang is keyof typeof bundledLanguages {
+  return Object.hasOwn(bundledLanguages, lang);
+}
+
+/** Maps a token color such as `var(--tok-token-keyword)` to a class name. */
+function tokenClass(color: string | undefined): string | undefined {
+  const kind = color === undefined ? undefined : TOKEN_VARIABLE.exec(color)?.[1];
+  return kind !== undefined && TOKEN_KINDS.has(kind) ? `tok-${kind}` : undefined;
+}
+
+function languageOf(code: Node): string | undefined {
+  const name = (code.properties?.className as string[] | undefined)?.find((c) =>
+    c.startsWith("language-"),
+  );
+  return name?.slice("language-".length);
+}
+
+function codeBlocks(tree: Node): Array<{ pre: Node; code: Node; lang: string }> {
+  const found: Array<{ pre: Node; code: Node; lang: string }> = [];
+  const walk = (node: Node) => {
+    if (node.type === "element" && node.tagName === "pre") {
+      const code = node.children?.find((child) => child.tagName === "code");
+      const lang = code === undefined ? undefined : languageOf(code);
+      if (code !== undefined && lang !== undefined) found.push({ pre: node, code, lang });
+    }
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(tree);
+  return found;
+}
+
+/**
+ * Highlights fenced code with shiki into token spans that carry only class
+ * names, never a style attribute, because the CSP bans inline styles. The
+ * colors live in packages/ui/styles/syntax.css for both themes. An unknown
+ * language stays plain text.
+ */
+function highlight() {
+  return async (tree: Node) => {
+    const blocks = codeBlocks(tree);
+    if (blocks.length === 0) return;
+    const engine = await getHighlighter();
+    for (const { pre, code, lang } of blocks) {
+      if (!isBundledLanguage(lang)) continue;
+      await engine.loadLanguage(lang);
+      const source = nodeText(code).replace(/\n$/, "");
+      const lines = engine.codeToTokensBase(source, { lang, theme: HIGHLIGHT_THEME });
+      const children: Node[] = [];
+      lines.forEach((tokens, index) => {
+        if (index > 0) children.push({ type: "text", value: "\n" });
+        children.push({
+          type: "element",
+          tagName: "span",
+          properties: { className: ["line"] },
+          children: tokens.map((token) => {
+            const className = tokenClass(token.color);
+            return {
+              type: "element",
+              tagName: "span",
+              properties: className === undefined ? {} : { className: [className] },
+              children: [{ type: "text", value: token.content }],
+            };
+          }),
+        });
+      });
+      code.children = children;
+      pre.properties = { ...pre.properties, className: ["shiki"] };
+    }
+  };
+}
+
+function isHeading(node: Node): boolean {
+  return node.type === "element" && node.tagName !== undefined && /^h[1-6]$/.test(node.tagName);
+}
+
+/**
+ * Gives every heading a stable id. Reserved page ids and ids already in the
+ * document are never reused. `nextSuffix` remembers the next number for each
+ * base so repeated headings cost one lookup each, not a rescan.
+ */
+function decorate(headings: Heading[]) {
+  return () => (tree: Node) => {
+    const used = new Set<string>(RESERVED_IDS);
+    const nextSuffix = new Map<string, number>();
     const collect = (node: Node) => {
       const id = node.properties?.id;
       if (typeof id === "string") used.add(id);
       for (const child of node.children ?? []) collect(child);
     };
+    const claim = (base: string): string => {
+      let id = base;
+      let n = nextSuffix.get(base) ?? 2;
+      while (used.has(id)) {
+        id = `${base}-${n}`;
+        n += 1;
+      }
+      nextSuffix.set(base, n);
+      used.add(id);
+      return id;
+    };
     const walk = (node: Node) => {
-      if (node.type === "element" && node.tagName !== undefined && /^h[1-6]$/.test(node.tagName)) {
+      if (isHeading(node)) {
         node.properties ??= {};
-        if (node.properties.id === undefined) {
-          const base = slugify(nodeText(node));
-          let id = base;
-          for (let n = 2; used.has(id); n += 1) id = `${base}-${n}`;
-          used.add(id);
+        if (typeof node.properties.id !== "string") {
+          const label = nodeText(node);
+          const id = claim(slugify(label));
           node.properties.id = id;
+          headings.push({ depth: Number(node.tagName?.slice(1)), id, text: label });
         }
       }
       if (node.type === "element" && node.tagName === "pre") {
@@ -181,146 +296,27 @@ function collectFootnotes(into: string[]) {
 /**
  * Render untrusted Markdown to sanitized HTML. Raw HTML is dropped, only an
  * explicit allowlist of tags and attributes survives, and links are limited
- * to http, https and mailto. Headings get stable, deduplicated ids and code
- * blocks become keyboard focusable so they can scroll.
+ * to http, https and mailto. Headings get stable, deduplicated ids that never
+ * take a reserved page id, and code blocks are highlighted and keyboard
+ * focusable so they can scroll. Footnote references stay plain Markdown
+ * links, so they read correctly without any script.
  */
-export function renderEssay(markdown: string): RenderedEssay {
+export async function renderEssay(markdown: string): Promise<RenderedEssay> {
   assert.equal(typeof markdown, "string", "markdown must be a string");
   if (markdown.length > MAX_SOURCE_CHARS) {
     throw new Error(`markdown exceeds ${MAX_SOURCE_CHARS} characters`);
   }
   const footnotes: string[] = [];
-  const file = unified()
+  const headings: Heading[] = [];
+  const file = await unified()
     .use(remarkParse)
     .use(remarkGfm)
     .use(collectFootnotes(footnotes))
     .use(remarkRehype, { allowDangerousHtml: false })
     .use(rehypeSanitize, SANITIZE_SCHEMA)
-    .use(decorate)
+    .use(decorate(headings))
+    .use(highlight)
     .use(rehypeStringify, { allowDangerousHtml: false })
-    .processSync(markdown);
-  return { html: String(file), footnotes };
-}
-
-function text(source: Record<string, unknown>, field: string, path: string): string {
-  const value = source[field];
-  if (typeof value !== "string" || value.trim() === "") {
-    fail(`${path}${field}`, "must be a non-empty string");
-  }
-  return value;
-}
-
-function optionalText(
-  source: Record<string, unknown>,
-  field: string,
-  path: string,
-): string | undefined {
-  return source[field] === undefined ? undefined : text(source, field, path);
-}
-
-function textList(source: Record<string, unknown>, field: string): string[] {
-  const value = source[field] ?? [];
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || item === "")) {
-    fail(field, "must be a list of non-empty strings");
-  }
-  return value as string[];
-}
-
-function unknown(source: Record<string, unknown>, known: readonly string[], path: string) {
-  return Object.keys(source)
-    .filter((key) => !known.includes(key))
-    .map((key) => `${path}${key}`);
-}
-
-function parseSource(raw: unknown, index: number): SourcePin {
-  const at = `session.sources[${index}]`;
-  if (!isRecord(raw)) fail(at, "must be an object");
-  const repository = text(raw, "repository", `${at}.`);
-  const parts = repository.split("/");
-  if (parts.length !== 2 || parts.some((part) => part === "")) {
-    fail(`${at}.repository`, "must look like owner/name");
-  }
-  try {
-    return parsePin({
-      id: raw.id,
-      owner: parts[0],
-      repo: parts[1],
-      commit: raw.commit,
-      path: raw.path,
-      lines: raw.lines,
-      label: raw.label,
-      primary: raw.primary ?? false,
-    });
-  } catch (error) {
-    fail(at, `is invalid: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
-function parseSession(raw: unknown, unknownKeys: string[]): EssaySession {
-  if (raw === undefined) return { sources: [] };
-  if (!isRecord(raw)) fail("session", "must be an object");
-  unknownKeys.push(...unknown(raw, KNOWN_SESSION_KEYS, "session."));
-  const rawSources = raw.sources ?? [];
-  if (!Array.isArray(rawSources)) fail("session.sources", "must be a list");
-  rawSources.forEach((source) => {
-    if (isRecord(source))
-      unknownKeys.push(...unknown(source, KNOWN_SOURCE_KEYS, "session.sources."));
-  });
-  const sources = rawSources.map(parseSource);
-  const primaries = sources.filter((source) => source.primary).length;
-  if (primaries > 1) fail("session.sources", "may mark only one source primary");
-  const book = optionalText(raw, "book", "session.");
-  const film = optionalText(raw, "film", "session.");
-  return {
-    sources,
-    ...(book === undefined ? {} : { book }),
-    ...(film === undefined ? {} : { film }),
-  };
-}
-
-function parseYamlBlock(block: string): Record<string, unknown> {
-  let value: unknown;
-  try {
-    value = parseYaml(block, { maxAliasCount: MAX_ALIASES, uniqueKeys: true });
-  } catch (error) {
-    throw new Error(
-      `front matter is not valid YAML: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-  if (!isRecord(value)) fail("block", "must be a YAML mapping");
-  return value;
-}
-
-/**
- * Split a Markdown source into validated front matter and its body.
- * Unknown keys are listed in `unknownKeys` instead of being dropped, and
- * every invalid field throws an error that names it.
- */
-export function parseFrontMatter(source: string): ParsedEssay {
-  if (source.length > MAX_SOURCE_CHARS) {
-    throw new Error(`source exceeds ${MAX_SOURCE_CHARS} characters`);
-  }
-  const clean = source.replace(/^\uFEFF/, "");
-  const match = FRONT_MATTER.exec(clean);
-  if (match === null) fail("block", "is missing");
-  const data = parseYamlBlock(match[1] ?? "");
-  const unknownKeys = unknown(data, KNOWN_KEYS, "");
-  const slug = text(data, "slug", "");
-  if (!SLUG_PATTERN.test(slug)) fail("slug", "must be lowercase words joined by hyphens");
-  const status = data.status ?? "draft";
-  if (status !== "draft" && status !== "published") fail("status", "must be draft or published");
-  const date = data.date === undefined ? undefined : String(data.date);
-  if (date !== undefined && !DATE_PATTERN.test(date)) fail("date", "must look like YYYY-MM-DD");
-  const front: FrontMatter = {
-    title: text(data, "title", ""),
-    slug,
-    summary: text(data, "summary", ""),
-    tags: textList(data, "tags"),
-    status,
-    projects: textList(data, "projects"),
-    ...(date === undefined ? {} : { date }),
-    session: parseSession(data.session, unknownKeys),
-    unknownKeys,
-  };
-  return { front, body: clean.slice(match[0].length).replace(/^\s*\r?\n/, "") };
+    .process(markdown);
+  return { html: String(file), footnotes, headings };
 }

@@ -18,7 +18,11 @@
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
   "overrides": [
     {
-      "includes": ["apps/web/app/layout.tsx", "apps/web/app/writing/**/page.tsx"],
+      "includes": [
+        "apps/web/app/layout.tsx",
+        "apps/web/app/writing/**/page.tsx",
+        "apps/web/app/writing/**/essay-view.tsx"
+      ],
       "linter": { "rules": { "security": { "noDangerouslySetInnerHtml": "off" } } }
     }
   ]

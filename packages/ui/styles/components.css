@@ -165,6 +165,17 @@
   align-items: start;
 }
 
+.reading-solo {
+  grid-template-columns: minmax(0, 43rem);
+}
+
+.reading-date {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-date);
+  color: var(--muted);
+}
+
 .prose {
   font-family: var(--font-serif);
   font-size: var(--text-prose);
@@ -349,6 +360,11 @@
 
 .session-link {
   color: var(--accent);
+}
+
+.session-own-note {
+  margin: 0 0 var(--space-4);
+  color: var(--ink);
 }
 
 .session-note {
