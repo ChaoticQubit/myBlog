@@ -18,6 +18,8 @@ export type SessionAsideProps = {
   sources: readonly SessionSource[];
   book?: string;
   film?: string;
+  game?: string;
+  note?: string;
 };
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
@@ -66,9 +68,18 @@ function Source({ source }: { source: SessionSource }) {
  * The margin of a pinned essay. It describes the essay as it was published,
  * never today's project or shelf, and says so.
  */
-export function SessionAside({ id, date, project, sources, book, film }: SessionAsideProps) {
+export function SessionAside({
+  id,
+  date,
+  project,
+  sources,
+  book,
+  film,
+  game,
+  note,
+}: SessionAsideProps) {
   const ordered = [...sources].sort((a, b) => Number(b.primary) - Number(a.primary));
-  const hasShelf = Boolean(book || film);
+  const hasShelf = Boolean(book || film || game);
   return (
     <aside id={id} className="session-aside" aria-labelledby={`${id}-heading`}>
       <h2 id={`${id}-heading`} className="session-heading">
@@ -113,11 +124,19 @@ export function SessionAside({ id, date, project, sources, book, film }: Session
               <dd>{film}</dd>
             </div>
           ) : null}
+          {game ? (
+            <div>
+              <dt>Game on the shelf</dt>
+              <dd>{game}</dd>
+            </div>
+          ) : null}
         </dl>
       ) : null}
+      {note ? <p className="session-own-note">{note}</p> : null}
       <p className="session-note">
-        This describes the essay when it was published. The project and the shelf may have changed
-        since. The book and film are what was on the shelf then, not a source for this essay.
+        {hasShelf
+          ? "This describes the essay when it was published. The project and the shelf may have changed since. What was on the shelf then is not a source for this essay."
+          : "This describes the essay when it was published. The project may have changed since."}
       </p>
       <p className="session-back">
         <Link className="session-link" href="/">

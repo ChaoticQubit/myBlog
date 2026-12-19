@@ -40,7 +40,8 @@ function themeOf(page: Page) {
   return page.evaluate(() => document.documentElement.dataset.theme);
 }
 
-function recorded(page: Page) {
+async function recorded(page: Page) {
+  await page.waitForFunction(() => window.__themes?.firstFrame !== undefined);
   return page.evaluate(() => window.__themes);
 }
 

@@ -3,7 +3,8 @@ title: "Where does an agent wake up?"
 slug: "where-does-an-agent-wake-up"
 summary: "What a second worker can recover after an interrupted run."
 tags: [agents, rust, durability]
-status: draft
+status: published
+date: 2026-12-12
 projects: [troupekit]
 session:
   sources:
@@ -28,3 +29,10 @@ worker safely repeat?[^restart]
 ## A question for the boundary
 
 What evidence would a worker need before repeating an external action?
+
+```rust
+// Sample: pick up at the first step that is not done.
+fn resume(job: &Job) -> Option<&Step> {
+    job.steps().iter().find(|step| !step.done())
+}
+```
