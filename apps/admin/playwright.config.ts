@@ -12,6 +12,7 @@ export const ADMIN_KEY = process.env.PW_ADMIN_KEY;
 export const TARGET_FILE = join(tmpdir(), "myblog-admin-e2e-target");
 export const WRITING_ROOT = join(tmpdir(), "myblog-admin-e2e-root");
 export const PIN_PORT = 4198;
+export const CONTENT_ROOT = join(tmpdir(), "myblog-admin-e2e-content");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -46,6 +47,7 @@ export default defineConfig({
       ADMIN_TARGET_FILE: TARGET_FILE,
       MYBLOG_ROOT: WRITING_ROOT,
       PIN_API_BASE_URL: `http://127.0.0.1:${PIN_PORT}`,
+      ADMIN_CONTENT_ROOT: CONTENT_ROOT,
       DATABASE_URL_OWNER_ADMIN: localUrl,
       PROD_OWNER_ADMIN_URL: prodUrl,
     },

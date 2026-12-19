@@ -7,7 +7,7 @@
     "build": "bun --bun next build && bun scripts/csp-hashes.ts write && bun --bun next build && bun scripts/csp-hashes.ts verify",
     "start": "bun --bun next start",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test && E2E_PROFILE=empty playwright test"
   },
   "dependencies": {
     "@myblog/content": "workspace:*",
