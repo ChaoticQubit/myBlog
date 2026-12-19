@@ -69,6 +69,7 @@ function cspRules(hashes: Hashes) {
 
 const config: NextConfig = {
   reactStrictMode: true,
+  transpilePackages: ["@myblog/db"],
   generateBuildId: pinnedBuildId,
   experimental: { caseSensitiveRoutes: true },
   async headers() {
