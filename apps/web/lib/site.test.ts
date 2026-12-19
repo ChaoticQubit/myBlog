@@ -35,7 +35,6 @@ describe("renderFeed", () => {
       title: "New & <bold>",
       summary: "Newer one.",
       date: "2026-03-04",
-      updated: "2026-03-09",
     },
   ];
 

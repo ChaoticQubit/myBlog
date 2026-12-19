@@ -23,7 +23,9 @@ test.describe("A16 discovery routes", () => {
     const links = [...body.matchAll(/<link>([^<]+)<\/link>/g)].map((match) => match[1] ?? "");
     for (const link of links) expect(link.startsWith(`${ORIGIN}/`)).toBe(true);
     for (const slug of HIDDEN) expect(body).not.toContain(slug);
-    expect(body).toContain(`<guid isPermaLink="true">${ORIGIN}/writing/${LIVE}</guid>`);
+    if (!EMPTY) {
+      expect(body).toContain(`<guid isPermaLink="true">${ORIGIN}/writing/${LIVE}</guid>`);
+    }
   });
 
   test("sitemap.xml lists public canonical pages only", async ({ request }) => {
@@ -41,8 +43,9 @@ test.describe("A16 discovery routes", () => {
     if (EMPTY) {
       expect(urls).not.toContain(`${ORIGIN}/projects`);
       expect(urls).not.toContain(`${ORIGIN}/shelf`);
+    } else {
+      expect(urls).toContain(`${ORIGIN}/writing/${LIVE}`);
     }
-    expect(urls).toContain(`${ORIGIN}/writing/${LIVE}`);
   });
 
   test("robots.txt allows crawling and names the sitemap", async ({ request }) => {
@@ -88,5 +91,29 @@ test.describe("A16 discovery routes", () => {
       "href",
       `${ORIGIN}/feed.xml`,
     );
+  });
+
+  test("pages declare an absolute social card that serves a PNG", async ({ page, request }) => {
+    for (const path of EMPTY ? ["/writing"] : ["/writing", `/writing/${LIVE}`]) {
+      await page.goto(path);
+      const href = await page.locator('meta[property="og:image"]').getAttribute("content");
+      expect(href, path).toMatch(new RegExp(`^${ORIGIN}/`));
+      await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+        "content",
+        "summary_large_image",
+      );
+      const response = await request.get(new URL(href ?? "", ORIGIN).pathname);
+      expect(response.status(), href ?? "").toBe(200);
+      expect(response.headers()["content-type"]).toContain("image/png");
+      const bytes = await response.body();
+      expect([...bytes.subarray(1, 4)]).toEqual([0x50, 0x4e, 0x47]);
+    }
+  });
+
+  test("a card is not served for an unpublished essay", async ({ request }) => {
+    for (const slug of HIDDEN) {
+      const response = await request.get(`/writing/${slug}/opengraph-image`);
+      expect(response.status()).toBe(404);
+    }
   });
 });

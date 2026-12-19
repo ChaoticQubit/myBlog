@@ -20,7 +20,6 @@ export type FeedItem = {
   title: string;
   summary: string;
   date: string;
-  updated?: string;
 };
 
 /**
