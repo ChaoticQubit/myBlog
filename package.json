@@ -14,6 +14,7 @@
     "publish": "bun scripts/publish.ts",
     "test:e2e": "bun run --filter @myblog/web test:e2e",
     "test:testos": "testos run --app . --workflow check --yes --budget-usd 0.01 && bun scripts/testos-gate.ts",
+    "preview": "scripts/preview.sh",
     "admin:dev": "docker compose --profile admin up admin",
     "build": "bun run --filter '*' build",
     "db:up": "bun scripts/db.ts up",
