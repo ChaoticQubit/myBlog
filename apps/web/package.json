@@ -6,7 +6,7 @@
     "dev": "bun --bun next dev",
     "build": "bun ../../scripts/check-pins.ts --deploy-only && bun scripts/resume-pdf.ts && bun --bun next build && bun scripts/csp-hashes.ts write && bun --bun next build && bun scripts/csp-hashes.ts verify",
     "start": "bun --bun next start",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "test:e2e": "playwright test && E2E_PROFILE=empty playwright test"
   },
   "dependencies": {
