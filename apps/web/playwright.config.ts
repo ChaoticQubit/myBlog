@@ -34,7 +34,8 @@ function searchReaderUrl(): string {
  * `E2E_PROFILE=empty` is the second invocation: it drops `MYBLOG_CONTENT`, so
  * there is no profile, and runs only the profile and discovery specs. `DATABASE_URL_WEB_READER`
  * is blanked in both so contact links never depend on a database.
- * `search.spec.ts` is the exception: it runs against a second server on its own port, started
+ * The default server also sets `MYBLOG_E2E_FAKE_CHAT=1`, so `/api/chat` answers from in-memory
+ * samples for `persona.spec.ts`. `search.spec.ts` is the exception: it runs against a second server on its own port, started
  * from the same build, whose database is seeded by `scripts/search-e2e-db.ts` with the fixture
  * index. That server has no embed function, so it answers in keyword mode.
  */
@@ -69,7 +70,9 @@ export default defineConfig({
       timeout: BUILD_TIMEOUT_MS,
       env: {
         DATABASE_URL_WEB_READER: "",
-        ...(EMPTY ? { MYBLOG_CONTENT: "" } : { MYBLOG_CONTENT: "fixtures" }),
+        ...(EMPTY
+          ? { MYBLOG_CONTENT: "" }
+          : { MYBLOG_CONTENT: "fixtures", MYBLOG_E2E_FAKE_CHAT: "1" }),
       },
     },
     ...(EMPTY

@@ -1,0 +1,319 @@
+.site-main::after {
+  content: "";
+  display: block;
+  height: 3.5rem;
+}
+
+.persona-launcher {
+  position: fixed;
+  z-index: 20;
+  right: max(var(--space-4), env(safe-area-inset-right));
+  bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-4);
+  background: var(--raised);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: var(--text-nav);
+  cursor: pointer;
+}
+
+.persona-launcher:hover {
+  border-color: var(--ink);
+}
+
+.persona-launcher[data-unavailable="true"] {
+  color: var(--muted-raised);
+  border-style: dashed;
+}
+
+.persona-launcher[data-covered="true"] {
+  visibility: hidden;
+}
+
+.persona-panel {
+  position: fixed;
+  z-index: 30;
+  right: max(var(--space-4), env(safe-area-inset-right));
+  bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + 3.5rem);
+  display: flex;
+  flex-direction: column;
+  width: min(26rem, calc(100vw - 2 * var(--space-4)));
+  max-height: min(38rem, calc(100dvh - 6rem));
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: var(--text-nav);
+  line-height: 1.45;
+}
+
+.persona-panel[hidden] {
+  display: none;
+}
+
+.persona-panel p,
+.persona-panel ul,
+.persona-panel ol,
+.persona-panel h2,
+.persona-panel h3 {
+  margin: 0;
+}
+
+.persona-panel a {
+  color: var(--accent);
+}
+
+.persona-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.persona-head h2 {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: var(--text-title);
+  font-weight: 400;
+}
+
+.persona-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.persona-disclosure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--raised);
+  color: var(--ink);
+  border-left: 3px solid var(--accent);
+  font-size: 0.875rem;
+}
+
+.persona-disclosure h3 {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.persona-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.persona-log:empty {
+  display: none;
+}
+
+.persona-turn {
+  user-select: text;
+}
+
+.persona-visitor {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: var(--space-2) var(--space-3);
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.persona-assistant {
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.persona-sources-label {
+  margin-top: var(--space-2);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.persona-sources {
+  padding-left: var(--space-4);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+}
+
+.persona-status {
+  min-height: 1.25rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.persona-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+
+.persona-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.persona-starters {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+
+.persona-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+
+.persona-form label {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.persona-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  resize: vertical;
+}
+
+.persona-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.persona-button {
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-4);
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: var(--text-nav);
+  cursor: pointer;
+}
+
+.persona-button:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+.persona-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.persona-primary {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
+.persona-primary:hover:not(:disabled) {
+  background: var(--ink);
+}
+
+.persona-link {
+  min-height: 2.75rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.persona-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-4) var(--space-2);
+  border-top: 1px solid var(--rule);
+}
+
+.persona-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+@media (max-width: 640px) {
+  .persona-launcher {
+    left: 0;
+    right: 0;
+    width: max-content;
+    margin-inline: auto;
+  }
+
+  .persona-launcher[aria-expanded="true"] {
+    visibility: hidden;
+  }
+
+  .persona-panel {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 85dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-width: 1px 0 0;
+    border-radius: 12px 12px 0 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .persona-primary {
+    forced-color-adjust: none;
+    background: ButtonText;
+    color: ButtonFace;
+  }
+}
+
+@media print {
+  .persona-launcher,
+  .persona-panel {
+    display: none;
+  }
+}

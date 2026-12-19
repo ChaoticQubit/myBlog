@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { type Connection, connect, type Env } from "@myblog/db/client";
 import {
@@ -8,9 +9,10 @@ import {
   parseChatRequest,
 } from "@myblog/persona/chat";
 import type { ChatProvider } from "@myblog/persona/prompt";
-import { providerFromEnv } from "@myblog/persona/provider";
+import { ProviderError, providerFromEnv } from "@myblog/persona/provider";
 import type { FactView, RetrievedRow } from "@myblog/persona/retrieve";
 import { MAX_CANDIDATES } from "@myblog/search/rank";
+import { assertNotProduction } from "../../../fixtures/guard";
 import { databaseDeps, embedFromEnv, readSearchable, type Searchable } from "./search-api";
 
 export const MAX_BODY_BYTES = 20_000;
@@ -250,8 +252,102 @@ export function databaseChat(
   };
 }
 
-/** The dependencies the route uses: the kill switch, the Claude provider and the database. */
+export const FAKE_CHAT_FLAG = "MYBLOG_E2E_FAKE_CHAT";
+const FAKE_BUDGET = 3;
+const fakeCounts = new Map<string, number>();
+const SAMPLES = [
+  {
+    id: 1,
+    slug: "where-does-an-agent-wake-up",
+    title: "Sample essay: where does an agent wake up (2025)",
+    passage: "Sample text. A second process takes the same run id when the first one restarts.",
+    words: ["agent", "wake", "run", "restart", "process"],
+  },
+  {
+    id: 2,
+    slug: "one-markdown-file-five-exits",
+    title: "Sample essay: one Markdown file, five exits (2024)",
+    passage: "Sample text. One Markdown file can leave the site as a page, a feed entry or a hit.",
+    words: ["markdown", "file", "exits", "feed", "search"],
+  },
+];
+
+function fakeRows(question: string): RetrievedRow[] {
+  const asked = new Set(question.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+  return SAMPLES.filter((s) => s.words.some((w) => asked.has(w))).map(
+    (s): RetrievedRow => ({
+      passageId: s.id,
+      sourceType: "essay",
+      sourceId: s.slug,
+      url: `/writing/${s.slug}`,
+      title: s.title,
+      passage: s.passage,
+      method: "fulltext",
+      score: 1,
+      generation: 1,
+    }),
+  );
+}
+
+const fakeProvider: ChatProvider = {
+  async answer(input, call) {
+    const question = input.question.toLowerCase();
+    if (question.includes("sample-timeout")) throw new ProviderError("timeout");
+    if (question.includes("sample-down")) throw new ProviderError("unavailable");
+    if (question.includes("sample-hang")) {
+      await new Promise<never>((_, reject) => {
+        const stop = () => reject(new ProviderError("aborted"));
+        if (call?.signal?.aborted) stop();
+        else call?.signal?.addEventListener("abort", stop, { once: true });
+      });
+    }
+    const first = input.passages[0];
+    if (first === undefined || question.includes("sample-unsupported")) {
+      return { text: "Sample reply.", citations: [] };
+    }
+    return { text: `Sample answer. ${first.text}`, citations: [first.id] };
+  },
+};
+
+/**
+ * Whole-route dependencies that need no database or key, for the browser tests only: sample
+ * passages, a provider that answers from them and fails on trigger words, and an in-memory budget
+ * of three questions per visitor.
+ */
+function fakeChatDeps(request: Request): ChatApiDeps {
+  return {
+    killed: false,
+    provider: fakeProvider,
+    aiEnabled: async () => true,
+    takeBudget: async (visitor) => {
+      const taken = (fakeCounts.get(visitor) ?? 0) + 1;
+      fakeCounts.set(visitor, taken);
+      return taken <= FAKE_BUDGET;
+    },
+    chat: {
+      retrieve: async (question) => fakeRows(question),
+      facts: async () => new Map(),
+      persona: async () => ({ voice: DEFAULT_VOICE, boundaries: "", styleExamples: [] }),
+      allow: () => true,
+      now: () => new Date(),
+    },
+    host: new URL(request.url).host,
+  };
+}
+
+/**
+ * The dependencies the route uses: the kill switch, the Claude provider and the database. With
+ * MYBLOG_E2E_FAKE_CHAT=1 they are the in-memory fake instead, which is refused on any Vercel deploy.
+ */
 export function productionDeps(request: Request, env: Env = process.env): ChatApiDeps {
+  if (env[FAKE_CHAT_FLAG] === "1") {
+    assertNotProduction(env);
+    assert.ok(
+      (env.VERCEL ?? "") === "" && (env.VERCEL_ENV ?? "") === "",
+      "the fake chat is for local browser tests and never runs on a Vercel deploy",
+    );
+    return fakeChatDeps(request);
+  }
   const { aiEnabled, takeBudget, ...chat } = databaseChat(env);
   return {
     killed: isKilled(env),
