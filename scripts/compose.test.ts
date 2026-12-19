@@ -47,6 +47,17 @@ describe("docker-compose.yml", () => {
     expect(text).toMatch(/compose up -d --force-recreate --wait --wait-timeout 1200 web\n/);
     expect(text).toMatch(/compose up -d --force-recreate admin\n/);
   });
+  test("scripts/preview.sh says which content the preview shows, next to the site address", () => {
+    const text = readFileSync(join(import.meta.dir, "preview.sh"), "utf8");
+    expect(text).toContain("sample data (fixtures)");
+    expect(text).toContain("your content");
+    expect(text).toContain("scripts/preview.sh --real");
+    expect(text).toMatch(/echo "site: http:\/\/127\.0\.0\.1:3000"\necho "showing: \$shows"/);
+  });
+  test("the admin service learns which content the preview shows", () => {
+    const admin = compose.services.admin;
+    expect(admin?.environment?.MYBLOG_CONTENT).toBe(["$", "{MYBLOG_CONTENT:-}"].join(""));
+  });
   test("the preview site can reach the embed function so search matches by meaning", () => {
     const web = compose.services.web;
     expect(web?.environment?.EMBED_URL).toBe("http://functions:9000");
