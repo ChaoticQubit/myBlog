@@ -41,7 +41,7 @@ function policy(hashes: readonly string[]): string {
   ].join("; ");
 }
 
-const SEARCH_ROUTE = "/api/search";
+const API_ROUTES = ["/api/search", "/api/chat"] as const;
 const SEARCH_POLICY = "default-src 'none'; frame-ancestors 'none'";
 
 const SECURITY_HEADERS = [
@@ -63,11 +63,13 @@ function cspRules(hashes: Hashes) {
     source: route,
     headers: [{ key: "Content-Security-Policy", value: policy(list) }],
   }));
-  rules.push({
-    source: SEARCH_ROUTE,
-    headers: [{ key: "Content-Security-Policy", value: SEARCH_POLICY }],
-  });
-  const taken = [...pages.map(([route]) => route), SEARCH_ROUTE]
+  for (const route of API_ROUTES) {
+    rules.push({
+      source: route,
+      headers: [{ key: "Content-Security-Policy", value: SEARCH_POLICY }],
+    });
+  }
+  const taken = [...pages.map(([route]) => route), ...API_ROUTES]
     .map((route) => route.slice(1))
     .filter((route) => route !== "");
   const exclude = taken.length > 0 ? `(?!(?:${taken.join("|")})$)` : "";
@@ -91,7 +93,7 @@ const config: NextConfig = {
     }),
   },
   reactStrictMode: true,
-  transpilePackages: ["@myblog/db", "@myblog/search"],
+  transpilePackages: ["@myblog/db", "@myblog/persona", "@myblog/search"],
   generateBuildId: pinnedBuildId,
   experimental: { caseSensitiveRoutes: true },
   async redirects() {

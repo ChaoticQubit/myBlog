@@ -16,6 +16,8 @@ import {
 } from "../packages/search/src/embed";
 import {
   collectPassages,
+  type FactForIndex,
+  factPassages,
   PASSAGE_KINDS,
   type Passage,
   type PublicProject,
@@ -213,6 +215,19 @@ async function readProjects(sql: Sql): Promise<PublicProject[]> {
   return [...rows];
 }
 
+async function readFacts(sql: Sql): Promise<FactForIndex[]> {
+  const rows = await sql<
+    { id: string | number; label: string; body: string; generation: number }[]
+  >`
+    select id, label, body, generation from public_persona_facts order by id`;
+  return rows.map((r) => ({
+    id: Number(r.id),
+    label: r.label,
+    body: r.body,
+    generation: r.generation,
+  }));
+}
+
 const vectorText = (vector: readonly number[]): string => `[${vector.join(",")}]`;
 const keyOf = (p: { sourceType: string; sourceId: string; revision: string; anchor: string }) =>
   [p.sourceType, p.sourceId, p.revision, p.anchor].join("\0");
@@ -244,6 +259,7 @@ export async function runReindex(config: Config, options: RunOptions): Promise<R
     if (options.commit) unpacked = contentOfCommit(options.root, options.commit);
     const root = unpacked ?? resolve(options.root);
     const passages = await collectPassages(loadPublic(root, config.target, projects));
+    const facts = factPassages(await readFacts(reader.sql));
 
     const before = await indexer.sql<{ generation: number }[]>`
       select coalesce(max(generation), 0)::int as generation from search_passages
@@ -313,6 +329,15 @@ export async function runReindex(config: Config, options: RunOptions): Promise<R
         throw new ReindexError("the index changed during this run; run reindex again");
       }
       await tx`delete from search_passages where source_type in ${tx(PASSAGE_KINDS)}`;
+      await tx`delete from search_passages where source_type = 'fact'`;
+      for (const f of facts) {
+        await tx`
+          insert into search_passages
+            (source_type, source_id, revision, anchor, url, title, text, audience, generation, valid)
+          values
+            ('fact', ${f.sourceId}, '', '', ${f.url}, ${f.title}, ${f.text}, 'chat',
+             ${f.generation}, true)`;
+      }
       for (const p of passages) {
         const vector = vectors.get(keyOf(p)) ?? null;
         await tx`

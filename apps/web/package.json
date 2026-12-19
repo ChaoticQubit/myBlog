@@ -12,6 +12,7 @@
   "dependencies": {
     "@myblog/content": "workspace:*",
     "@myblog/db": "workspace:*",
+    "@myblog/persona": "workspace:*",
     "@myblog/search": "workspace:*",
     "@myblog/ui": "workspace:*",
     "next": "16.5.3",
