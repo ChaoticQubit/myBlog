@@ -10,6 +10,7 @@
     "format": "biome check --write .",
     "typecheck": "bun run --filter '*' typecheck",
     "test:unit": "bun test",
+    "test:persona": "bun test packages/persona",
     "pins:check": "bun scripts/check-pins.ts",
     "publish": "bun scripts/publish.ts",
     "reindex": "bun scripts/reindex.ts",
