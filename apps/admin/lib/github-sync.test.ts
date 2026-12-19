@@ -126,6 +126,16 @@ describe("slugs and links", () => {
     expect(uniqueSlug("page", 23, new Set())).toBe("page-23");
   });
 
+  test("a taken numbered slug moves on to the next free deterministic one", () => {
+    expect(uniqueSlug("index", 5, new Set(["index-5"]))).toBe("index-5-2");
+    expect(uniqueSlug("index", 5, new Set(["index-5", "index-5-2"]))).toBe("index-5-3");
+    expect(uniqueSlug("alpha", 7, new Set(["alpha", "alpha-7"]))).toBe("alpha-7-2");
+    const long = "a".repeat(120);
+    const slug = uniqueSlug(long, 9, new Set(["a".repeat(80), `${"a".repeat(59)}-9`]));
+    expect(slug.length).toBeLessThanOrEqual(80);
+    expect(slug.endsWith("-9-2")).toBe(true);
+  });
+
   test("the next page is read from the Link header", () => {
     expect(nextLink('<https://x/a?page=2>; rel="next", <https://x/a?page=9>; rel="last"')).toBe(
       "https://x/a?page=2",
@@ -551,6 +561,39 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
     const left =
       await superSql`select name from repositories where observed_visibility = 'public' order by name`;
     expect(left.map((r) => r.name)).toEqual(["alpha", "x"]);
+  });
+
+  test("a renamed owner keeps its identity, so a repository dropped after the rename is withheld", async () => {
+    const owned = (id: number, name: string, login: string) =>
+      repo(id, name, { owner: { login, id: OWNER_ID }, full_name: `${login}/${name}` });
+    pages = [[owned(1, "alpha", "old-owner"), owned(2, "beta", "old-owner")]];
+    expect(
+      await syncRepositories(admin, { login: "old-owner", baseUrl: base, sleep: noSleep }),
+    ).toMatchObject({ status: "complete" });
+    pages = [[owned(1, "alpha", "new-owner")]];
+    expect(
+      await syncRepositories(admin, { login: "new-owner", baseUrl: base, sleep: noSleep }),
+    ).toMatchObject({ status: "complete", missing: 1 });
+    const rows =
+      await superSql`select name, observed_visibility as v from repositories order by name`;
+    expect(rows.map((r) => [r.name, r.v])).toEqual([
+      ["alpha", "public"],
+      ["beta", "unknown"],
+    ]);
+  });
+
+  test("rows stored before owner ids existed are matched by login once and then carry the id", async () => {
+    pages = [[repo(1, "alpha"), repo(2, "beta")]];
+    await run();
+    await superSql`update repositories set owner_id = null`;
+    pages = [[repo(1, "alpha")]];
+    expect(await run()).toMatchObject({ status: "complete", missing: 1 });
+    const rows = await superSql`select name, owner_id::int as oid, observed_visibility as v
+      from repositories order by name`;
+    expect(rows.map((r) => [r.name, r.oid, r.v])).toEqual([
+      ["alpha", OWNER_ID, "public"],
+      ["beta", null, "unknown"],
+    ]);
   });
 
   test("an older listing never commits after a newer one", async () => {
