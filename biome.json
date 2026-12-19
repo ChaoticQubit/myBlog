@@ -5,6 +5,7 @@
       "**",
       "!**/node_modules",
       "!**/.next",
+      "!**/test-results",
       "!**/.claude",
       "!**/.testy",
       "!**/next-env.d.ts",
@@ -14,5 +15,11 @@
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
-  "linter": { "enabled": true, "rules": { "preset": "recommended" } }
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "overrides": [
+    {
+      "includes": ["apps/web/app/layout.tsx", "apps/web/app/writing/**/page.tsx"],
+      "linter": { "rules": { "security": { "noDangerouslySetInnerHtml": "off" } } }
+    }
+  ]
 }

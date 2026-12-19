@@ -1,0 +1,94 @@
+:root {
+  --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-nav: 0.9375rem;
+  --text-brand: 1.375rem;
+  --text-date: 0.8125rem;
+  --text-summary: 1rem;
+  --text-title: 1.5rem;
+  --text-heading: 1.875rem;
+  --text-bio: 1.3125rem;
+  --text-prose: 1.3125rem;
+  --text-name: clamp(3.25rem, 6.2vw, 5.3125rem);
+  --leading-name: 1.06;
+  --leading-bio: 1.42;
+  --leading-prose: 1.68;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.3125rem;
+  --space-6: 1.75rem;
+  --space-7: 2.5rem;
+  --space-8: 4rem;
+  --page-width: 987px;
+  --page-inline: 90%;
+  --focus-width: 2px;
+  --focus-offset: 3px;
+
+  --paper: #181917;
+  --raised: #242520;
+  --ink: #f1ece2;
+  --muted: #b8b3a7;
+  --muted-raised: #b8b3a7;
+  --accent: #f19a7e;
+  --edge: #868579;
+  --rule: #42453e;
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"] {
+  --paper: #181917;
+  --raised: #242520;
+  --ink: #f1ece2;
+  --muted: #b8b3a7;
+  --muted-raised: #b8b3a7;
+  --accent: #f19a7e;
+  --edge: #868579;
+  --rule: #42453e;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --paper: #faf8f2;
+  --raised: #eeeade;
+  --ink: #24241e;
+  --muted: #726c62;
+  --muted-raised: #69645a;
+  --accent: #a33923;
+  --edge: #837b6e;
+  --rule: #d6cfc1;
+  color-scheme: light;
+}
+
+@media print {
+  :root,
+  :root[data-theme] {
+    --paper: #faf8f2;
+    --raised: #eeeade;
+    --ink: #24241e;
+    --muted: #726c62;
+    --muted-raised: #69645a;
+    --accent: #a33923;
+    --edge: #837b6e;
+    --rule: #d6cfc1;
+    color-scheme: light;
+  }
+}
+
+@media (forced-colors: active) {
+  :root,
+  :root[data-theme] {
+    --paper: Canvas;
+    --raised: Canvas;
+    --ink: CanvasText;
+    --muted: CanvasText;
+    --muted-raised: CanvasText;
+    --accent: LinkText;
+    --edge: ButtonBorder;
+    --rule: GrayText;
+  }
+}

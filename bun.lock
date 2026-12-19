@@ -21,6 +21,7 @@
     "apps/web": {
       "name": "@myblog/web",
       "dependencies": {
+        "@myblog/content": "workspace:*",
         "@myblog/ui": "workspace:*",
         "next": "16.5.3",
         "react": "19.3.1",
@@ -45,8 +46,10 @@
       "devDependencies": {
         "@types/bun": "1.4.5",
         "@types/react": "19.3.4",
+        "next": "16.5.3",
       },
       "peerDependencies": {
+        "next": "16.5.3",
         "react": "19.3.1",
       },
     },
