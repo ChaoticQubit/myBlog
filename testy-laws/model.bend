@@ -41,3 +41,31 @@ def Theme.light(t: Theme) -> Bool:
       True{}
     case Dark{}:
       False{}
+
+type Ref is Data:
+  Numbered{n: Nat}
+  Unnumbered{}
+
+def ref.pick(within: Bool, +pos: Nat) -> Ref:
+  match within:
+    case True{}:
+      Numbered{pos}
+    case False{}:
+      Unnumbered{}
+
+def ref_of(+pos: Nat) -> Ref:
+  ref.pick(Bool.and(Nat.is_le(1n, pos), Nat.is_le(pos, 3n)), pos)
+
+def Ref.shown(r: Ref) -> Bool:
+  match r:
+    case Numbered{n}:
+      True{}
+    case Unnumbered{}:
+      False{}
+
+def Ref.num(r: Ref) -> Nat:
+  match r:
+    case Numbered{+n}:
+      n
+    case Unnumbered{}:
+      0n
