@@ -5,6 +5,18 @@ import { SessionAside, type SessionSource } from "@myblog/ui/SessionAside";
 
 const SHORT_SHA_LENGTH = 7;
 
+const DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+/** Formats a calendar day such as 2026-12-12 as "Dec 12, 2026", in UTC. */
+function formatDate(iso: string): string {
+  return DATE_FORMAT.format(new Date(`${iso}T00:00:00Z`));
+}
+
 export type EssayViewProps = { front: EssayFrontMatter; html: string };
 
 function toSources(front: EssayFrontMatter): SessionSource[] {
@@ -37,6 +49,11 @@ export function EssayView({ front, html }: EssayViewProps) {
     <article id="essay" className="reading" data-focus="context">
       <header className="reading-head">
         <h1 className="reading-title">{front.title}</h1>
+        {date ? (
+          <p className="reading-date">
+            <time dateTime={date}>{formatDate(date)}</time>
+          </p>
+        ) : null}
         <p className="reading-summary">{front.summary}</p>
         {hasMargin ? (
           <div className="reading-tools">
@@ -45,10 +62,6 @@ export function EssayView({ front, html }: EssayViewProps) {
             </a>
             <FocusToggle targetId="essay" asideId="session" />
           </div>
-        ) : date ? (
-          <p className="reading-date">
-            <time dateTime={date}>{date}</time>
-          </p>
         ) : null}
       </header>
       <div className={hasMargin ? "reading-layout" : "reading-layout reading-solo"}>
