@@ -74,6 +74,12 @@
         "drizzle-kit": "0.31.11",
       },
     },
+    "packages/persona": {
+      "name": "@myblog/persona",
+      "devDependencies": {
+        "@types/bun": "1.4.5",
+      },
+    },
     "packages/search": {
       "name": "@myblog/search",
       "dependencies": {
@@ -240,6 +246,8 @@
     "@myblog/content": ["@myblog/content@workspace:packages/content"],
 
     "@myblog/db": ["@myblog/db@workspace:packages/db"],
+
+    "@myblog/persona": ["@myblog/persona@workspace:packages/persona"],
 
     "@myblog/search": ["@myblog/search@workspace:packages/search"],
 
