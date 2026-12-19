@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { loadResume } from "@myblog/content/resume";
 import { TargetForm } from "@myblog/ui/TargetForm";
-import { compareResume } from "../../lib/resume-check.ts";
+import { compareResume, readDeclared } from "../../lib/resume-check.ts";
 import { activeSummary, listVersions } from "../../lib/resume-store.ts";
 import { connectResolved, currentTarget, resolveTarget } from "../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
@@ -31,15 +31,9 @@ export default async function ResumePage({
   const sql = connectResolved(resolveTarget()).sql;
   const versions = await listVersions(sql);
   const active = await activeSummary(sql);
-  let resumeError: string | undefined;
-  let declared: { sha256: string; pages: number } | undefined;
-  try {
-    const resume = loadResume({ root: REPO_ROOT, env: process.env });
-    declared = resume?.pdf;
-  } catch (error) {
-    resumeError = (error as Error).message;
-  }
-  const mismatches = resumeError === undefined ? compareResume(declared, active) : [];
+  const read = readDeclared(() => loadResume({ root: REPO_ROOT, env: process.env }));
+  const resumeError = read.ok ? undefined : read.error;
+  const mismatches = read.ok ? compareResume(read.declared, active) : [];
   const notice = status !== undefined ? NOTICES[status] : undefined;
   return (
     <PageFrame>

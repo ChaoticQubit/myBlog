@@ -1,14 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadResume } from "@myblog/content/resume";
 import {
   bombPdf,
   dagPdf,
   encryptedPdf,
   LEAK_MARKERS,
+  largePdf,
   leakyPdf,
   sharedSubtreePdf,
 } from "../../../fixtures/resume-adversarial.ts";
 import { samplePdf } from "../../../fixtures/resume-pdf.ts";
-import { checkPdf, compareResume, TOO_COMPLEX } from "./resume-check.ts";
+import { checkPdf, compareResume, readDeclared, TOO_COMPLEX } from "./resume-check.ts";
 
 const SHA = "b".repeat(64);
 
@@ -61,7 +66,7 @@ describe("checkPdf", () => {
     async () => {
       const started = performance.now();
       const refused = await checkPdf(bombPdf(1500));
-      expect(refused).toEqual({ ok: false, reason: "the PDF does not open" });
+      expect(refused).toEqual({ ok: false, reason: TOO_COMPLEX });
       expect(performance.now() - started).toBeLessThan(10_000);
       expect((await checkPdf(bombPdf(32))).ok).toBe(true);
     },
@@ -91,6 +96,32 @@ describe("checkPdf", () => {
     },
     SLOW,
   );
+  test(
+    "a 4 MiB page stream crosses the child pipe intact",
+    async () => {
+      const input = await largePdf(4);
+      const result = await checkPdf(input);
+      expect(result.ok && result.size).toBeGreaterThan(4 * 1024 * 1024);
+      expect(result.ok && result.pages).toBe(1);
+    },
+    SLOW,
+  );
+  test("a missing worker script trips the invariant", async () => {
+    const here = process.cwd();
+    const saved = process.env.RESUME_WORKER;
+    delete process.env.RESUME_WORKER;
+    process.chdir(tmpdir());
+    try {
+      await expect(checkPdf(await samplePdf(1))).rejects.toThrow("resume-worker.ts was not found");
+    } finally {
+      process.chdir(here);
+      if (saved !== undefined) process.env.RESUME_WORKER = saved;
+    }
+  });
+  test("a non positive limit trips the invariant", async () => {
+    await expect(checkPdf(await samplePdf(1), { timeoutMs: 0 })).rejects.toThrow("positive");
+    await expect(checkPdf(await samplePdf(1), { memoryKiB: 0 })).rejects.toThrow("positive");
+  });
   test("a child that cannot start under the cap fails closed", async () => {
     expect(await checkPdf(await samplePdf(1), { memoryKiB: 4096 })).toEqual({
       ok: false,
@@ -137,5 +168,42 @@ describe("compareResume with an unchecked active row", () => {
     );
     expect(found).toHaveLength(1);
     expect(found[0]).toContain("did not pass the upload check");
+  });
+});
+
+describe("readDeclared", () => {
+  const withRoot = (yaml: string | undefined, run: (root: string) => void) => {
+    const root = mkdtempSync(join(tmpdir(), "resume-root-"));
+    try {
+      if (yaml !== undefined) {
+        mkdirSync(join(root, "content"));
+        writeFileSync(join(root, "content", "resume.yaml"), yaml);
+      }
+      run(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  test("a malformed content/resume.yaml becomes an error value, not a throw", () => {
+    withRoot("name: [unclosed\nentries: nope: :", (root) => {
+      const read = readDeclared(() => loadResume({ root, env: {} }));
+      expect(read.ok).toBe(false);
+      expect(!read.ok && read.error.length).toBeGreaterThan(0);
+    });
+  });
+  test("a valid file with a pdf block gives the declared digest and pages", () => {
+    const yaml = `name: Sample Person\nupdated: 2026-01-15\npdf:\n  sha256: ${SHA}\n  pages: 2\nentries:\n  - kind: skill\n    title: Sample skill\n`;
+    withRoot(yaml, (root) => {
+      expect(readDeclared(() => loadResume({ root, env: {} }))).toEqual({
+        ok: true,
+        declared: { sha256: SHA, pages: 2 },
+      });
+    });
+  });
+  test("no file declares nothing", () => {
+    withRoot(undefined, (root) => {
+      const read = readDeclared(() => loadResume({ root, env: { MYBLOG_CONTENT: "" } }));
+      expect(read.ok && read.declared).toBeUndefined();
+    });
   });
 });

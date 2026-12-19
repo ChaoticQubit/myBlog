@@ -1,4 +1,6 @@
+import { randomBytes } from "node:crypto";
 import { deflateSync } from "node:zlib";
+import { PDFDocument, PDFName } from "pdf-lib";
 
 type Body = string | Uint8Array;
 
@@ -205,4 +207,27 @@ export function linkedPdf(): Uint8Array {
     "<< /Type /Annot /Subtype /Link /Rect [72 690 200 710] /Border [0 0 0] /A << /S /URI /URI (https://example.com/sample) >> >>",
   );
   return assemble(objects, "");
+}
+
+/** A PDF whose MediaBox, Resources and Rotate sit on the Pages node and are inherited by the page. */
+export function inheritedPdf(): Uint8Array {
+  const objects = new Map<number, Body>();
+  objects.set(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  objects.set(
+    2,
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 300 400] /Rotate 90 /Resources << /Font << /F1 5 0 R >> >> >>",
+  );
+  objects.set(3, "<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>");
+  objects.set(4, text("Sample Person - inherited page"));
+  objects.set(5, FONT);
+  return assemble(objects, "");
+}
+
+/** A valid one page PDF carrying the given number of mebibytes of incompressible page data. */
+export async function largePdf(mebibytes: number): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const page = doc.addPage([612, 792]);
+  const data = doc.context.register(doc.context.stream(randomBytes(mebibytes * 1024 * 1024)));
+  page.node.set(PDFName.of("Contents"), data);
+  return doc.save({ useObjectStreams: false });
 }

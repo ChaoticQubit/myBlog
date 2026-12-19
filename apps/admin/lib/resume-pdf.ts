@@ -12,6 +12,7 @@ import {
 
 const PAGE_KEYS = new Set([
   "Type",
+  "Parent",
   "Contents",
   "Resources",
   "MediaBox",
@@ -116,6 +117,10 @@ export async function sanitizePdf(bytes: Uint8Array): Promise<Sanitized> {
   } catch (error) {
     if (error instanceof Error && error.message.includes("is encrypted"))
       return { ok: false, reason: ENCRYPTED_REASON };
+    const message = error instanceof Error ? error.message : "";
+    if (error instanceof RangeError || message.startsWith("Trying to parse invalid object")) {
+      return { ok: false, reason: TOO_COMPLEX };
+    }
     return { ok: false, reason: "the PDF does not open" };
   }
   const catalog = source.catalog as PDFDict | undefined;

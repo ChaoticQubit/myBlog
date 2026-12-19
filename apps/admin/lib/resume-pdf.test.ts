@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { PDFArray, type PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import {
   encryptedPdf,
+  inheritedPdf,
   LEAK_MARKERS,
   leakyPdf,
   linkedPdf,
@@ -58,6 +59,13 @@ describe("sanitizePdf", () => {
     expect(reloaded.context.trailerInfo.Info).toBeUndefined();
     expect(reloaded.getPageCount()).toBe(1);
     expect(raw).toContain("current page");
+  });
+  test("page attributes inherited from the Pages node survive", async () => {
+    const result = await okPdf(inheritedPdf());
+    const page = (await PDFDocument.load(result.pdf, { updateMetadata: false })).getPage(0);
+    expect(page.getSize()).toEqual({ width: 300, height: 400 });
+    expect(page.getRotation().angle).toBe(90);
+    expect(page.node.Resources()?.has(PDFName.of("Font"))).toBe(true);
   });
   test("a hyperlink annotation is removed with the others", async () => {
     const result = await okPdf(linkedPdf());

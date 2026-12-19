@@ -167,3 +167,19 @@ export function compareResume(
   }
   return problems;
 }
+
+export type DeclaredRead =
+  | { readonly ok: true; readonly declared: Declared | undefined }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * Reads the declared PDF block through the given loader. A loader that throws, as one does
+ * for a malformed content/resume.yaml, becomes an error value so the page can show it.
+ */
+export function readDeclared(load: () => { readonly pdf?: Declared } | undefined): DeclaredRead {
+  try {
+    return { ok: true, declared: load()?.pdf };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}

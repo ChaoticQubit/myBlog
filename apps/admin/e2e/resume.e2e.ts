@@ -7,6 +7,7 @@ import {
   dagPdf,
   encryptedPdf,
   LEAK_MARKERS,
+  largePdf,
   leakyPdf,
   sharedSubtreePdf,
 } from "../../../fixtures/resume-adversarial.ts";
@@ -108,6 +109,13 @@ test("a corrupt or non PDF replacement is rejected and the public PDF is unchang
   await expect(page.getByRole("row", { name: /corrupt\.pdf|page\.pdf/ })).toHaveCount(0);
   expect((await sql`select count(*)::int as n from resume_pdfs`)[0]?.n).toBe(1);
   expect((await sql`select sha256 from active_resume_pdf`)[0]?.sha256).toBe(before?.sha256);
+});
+
+test("a 4 MiB incompressible PDF is sanitized and stored whole", async ({ page }) => {
+  await upload(page, "large.pdf", await largePdf(4));
+  await expect(page.getByTestId("resume-notice")).toContainText("Uploaded");
+  const [row] = await sql<{ size_bytes: number }[]>`select size_bytes from resume_pdfs`;
+  expect(row?.size_bytes).toBeGreaterThan(4 * 1024 * 1024);
 });
 
 test("a write with a stale displayed target is refused with 409 and changes nothing", async ({
