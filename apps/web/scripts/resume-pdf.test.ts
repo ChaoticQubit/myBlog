@@ -94,18 +94,84 @@ describe("publishActivePdf", () => {
   const unreachable = async () => {
     throw new Error("connect ECONNREFUSED");
   };
-  test("an unreachable database skips a local build and removes a stale file", async () => {
-    writeFileSync(outFile, "%PDF-1.7\nold\n");
-    expect(await publishActivePdf({ outFile, env: READER, readActive: unreachable })).toBe(
-      "skipped",
-    );
-    expect(existsSync(outFile)).toBe(false);
-  });
-  test("an unreachable database fails a production build and a REQUIRE_DB build", async () => {
-    for (const extra of [{ VERCEL_ENV: "production" }, { REQUIRE_DB: "1" }]) {
+  test("an unreachable database fails every build and removes the stale file", async () => {
+    for (const extra of [
+      {},
+      { VERCEL_ENV: "preview" },
+      { VERCEL_ENV: "production" },
+      { REQUIRE_DB: "1" },
+    ]) {
+      writeFileSync(outFile, "%PDF-1.7\nold\n");
       await expect(
         publishActivePdf({ outFile, env: { ...READER, ...extra }, readActive: unreachable }),
       ).rejects.toThrow("ECONNREFUSED");
+      expect(existsSync(outFile)).toBe(false);
     }
+  });
+  test("a stale temp file is removed on every path", async () => {
+    const temp = `${outFile}.tmp`;
+    const content = bytes("%PDF-1.7\nx\n");
+    const paths: (() => Promise<unknown>)[] = [
+      () => publishActivePdf({ outFile, env: {}, readActive: async () => [] }),
+      () => publishActivePdf({ outFile, env: READER, readActive: async () => [] }),
+      () => publishActivePdf({ outFile, env: READER, readActive: unreachable }),
+      () =>
+        publishActivePdf({
+          outFile,
+          env: READER,
+          readActive: async () => [{ sha256: sha(content), content }],
+        }),
+      () =>
+        publishActivePdf({
+          outFile,
+          env: READER,
+          readActive: async () => [{ sha256: "0".repeat(64), content }],
+        }),
+    ];
+    for (const run of paths) {
+      writeFileSync(temp, "stale");
+      await run().catch(() => undefined);
+      expect(existsSync(temp)).toBe(false);
+    }
+  });
+  describe("the declared digest in content/resume.yaml", () => {
+    const content = bytes("%PDF-1.7\ndeclared\n");
+    const row = { sha256: sha(content), content };
+    test("a matching digest publishes", async () => {
+      expect(
+        await publishActivePdf({
+          outFile,
+          env: READER,
+          declaredSha256: row.sha256,
+          readActive: async () => [row],
+        }),
+      ).toBe("copied");
+    });
+    test("a different digest fails the build and leaves no file", async () => {
+      await expect(
+        publishActivePdf({
+          outFile,
+          env: READER,
+          declaredSha256: "f".repeat(64),
+          readActive: async () => [row],
+        }),
+      ).rejects.toThrow("declares");
+      expect(existsSync(outFile)).toBe(false);
+    });
+    test("a declared digest with no active row fails the build", async () => {
+      await expect(
+        publishActivePdf({
+          outFile,
+          env: READER,
+          declaredSha256: row.sha256,
+          readActive: async () => [],
+        }),
+      ).rejects.toThrow("declares");
+    });
+    test("no declared digest publishes as before", async () => {
+      expect(await publishActivePdf({ outFile, env: READER, readActive: async () => [row] })).toBe(
+        "copied",
+      );
+    });
   });
 });

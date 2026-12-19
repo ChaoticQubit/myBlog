@@ -10,17 +10,20 @@ type Options = {
   readonly outFile: string;
   readonly env: Record<string, string | undefined>;
   readonly readActive: () => Promise<readonly ActiveRow[]>;
+  readonly declaredSha256?: string | undefined;
 };
 
 /**
  * Copies the one active résumé PDF to the static output as it is at build time.
- * A stale copy is always removed first, so a withdrawn or absent version never stays public.
- * Outside production, an unset or unreachable database skips the copy; production and
- * REQUIRE_DB=1 fail the build instead.
- * The bytes must hash to the digest the database view reports and start with %PDF-.
+ * A stale copy and a stale temp file are always removed first, so a withdrawn or absent
+ * version never stays public. Only a build with no database configured, outside production,
+ * skips the copy; any reader error fails the build.
+ * The bytes must hash to the digest the database view reports and start with %PDF-, and
+ * when content/resume.yaml declares a digest it must equal the active row's.
  */
 export async function publishActivePdf(options: Options): Promise<Outcome> {
   rmSync(options.outFile, { force: true });
+  rmSync(`${options.outFile}.tmp`, { force: true });
   const url = options.env.DATABASE_URL_WEB_READER ?? "";
   if (url === "") {
     if (options.env.VERCEL_ENV === "production") {
@@ -28,16 +31,15 @@ export async function publishActivePdf(options: Options): Promise<Outcome> {
     }
     return "skipped";
   }
-  let rows: readonly ActiveRow[];
-  try {
-    rows = await options.readActive();
-  } catch (error) {
-    if (options.env.VERCEL_ENV === "production" || options.env.REQUIRE_DB === "1") throw error;
-    console.warn(`resume-pdf: skipped, the database is not reachable: ${(error as Error).message}`);
-    return "skipped";
-  }
+  const rows = await options.readActive();
   assert(rows.length <= 1, "the database shows more than one active résumé");
   const row = rows[0];
+  const declared = options.declaredSha256;
+  if (declared !== undefined && declared !== row?.sha256) {
+    throw new Error(
+      `content/resume.yaml declares digest ${declared.slice(0, 12)} but the active résumé is ${row ? row.sha256.slice(0, 12) : "absent"}`,
+    );
+  }
   if (row === undefined) return "absent";
   const bytes = new Uint8Array(row.content);
   const digest = createHash("sha256").update(bytes).digest("hex");
@@ -47,8 +49,12 @@ export async function publishActivePdf(options: Options): Promise<Outcome> {
   }
   mkdirSync(dirname(options.outFile), { recursive: true });
   const temp = `${options.outFile}.tmp`;
-  writeFileSync(temp, bytes);
-  renameSync(temp, options.outFile);
+  try {
+    writeFileSync(temp, bytes);
+    renameSync(temp, options.outFile);
+  } finally {
+    rmSync(temp, { force: true });
+  }
   return "copied";
 }
 
@@ -56,9 +62,12 @@ if (import.meta.main) {
   const { closeAll, connect } = await import("@myblog/db/client");
   const outFile = join(process.cwd(), "public", "resume.pdf");
   const url = process.env.DATABASE_URL_WEB_READER ?? "";
+  const { loadResume } = await import("@myblog/content/resume");
+  const resume = loadResume({ root: join(process.cwd(), "..", ".."), env: process.env });
   const outcome = await publishActivePdf({
     outFile,
     env: process.env,
+    declaredSha256: resume?.pdf?.sha256,
     readActive: async () => {
       const { sql } = connect("web_reader", process.env);
       const rows = await sql<{ sha256: string; content: Uint8Array }[]>`
