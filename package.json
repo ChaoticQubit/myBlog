@@ -22,7 +22,7 @@
     "db:migrate": "bun scripts/db.ts migrate",
     "db:backup": "bun scripts/db.ts backup",
     "db:restore": "bun scripts/db.ts restore",
-    "test:db": "REQUIRE_DB=1 bun test ./scripts/db.integration.ts ./packages/db/src/rls.test.ts ./packages/db/src/client.test.ts ./scripts/reindex.test.ts ./apps/admin/lib/search-prune.db.test.ts"
+    "test:db": "REQUIRE_DB=1 bun test ./scripts/db.integration.ts ./packages/db/src/rls.test.ts ./packages/db/src/client.test.ts ./scripts/reindex.test.ts ./scripts/search-api.db.test.ts ./apps/admin/lib/search-prune.db.test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

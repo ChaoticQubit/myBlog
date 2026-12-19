@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadEssays } from "@myblog/content/load";
+import { loadUnfinished } from "@myblog/content/unfinished";
 import { THEME_BOOTSTRAP_CSP_SOURCE } from "@myblog/ui/lib/theme-bootstrap";
 import type { NextConfig } from "next";
 
@@ -40,6 +41,9 @@ function policy(hashes: readonly string[]): string {
   ].join("; ");
 }
 
+const SEARCH_ROUTE = "/api/search";
+const SEARCH_POLICY = "default-src 'none'; frame-ancestors 'none'";
+
 const SECURITY_HEADERS = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -59,7 +63,13 @@ function cspRules(hashes: Hashes) {
     source: route,
     headers: [{ key: "Content-Security-Policy", value: policy(list) }],
   }));
-  const taken = pages.map(([route]) => route.slice(1)).filter((route) => route !== "");
+  rules.push({
+    source: SEARCH_ROUTE,
+    headers: [{ key: "Content-Security-Policy", value: SEARCH_POLICY }],
+  });
+  const taken = [...pages.map(([route]) => route), SEARCH_ROUTE]
+    .map((route) => route.slice(1))
+    .filter((route) => route !== "");
   const exclude = taken.length > 0 ? `(?!(?:${taken.join("|")})$)` : "";
   rules.push({
     source: `/:path(${exclude}.+)`,
@@ -68,12 +78,20 @@ function cspRules(hashes: Hashes) {
   return rules;
 }
 
-const content = loadEssays({ root: join(process.cwd(), "..", ".."), env: process.env });
+const root = join(process.cwd(), "..", "..");
+const content = loadEssays({ root, env: process.env });
+const unfinished = loadUnfinished({ root, env: process.env });
 
 const config: NextConfig = {
-  env: { MYBLOG_WITHDRAWN: JSON.stringify(content.withdrawn) },
+  env: {
+    MYBLOG_WITHDRAWN: JSON.stringify(content.withdrawn),
+    MYBLOG_SEARCHABLE: JSON.stringify({
+      essays: content.published.map((essay) => essay.front.slug),
+      unfinished: unfinished.published.map((entry) => entry.front.slug),
+    }),
+  },
   reactStrictMode: true,
-  transpilePackages: ["@myblog/db"],
+  transpilePackages: ["@myblog/db", "@myblog/search"],
   generateBuildId: pinnedBuildId,
   experimental: { caseSensitiveRoutes: true },
   async redirects() {
