@@ -1,0 +1,328 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadProfile } from "@myblog/content/about";
+import { closeAll, connect } from "@myblog/db/client";
+import {
+  assertPlainPath,
+  type ContactLink,
+  contentRoot,
+  fileToken,
+  handleProfileSave,
+  MAX_CONTACT_LINKS,
+  parseContactForm,
+  parseProfileForm,
+  profilePath,
+  readContactLinks,
+  replaceContactLinks,
+  writeAtomic,
+} from "./profile.ts";
+
+const required = process.env.REQUIRE_DB === "1";
+const ownerUrl = process.env.DATABASE_URL_OWNER_ADMIN ?? "";
+const FAKE_URL = "postgres://owner_admin:x@127.0.0.1:5432/postgres";
+const HOST = "127.0.0.1:4100";
+
+async function probe(): Promise<string> {
+  if (ownerUrl === "") return "DATABASE_URL_OWNER_ADMIN is not set";
+  try {
+    await connect("owner_admin").sql`select 1`;
+    return "";
+  } catch (error) {
+    return `database is not reachable: ${(error as Error).message}`;
+  }
+}
+
+const skipReason = await probe();
+if (skipReason !== "" && required) throw new Error(`profile.test.ts: ${skipReason}`);
+if (skipReason !== "") console.warn(`profile.test.ts database tests skipped: ${skipReason}`);
+const dbTest = skipReason === "" ? test : test.skip;
+
+let dir = "";
+let targetFile = "";
+
+function env(url: string = ownerUrl || FAKE_URL) {
+  return { ADMIN_CONTENT_ROOT: dir, ADMIN_TARGET_FILE: targetFile, DATABASE_URL_OWNER_ADMIN: url };
+}
+
+function form(fields: Record<string, string | string[]>): FormData {
+  const data = new FormData();
+  for (const [name, value] of Object.entries(fields)) {
+    for (const item of Array.isArray(value) ? value : [value]) data.append(name, item);
+  }
+  return data;
+}
+
+function post(data: FormData, headers: Record<string, string> = {}): Request {
+  return new Request(`http://${HOST}/profile/save`, {
+    method: "POST",
+    headers: { host: HOST, origin: `http://${HOST}`, ...headers },
+    body: data,
+  });
+}
+
+const goodFields = (token: string): Record<string, string | string[]> => ({
+  displayedTarget: "local",
+  token,
+  name: "Sample Person",
+  shortBio: "Short.",
+  longBio: "",
+  body: "Body text.\n",
+  handleLabel: ["Site", "", ""],
+  handleUrl: ["https://example.test/a", "", ""],
+  contactKind: ["web", "email", "x"],
+  contactLabel: ["Site", "Mail", ""],
+  contactUrl: ["https://example.test/", "mailto:person@example.test", ""],
+  contactPublic: ["0"],
+});
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "admin-profile-"));
+  mkdirSync(join(dir, "content"));
+  targetFile = join(dir, ".admin-target");
+  writeFileSync(targetFile, "local\n");
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+afterAll(async () => {
+  await closeAll();
+});
+
+describe("contentRoot and the file token", () => {
+  test("ADMIN_CONTENT_ROOT wins, otherwise the repository root", () => {
+    expect(contentRoot({ ADMIN_CONTENT_ROOT: "/x" }, "/a/b/c")).toBe("/x");
+    expect(contentRoot({}, "/a/b/c")).toBe("/a");
+  });
+
+  test("the token changes with the content and is fixed while the file is missing", () => {
+    const file = profilePath(dir);
+    const missing = fileToken(file);
+    expect(missing).toMatch(/^0:[0-9a-f]{64}$/);
+    writeFileSync(file, "one");
+    const first = fileToken(file);
+    expect(first).toMatch(/^\d+:[0-9a-f]{64}$/);
+    writeFileSync(file, "two");
+    expect(fileToken(file)).not.toBe(first);
+  });
+});
+
+describe("writeAtomic and assertPlainPath", () => {
+  test("writes the file and leaves no staging file", () => {
+    const file = profilePath(dir);
+    writeAtomic(file, "x");
+    expect(readFileSync(file, "utf8")).toBe("x");
+    expect(readdirSync(join(dir, "content"))).toEqual(["about.md"]);
+  });
+
+  test("a symbolic link as the file or the folder trips the assertion", () => {
+    writeFileSync(join(dir, "elsewhere.md"), "x");
+    symlinkSync(join(dir, "elsewhere.md"), profilePath(dir));
+    expect(() => assertPlainPath(dir)).toThrow("symbolic link");
+    rmSync(join(dir, "content"), { recursive: true });
+    mkdirSync(join(dir, "other"));
+    symlinkSync(join(dir, "other"), join(dir, "content"));
+    expect(() => assertPlainPath(dir)).toThrow("symbolic link");
+  });
+});
+
+describe("parsing the form", () => {
+  test("blank handle rows are skipped and bios become optional", () => {
+    const parsed = parseProfileForm(
+      form({
+        name: " A ",
+        shortBio: " ",
+        handleLabel: ["L", ""],
+        handleUrl: ["https://e.test", ""],
+      }),
+    );
+    expect(parsed).toEqual({
+      name: "A",
+      handles: [{ label: "L", url: "https://e.test" }],
+      body: "",
+    });
+  });
+
+  test("contact rows keep their order and public flag", () => {
+    const links = parseContactForm(
+      form({
+        contactKind: ["email", "web", "x"],
+        contactLabel: ["Mail", "", "X"],
+        contactUrl: ["mailto:a@e.test", "", "https://x.test/a"],
+        contactPublic: ["2"],
+      }),
+    );
+    expect(links).toEqual([
+      { kind: "email", label: "Mail", url: "mailto:a@e.test", public: false },
+      { kind: "x", label: "X", url: "https://x.test/a", public: true },
+    ]);
+  });
+
+  test("the table's limits are enforced before any write", () => {
+    const row = (kind: string, label: string, url: string) =>
+      form({ contactKind: kind, contactLabel: label, contactUrl: url });
+    expect(() => parseContactForm(row("nope", "L", "https://e.test"))).toThrow("kind");
+    expect(() => parseContactForm(row("web", "L", "http://e.test"))).toThrow("https:");
+    expect(() => parseContactForm(row("web", "L", "javascript:alert(1)"))).toThrow("https:");
+    expect(() => parseContactForm(row("web", "L", "https://e.test/a b"))).toThrow("https:");
+    expect(() => parseContactForm(row("web", "L", `https://e.test/${"a".repeat(500)}`))).toThrow(
+      "500",
+    );
+    expect(() => parseContactForm(row("web", "a".repeat(101), "https://e.test"))).toThrow("label");
+    expect(() => parseContactForm(row("web", "", "https://e.test"))).toThrow("label");
+    const many = Array.from({ length: MAX_CONTACT_LINKS + 1 }, () => "x");
+    expect(() =>
+      parseContactForm(
+        form({
+          contactKind: many.map(() => "web"),
+          contactLabel: many,
+          contactUrl: many.map(() => "https://e.test"),
+        }),
+      ),
+    ).toThrow("at most");
+  });
+});
+
+describe("handleProfileSave refusals", () => {
+  test("a foreign origin gets 403 and nothing is written", async () => {
+    const response = await handleProfileSave(
+      post(form(goodFields(fileToken(profilePath(dir)))), { origin: "http://evil.test" }),
+      env(),
+    );
+    expect(response.status).toBe(403);
+    expect(existsSync(profilePath(dir))).toBe(false);
+  });
+
+  test("a foreign host gets 403", async () => {
+    const response = await handleProfileSave(
+      post(form(goodFields("x")), { host: "evil.test", origin: "http://evil.test" }),
+      env(),
+    );
+    expect(response.status).toBe(403);
+  });
+
+  test("a stale displayed target gets 409", async () => {
+    const response = await handleProfileSave(
+      post(form({ ...goodFields(fileToken(profilePath(dir))), displayedTarget: "prod" })),
+      env(),
+    );
+    expect(response.status).toBe(409);
+    expect(existsSync(profilePath(dir))).toBe(false);
+  });
+
+  test("a missing or unknown displayed target gets 400", async () => {
+    const fields = { ...goodFields("x"), displayedTarget: "elsewhere" };
+    expect((await handleProfileSave(post(form(fields)), env())).status).toBe(400);
+  });
+
+  test("a changed file gets 409 and keeps the owner's edit", async () => {
+    const file = profilePath(dir);
+    writeFileSync(file, '---\nname: "Old"\n---\n');
+    const token = fileToken(file);
+    writeFileSync(file, '---\nname: "Edited elsewhere"\n---\n');
+    const response = await handleProfileSave(post(form(goodFields(token))), env());
+    expect(response.status).toBe(409);
+    expect(readFileSync(file, "utf8")).toContain("Edited elsewhere");
+  });
+
+  test("an invalid profile gets 400 and the file stays as it was", async () => {
+    const file = profilePath(dir);
+    writeFileSync(file, '---\nname: "Old"\n---\n');
+    const fields = { ...goodFields(fileToken(file)), handleUrl: ["http://example.test", "", ""] };
+    const response = await handleProfileSave(post(form(fields)), env());
+    expect(response.status).toBe(400);
+    expect(readFileSync(file, "utf8")).toBe('---\nname: "Old"\n---\n');
+  });
+
+  test("an invalid contact link gets 400 and the file stays as it was", async () => {
+    const file = profilePath(dir);
+    const fields = { ...goodFields(fileToken(file)), contactUrl: ["http://e.test", "", ""] };
+    expect((await handleProfileSave(post(form(fields)), env())).status).toBe(400);
+    expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe("contact links against the real database", () => {
+  let saved: ContactLink[] = [];
+
+  beforeAll(async () => {
+    if (skipReason !== "") return;
+    saved = await readContactLinks(connect("owner_admin"));
+  });
+
+  afterAll(async () => {
+    if (skipReason !== "") return;
+    await replaceContactLinks(connect("owner_admin"), saved);
+  });
+
+  dbTest("links are written in order with the public flag", async () => {
+    const owner = connect("owner_admin");
+    const links: ContactLink[] = [
+      { kind: "email", label: "Mail", url: "mailto:person@example.test", public: true },
+      { kind: "web", label: "Site", url: "https://example.test/", public: false },
+    ];
+    await replaceContactLinks(owner, links);
+    expect(await readContactLinks(owner)).toEqual(links);
+    await replaceContactLinks(owner, [links[1] as ContactLink]);
+    expect(await readContactLinks(owner)).toEqual([links[1] as ContactLink]);
+  });
+
+  dbTest("a failing row rolls the whole replacement back", async () => {
+    const owner = connect("owner_admin");
+    const keep: ContactLink = {
+      kind: "web",
+      label: "Keep",
+      url: "https://example.test/",
+      public: true,
+    };
+    await replaceContactLinks(owner, [keep]);
+    const bad = {
+      kind: "web",
+      label: "Bad",
+      url: "http://example.test/",
+      public: true,
+    } as ContactLink;
+    await expect(replaceContactLinks(owner, [keep, bad])).rejects.toThrow();
+    expect(await readContactLinks(owner)).toEqual([keep]);
+  });
+
+  dbTest("only owner_admin may write and the count is bounded", async () => {
+    const web = { ...connect("owner_admin"), role: "web_reader" } as ReturnType<typeof connect>;
+    await expect(replaceContactLinks(web, [])).rejects.toThrow("owner_admin");
+    const link: ContactLink = { kind: "web", label: "L", url: "https://e.test", public: false };
+    await expect(
+      replaceContactLinks(
+        connect("owner_admin"),
+        Array.from({ length: MAX_CONTACT_LINKS + 1 }, () => link),
+      ),
+    ).rejects.toThrow("too many");
+  });
+
+  dbTest("a save writes the file and the links, and the file loads back", async () => {
+    const file = profilePath(dir);
+    const response = await handleProfileSave(post(form(goodFields(fileToken(file)))), env());
+    expect(response.status).toBe(303);
+    const loaded = loadProfile({ root: dir, env: {} });
+    expect(loaded.name).toBe("Sample Person");
+    expect(loaded.handles).toEqual([{ label: "Site", url: "https://example.test/a" }]);
+    expect(await readContactLinks(connect("owner_admin"))).toEqual([
+      { kind: "web", label: "Site", url: "https://example.test/", public: true },
+      { kind: "email", label: "Mail", url: "mailto:person@example.test", public: false },
+    ]);
+    const again = await handleProfileSave(post(form(goodFields(fileToken(file)))), env());
+    expect(again.status).toBe(303);
+    expect(readdirSync(join(dir, "content"))).toEqual(["about.md"]);
+  });
+});

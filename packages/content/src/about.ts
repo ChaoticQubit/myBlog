@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parseDocument } from "yaml";
+import { Document, parseDocument } from "yaml";
 import { assertNotProduction } from "../../../fixtures/guard";
 import { FrontMatterError, MAX_FRONT_MATTER_CHARS, MAX_SOURCE_CHARS } from "./frontmatter";
 import { ContentError, type LoadOptions } from "./load";
@@ -173,4 +173,63 @@ export function loadProfile(options: LoadOptions): Profile {
   } catch (error) {
     throw new ContentError([`${dir}/about.md: ${(error as Error).message}`]);
   }
+}
+
+export type ProfileInput = {
+  readonly name: string;
+  readonly shortBio?: string;
+  readonly longBio?: string;
+  readonly handles: readonly Handle[];
+  readonly body: string;
+};
+
+function existingDocument(existing: string | undefined): {
+  document: Document;
+  data: Record<string, unknown>;
+} {
+  const fresh = { document: new Document({}, { schema: "core" }), data: {} };
+  if (existing === undefined) return fresh;
+  const match = FRONT_MATTER.exec(existing.replace(/^\uFEFF/, ""));
+  if (match === null) return fresh;
+  const block = match[1] ?? "";
+  const data = parseYamlBlock(block);
+  const document = parseDocument(block, { schema: "core", merge: false, uniqueKeys: true });
+  return { document, data };
+}
+
+/**
+ * Render a profile file from the owner's input, starting from the existing file.
+ * Keys this loader does not know, at the top and inside each handle, are kept.
+ * The result is checked with the same limits as loadProfile and throws a
+ * FrontMatterError when it would not load.
+ */
+export function serializeProfile(existing: string | undefined, input: ProfileInput): string {
+  const { document, data } = existingDocument(existing);
+  document.set("name", input.name);
+  for (const [key, value] of [
+    ["short_bio", input.shortBio],
+    ["long_bio", input.longBio],
+  ] as const) {
+    if (value === undefined) document.delete(key);
+    else document.set(key, value);
+  }
+  const previous = Array.isArray(data.handles) ? data.handles : [];
+  if (input.handles.length === 0) {
+    document.delete("handles");
+  } else {
+    const items = input.handles.map((handle, index) => {
+      const old = previous[index];
+      const extras = isRecord(old)
+        ? Object.fromEntries(
+            Object.entries(old).filter(([key]) => !KNOWN_HANDLE_KEYS.includes(key)),
+          )
+        : {};
+      return { label: handle.label, url: handle.url, ...extras };
+    });
+    document.set("handles", document.createNode(items));
+  }
+  const front = document.toString({ lineWidth: 0 });
+  const out = input.body === "" ? `---\n${front}---\n` : `---\n${front}---\n\n${input.body}`;
+  parseProfile(out, "content");
+  return out;
 }

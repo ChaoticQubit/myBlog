@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadProfile } from "./about";
+import { loadProfile, serializeProfile } from "./about";
 import { ContentError } from "./load";
 
 let root = "";
@@ -247,5 +247,77 @@ describe("loadProfile symbolic links", () => {
     expect(problems(() => loadProfile({ root, env: { MYBLOG_CONTENT: "fixtures" } }))[0]).toContain(
       "fixtures/about.md: must not be or sit below a symbolic link",
     );
+  });
+});
+
+describe("serializeProfile", () => {
+  function roundTrip(existing: string | undefined, input: Parameters<typeof serializeProfile>[1]) {
+    put("content", serializeProfile(existing, input));
+    return loadProfile({ root, env: {} });
+  }
+
+  test("a new profile round-trips through loadProfile", () => {
+    const loaded = roundTrip(undefined, {
+      name: "Sample Person",
+      shortBio: "Short.",
+      longBio: "Line one.\n---\nyes: true\n",
+      handles: [{ label: "Site", url: "https://example.test/a?b=1" }],
+      body: "Body text.\n",
+    });
+    expect(loaded.name).toBe("Sample Person");
+    expect(loaded.shortBio).toBe("Short.");
+    expect(loaded.longBio).toBe("Line one.\n---\nyes: true\n");
+    expect(loaded.handles).toEqual([{ label: "Site", url: "https://example.test/a?b=1" }]);
+    expect(loaded.body).toBe("Body text.\n");
+  });
+
+  test("scalar-looking strings stay strings", () => {
+    const loaded = roundTrip(undefined, { name: "true", shortBio: "123", handles: [], body: "" });
+    expect(loaded.name).toBe("true");
+    expect(loaded.shortBio).toBe("123");
+  });
+
+  test("unknown keys, at the top and in handles, are kept", () => {
+    const existing = profile(
+      'name: "Old"\nshort_bio: "Gone"\nextra: {a: 1}\nhandles:\n  - label: "X"\n    url: "https://example.test/x"\n    note: kept\n',
+    );
+    const loaded = roundTrip(existing, {
+      name: "New",
+      handles: [{ label: "Y", url: "https://example.test/y" }],
+      body: "B\n",
+    });
+    expect(loaded.name).toBe("New");
+    expect(loaded.shortBio).toBeUndefined();
+    expect(loaded.unknownKeys).toEqual(["extra", "handles[0].note"]);
+  });
+
+  test("invalid input is refused with the loadProfile limits", () => {
+    const base = { name: "A", handles: [], body: "" };
+    expect(() => serializeProfile(undefined, { ...base, name: " " })).toThrow("name");
+    expect(() => serializeProfile(undefined, { ...base, name: "a".repeat(101) })).toThrow("100");
+    expect(() => serializeProfile(undefined, { ...base, shortBio: "a".repeat(301) })).toThrow(
+      "300",
+    );
+    expect(() => serializeProfile(undefined, { ...base, longBio: "a".repeat(4001) })).toThrow(
+      "4000",
+    );
+    expect(() =>
+      serializeProfile(undefined, {
+        ...base,
+        handles: [{ label: "L", url: "http://example.test" }],
+      }),
+    ).toThrow("https");
+    expect(() =>
+      serializeProfile(undefined, {
+        ...base,
+        handles: Array.from({ length: 11 }, () => ({ label: "L", url: "https://example.test" })),
+      }),
+    ).toThrow("at most 10");
+  });
+
+  test("an existing file whose front matter is not YAML is refused", () => {
+    expect(() =>
+      serializeProfile("---\nname: [\n---\n", { name: "A", handles: [], body: "" }),
+    ).toThrow("YAML");
   });
 });

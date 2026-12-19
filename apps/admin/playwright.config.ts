@@ -10,6 +10,7 @@ const prodUrl = "postgres://owner_admin:x@prod.invalid:5432/postgres";
 process.env.PW_ADMIN_KEY ??= generateKey();
 export const ADMIN_KEY = process.env.PW_ADMIN_KEY;
 export const TARGET_FILE = join(tmpdir(), "myblog-admin-e2e-target");
+export const CONTENT_ROOT = join(tmpdir(), "myblog-admin-e2e-content");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -42,6 +43,7 @@ export default defineConfig({
     env: {
       ADMIN_KEY,
       ADMIN_TARGET_FILE: TARGET_FILE,
+      ADMIN_CONTENT_ROOT: CONTENT_ROOT,
       DATABASE_URL_OWNER_ADMIN: localUrl,
       PROD_OWNER_ADMIN_URL: prodUrl,
     },
