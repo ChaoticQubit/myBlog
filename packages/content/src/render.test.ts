@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { MAX_SOURCE_CHARS } from "./frontmatter";
 import { RESERVED_IDS, renderEssay, slugify } from "./render";
 
@@ -251,9 +253,9 @@ describe("essay footnotes do not read the homepage order", () => {
     expect(source).not.toMatch(/numbering/);
   });
 
-  test("footnotes keep their own order across renders", () => {
-    const first = renderEssay(SOURCE);
-    const second = renderEssay(SOURCE);
+  test("footnotes keep their own order across renders", async () => {
+    const first = await renderEssay(SOURCE);
+    const second = await renderEssay(SOURCE);
     expect(second).toEqual(first);
     expect(first.footnotes).toEqual(["First.", "Second."]);
   });
