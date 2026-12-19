@@ -44,7 +44,7 @@ reindex_failed=0
 scripts/dev.sh sh -c 'MYBLOG_CONTENT="$1" bun run reindex --target local' sh "$MYBLOG_CONTENT" || reindex_failed=1
 [ "$reindex_failed" -eq 0 ] || echo "preview: the search index was not built; search answers in keyword mode with no results until you rerun bun run reindex --target local" >&2
 echo "building the site (several minutes on a cold start)"
-compose up -d --wait --wait-timeout 1200 web
+compose up -d --force-recreate --wait --wait-timeout 1200 web
 compose up -d --force-recreate admin
 
 tries=0
