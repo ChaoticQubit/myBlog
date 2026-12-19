@@ -116,6 +116,11 @@ const sourceRef = (page: Page) => page.locator('a[data-footnote-ref][href$="fn-r
 const compareRef = (page: Page) => page.locator('a[data-footnote-ref][href$="fn-layouts"]');
 const panel = (page: Page) => page.locator("#note-panel");
 
+async function openEssayReady(page: Page) {
+  await page.goto(ESSAY);
+  await expect(page.locator('[data-notes="enhanced"]')).toBeAttached();
+}
+
 async function boxOf(locator: ReturnType<Page["locator"]>) {
   const box = await locator.boundingBox();
   if (box === null) throw new Error("expected a visible box");
@@ -131,7 +136,7 @@ function overlaps(
 
 test.describe("A10 working footnotes with a mouse", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto(ESSAY);
+    await openEssayReady(page);
   });
 
   test("a source note shows the file, lines, commit, GitHub link and a way back", async ({
@@ -231,7 +236,7 @@ test.describe("A10 working footnotes with a mouse", () => {
 
 test.describe("A10 working footnotes with the keyboard", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto(ESSAY);
+    await openEssayReady(page);
   });
 
   test("Enter opens, Tab reaches the note's links, Escape closes and returns focus", async ({
@@ -271,7 +276,7 @@ test.describe("A10 working footnotes by touch", () => {
   test.use({ hasTouch: true });
 
   test("a tap opens the note and a tap on the close button closes it", async ({ page }) => {
-    await page.goto(ESSAY);
+    await openEssayReady(page);
     await sourceRef(page).tap();
     await expect(panel(page)).toBeVisible();
     const target = await boxOf(sourceRef(page));
