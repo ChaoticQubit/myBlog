@@ -70,6 +70,7 @@ function cspRules(hashes: Hashes) {
 const config: NextConfig = {
   reactStrictMode: true,
   generateBuildId: pinnedBuildId,
+  experimental: { caseSensitiveRoutes: true },
   async headers() {
     const csp = process.env.NODE_ENV === "production" ? cspRules(loadHashes()) : [];
     return [{ source: "/:path*", headers: SECURITY_HEADERS }, ...csp];
