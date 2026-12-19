@@ -203,7 +203,7 @@ test("a request with two Host headers gets 400", async () => {
 });
 
 test("an Origin of null is refused", async () => {
-  expect(await rawRequest("127.0.0.1:4100", "POST", "/target", { Origin: "null" })).toBe(403);
+  expect(await rawRequest("127.0.0.1:4100", "POST", "/connection", { Origin: "null" })).toBe(403);
 });
 
 test.describe("a plain form POST without JavaScript", () => {
@@ -256,21 +256,21 @@ test("a stale tab's write is refused with 409 and the target stays put", async (
   await tabB.getByRole("button", { name: "Switch to prod" }).click();
   await expect(tabB.getByRole("status")).toContainText("PRODUCTION");
 
-  const stale = await request.post("/target", {
+  const stale = await request.post("/connection", {
     headers: { Origin: "http://127.0.0.1:4100" },
     form: { target: "local", displayedTarget: "local" },
   });
   expect(stale.status()).toBe(409);
   expect(readFileSync(TARGET_FILE, "utf8").trim()).toBe("prod");
 
-  const missing = await request.post("/target", {
+  const missing = await request.post("/connection", {
     headers: { Origin: "http://127.0.0.1:4100" },
     form: { target: "local" },
   });
   expect(missing.status()).toBe(400);
 
   const [response] = await Promise.all([
-    tabA.waitForResponse((r) => r.url().endsWith("/target")),
+    tabA.waitForResponse((r) => r.url().endsWith("/connection")),
     tabA.getByRole("button", { name: "Switch to prod" }).click(),
   ]);
   expect(response.status()).toBe(409);
@@ -283,13 +283,19 @@ test.describe("the access key", () => {
 
   test("a request with forged Host and Origin but no cookie is refused", async () => {
     expect(await rawRequest(host, "GET", "/", forged, false)).toBe(403);
-    expect(await rawRequest(host, "POST", "/target", forged, false)).toBe(403);
+    expect(await rawRequest(host, "POST", "/connection", forged, false)).toBe(403);
     expect(readFileSync(TARGET_FILE, "utf8").trim()).toBe("local");
   });
 
   test("a wrong cookie is refused", async () => {
     expect(
-      await rawRequest(host, "POST", "/target", { ...forged, Cookie: "admin_key=wrong" }, false),
+      await rawRequest(
+        host,
+        "POST",
+        "/connection",
+        { ...forged, Cookie: "admin_key=wrong" },
+        false,
+      ),
     ).toBe(403);
   });
 
@@ -361,7 +367,7 @@ test.describe("an invalid target", () => {
       expect(res?.status()).toBe(200);
       await expect(page.getByRole("alert").filter({ hasText: "every write" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Writing" })).toHaveCount(0);
-      const refused = await request.post("/target", {
+      const refused = await request.post("/connection", {
         headers: { Origin: "http://127.0.0.1:4100" },
         form: { target: "prod", displayedTarget: "invalid" },
       });

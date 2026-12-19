@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { SECTIONS } from "../lib/sections.ts";
 import { resolveTarget } from "../lib/target.ts";
 
-export const SWITCH_PATH = "/target";
+export const SWITCH_PATH = "/connection";
 
 /**
  * Wraps one page in the admin frame.
