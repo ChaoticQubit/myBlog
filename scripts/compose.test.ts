@@ -26,6 +26,15 @@ describe("docker-compose.yml", () => {
     expect(run.exitCode).toBe(2);
     expect(run.stderr.toString()).toContain("usage:");
   });
+  test("scripts/preview.sh builds the search index after the migration and before the site", () => {
+    const text = readFileSync(join(import.meta.dir, "preview.sh"), "utf8");
+    const migrate = text.indexOf("bun run db:migrate");
+    const reindex = text.indexOf("bun run reindex --target local");
+    expect(migrate).toBeGreaterThan(-1);
+    expect(reindex).toBeGreaterThan(migrate);
+    expect(text.indexOf("up -d --wait --wait-timeout 1200 web")).toBeGreaterThan(reindex);
+    expect(text).toContain('MYBLOG_CONTENT="$1"');
+  });
   test("every published port in the file is bound to 127.0.0.1", () => {
     for (const [name, service] of Object.entries(compose.services)) {
       for (const port of service.ports ?? []) {
