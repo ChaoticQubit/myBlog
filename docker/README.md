@@ -1,7 +1,7 @@
 # Local preview
 
 `scripts/preview.sh` needs only Docker: it makes `.env` when missing, starts the local database, migrates it, builds and serves the site and starts the admin.
-It prints `site: http://127.0.0.1:3000` and the admin `admin: open http://127.0.0.1:4100/?key=...` line (the key changes on every start).
+It prints `site: http://127.0.0.1:3000` and the admin `admin: open http://admin.localhost:4100/?key=...` line (the key changes on every start).
 The site shows the Sample fixtures; `scripts/preview.sh --real` reads `content/` instead.
 The first run builds both apps and takes several minutes.
 `scripts/preview.sh --stop` stops the site and the admin and keeps every volume.
@@ -99,9 +99,11 @@ Embed call:
 
 Starts the `admin` profile: a production build (`next build && next start`, no dev server endpoints) of the local owner dashboard. The port is published on `127.0.0.1:4100` only. The app inside the container binds `0.0.0.0` so the published port reaches it, and its proxy rejects any `Host` other than `127.0.0.1:4100` or `localhost:4100`, and any request with two `Host` headers.
 
+The admin answers only at `admin.localhost:4100`. A request with Host `127.0.0.1` or `localhost` gets 403, so the key cookie stays host-only on that one name and is never sent to a page on another loopback name or port. Browsers resolve `*.localhost` to loopback without any hosts entry.
+
 Open the dashboard with the URL the server prints on every start, one line in the log:
 
-    admin: open http://127.0.0.1:4100/?key=<64 hex characters>
+    admin: open http://admin.localhost:4100/?key=<64 hex characters>
 
 The key is made at start, kept in memory and changes on every restart. The first GET with the right key sets the `admin_key` session cookie (`HttpOnly`, `SameSite=Strict`, no expiry, so it ends with the browser session) and redirects to the same path without the key. Every other request without that cookie gets 403, so another container or process that forges `Host` and `Origin` cannot read a page or flip the target. After a restart, open the new URL.
 

@@ -58,13 +58,13 @@ echo "admin secret env names: $env_names"
 [ "$env_names" = "DATABASE_URL_OWNER_ADMIN PROD_OWNER_ADMIN_URL " ] || { echo "FAIL: unexpected env" >&2; exit 1; }
 lines=$(docker logs "$admin_id" 2>&1 | grep -c '^admin: open ' || true)
 [ "$lines" = 1 ] || { echo "FAIL: expected exactly one open line in the log, got $lines" >&2; exit 1; }
-key=$(docker logs "$admin_id" 2>&1 | sed -n 's#^admin: open http://127.0.0.1:4100/?key=\([0-9a-f]\{64\}\)$#\1#p')
+key=$(docker logs "$admin_id" 2>&1 | sed -n 's#^admin: open http://admin.localhost:4100/?key=\([0-9a-f]\{64\}\)$#\1#p')
 [ -n "$key" ] || { echo "FAIL: no key line in the log" >&2; exit 1; }
 
 HTTP_PROBE='
     const http = await import("node:http");
     const [method, path, cookie] = process.argv.slice(1);
-    const headers = { Host: "127.0.0.1:4100", Origin: "http://127.0.0.1:4100" };
+    const headers = { Host: "admin.localhost:4100", Origin: "http://admin.localhost:4100" };
     if (cookie) headers.Cookie = cookie;
     const req = http.request({ host: "host.docker.internal", port: 4100, path, method, headers }, (res) => {
       res.resume();

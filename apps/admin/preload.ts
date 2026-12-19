@@ -1,6 +1,6 @@
 import http from "node:http";
 import { generateKey, KEY_ENV } from "./lib/access-key.ts";
-import { ADMIN_PORT } from "./lib/guard.ts";
+import { ADMIN_HOST, ADMIN_PORT } from "./lib/guard.ts";
 import { hasDuplicateHost, SECURITY_HEADERS } from "./lib/request-guard.ts";
 
 type Listener = (req: http.IncomingMessage, res: http.ServerResponse) => void;
@@ -30,6 +30,6 @@ if (!process.env[KEY_ENV]) {
   const key = generateKey();
   process.env[KEY_ENV] = key;
   if (process.argv.some((arg) => arg === "start" || arg === "dev")) {
-    console.log(`admin: open http://127.0.0.1:${ADMIN_PORT}/?key=${key}`);
+    console.log(`admin: open http://${ADMIN_HOST}:${ADMIN_PORT}/?key=${key}`);
   }
 }

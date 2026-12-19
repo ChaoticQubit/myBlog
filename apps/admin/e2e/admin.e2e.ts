@@ -63,14 +63,16 @@ test("a GET with a good Host answers 200 with the security headers", async ({ re
   expect(headers["access-control-allow-origin"]).toBeUndefined();
 });
 
-test("localhost with the port is also accepted", async () => {
-  expect(await rawRequest("localhost:4100")).toBe(200);
+test("the loopback address and plain localhost are refused with 403", async () => {
+  expect(await rawRequest("127.0.0.1:4100")).toBe(403);
+  expect(await rawRequest("localhost:4100")).toBe(403);
+  expect(await rawRequest("other.localhost:4100")).toBe(403);
 });
 
 test("a foreign Host gets 403", async () => {
   expect(await rawRequest("evil.example:4100")).toBe(403);
-  expect(await rawRequest("127.0.0.1")).toBe(403);
-  expect(await rawRequest("127.0.0.1:4101")).toBe(403);
+  expect(await rawRequest("admin.localhost")).toBe(403);
+  expect(await rawRequest("admin.localhost:4101")).toBe(403);
 });
 
 test("a POST with a foreign Origin gets 403", async ({ request }) => {
@@ -85,7 +87,7 @@ test("a POST with no Origin gets 403", async ({ request }) => {
 });
 
 test("a POST with the matching Origin passes the proxy", async ({ request }) => {
-  const res = await request.post("/", { headers: { Origin: "http://127.0.0.1:4100" } });
+  const res = await request.post("/", { headers: { Origin: "http://admin.localhost:4100" } });
   expect(res.status()).not.toBe(403);
 });
 
@@ -176,11 +178,11 @@ test("dev-server endpoints are 403 or 404 behind the good Host too", async () =>
   const cases: [string, string, Record<string, string>][] = [
     ["GET", "/__nextjs_source-map?filename=x", {}],
     ["GET", "/__nextjs_attach-nodejs-inspector", {}],
-    ["POST", "/__nextjs_restart_dev", { Origin: "http://127.0.0.1:4100" }],
-    ["POST", "/_next/mcp", { Origin: "http://127.0.0.1:4100" }],
+    ["POST", "/__nextjs_restart_dev", { Origin: "http://admin.localhost:4100" }],
+    ["POST", "/_next/mcp", { Origin: "http://admin.localhost:4100" }],
   ];
   for (const [method, path, headers] of cases) {
-    expect(await rawRequest("127.0.0.1:4100", method, path, headers)).toBe(404);
+    expect(await rawRequest("admin.localhost:4100", method, path, headers)).toBe(404);
   }
 });
 
@@ -188,7 +190,7 @@ test("a request with two Host headers gets 400", async () => {
   const reply = await new Promise<string>((resolve, reject) => {
     const socket = connect(4100, "127.0.0.1", () => {
       socket.write(
-        `GET / HTTP/1.1\r\nHost: 127.0.0.1:4100\r\nHost: evil.example:4100\r\nCookie: admin_key=${ADMIN_KEY}\r\nConnection: close\r\n\r\n`,
+        `GET / HTTP/1.1\r\nHost: admin.localhost:4100\r\nHost: evil.example:4100\r\nCookie: admin_key=${ADMIN_KEY}\r\nConnection: close\r\n\r\n`,
       );
     });
     let data = "";
@@ -203,12 +205,14 @@ test("a request with two Host headers gets 400", async () => {
 });
 
 test("an Origin of null is refused", async () => {
-  expect(await rawRequest("127.0.0.1:4100", "POST", "/connection", { Origin: "null" })).toBe(403);
+  expect(await rawRequest("admin.localhost:4100", "POST", "/connection", { Origin: "null" })).toBe(
+    403,
+  );
 });
 
 test.describe("a plain form POST without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
-  for (const origin of ["http://127.0.0.1:4100", "http://localhost:4100"]) {
+  for (const origin of ["http://admin.localhost:4100"]) {
     test(`switches the target from ${origin}`, async ({ page }) => {
       await page.goto(`${origin}/writing`);
       await page.getByRole("button", { name: "Switch to prod" }).click();
@@ -257,14 +261,14 @@ test("a stale tab's write is refused with 409 and the target stays put", async (
   await expect(tabB.getByRole("status")).toContainText("PRODUCTION");
 
   const stale = await request.post("/connection", {
-    headers: { Origin: "http://127.0.0.1:4100" },
+    headers: { Origin: "http://admin.localhost:4100" },
     form: { target: "local", displayedTarget: "local" },
   });
   expect(stale.status()).toBe(409);
   expect(readFileSync(TARGET_FILE, "utf8").trim()).toBe("prod");
 
   const missing = await request.post("/connection", {
-    headers: { Origin: "http://127.0.0.1:4100" },
+    headers: { Origin: "http://admin.localhost:4100" },
     form: { target: "local" },
   });
   expect(missing.status()).toBe(400);
@@ -278,8 +282,8 @@ test("a stale tab's write is refused with 409 and the target stays put", async (
 });
 
 test.describe("the access key", () => {
-  const forged = { Origin: "http://127.0.0.1:4100" };
-  const host = "127.0.0.1:4100";
+  const forged = { Origin: "http://admin.localhost:4100" };
+  const host = "admin.localhost:4100";
 
   test("a request with forged Host and Origin but no cookie is refused", async () => {
     expect(await rawRequest(host, "GET", "/", forged, false)).toBe(403);
@@ -308,7 +312,7 @@ test.describe("the access key", () => {
   test("the right key sets an HttpOnly SameSite=Strict session cookie and redirects without it", async () => {
     const res = await fetchNoFollow(`/writing?x=1&key=${ADMIN_KEY}`);
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("http://127.0.0.1:4100/writing?x=1");
+    expect(res.headers.get("location")).toBe("http://admin.localhost:4100/writing?x=1");
     const cookie = res.headers.get("set-cookie") ?? "";
     expect(cookie).toBe(`admin_key=${ADMIN_KEY}; HttpOnly; SameSite=Strict; Path=/`);
     expect(cookie.toLowerCase()).not.toContain("max-age");
@@ -337,7 +341,7 @@ test.describe("the access key", () => {
     const page = await context.newPage();
     expect((await page.goto("/"))?.status()).toBe(403);
     await page.goto(`/?key=${ADMIN_KEY}`);
-    expect(page.url()).toBe("http://127.0.0.1:4100/");
+    expect(page.url()).toBe("http://admin.localhost:4100/");
     await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
     const cookies = await context.cookies();
     expect(cookies.find((c) => c.name === "admin_key")).toMatchObject({
@@ -350,7 +354,7 @@ test.describe("the access key", () => {
 });
 
 async function fetchNoFollow(path: string, authed = false): Promise<Response> {
-  return fetch(`http://127.0.0.1:4100${path}`, {
+  return fetch(`http://admin.localhost:4100${path}`, {
     redirect: "manual",
     headers: authed ? { Cookie: `admin_key=${ADMIN_KEY}` } : {},
   });
@@ -368,7 +372,7 @@ test.describe("an invalid target", () => {
       await expect(page.getByRole("alert").filter({ hasText: "every write" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Writing" })).toHaveCount(0);
       const refused = await request.post("/connection", {
-        headers: { Origin: "http://127.0.0.1:4100" },
+        headers: { Origin: "http://admin.localhost:4100" },
         form: { target: "prod", displayedTarget: "invalid" },
       });
       expect(refused.status()).toBe(400);
@@ -381,7 +385,7 @@ test.describe("an invalid target", () => {
   }
 });
 
-const ORIGIN = { Origin: "http://127.0.0.1:4100" };
+const ORIGIN = { Origin: "http://admin.localhost:4100" };
 const PIN_SHA = "b".repeat(40);
 const PIN_FILE = "fn main() {}\nfn other() {}\nfn third() {}\n";
 
@@ -616,7 +620,7 @@ test.describe("the projects screen", () => {
 
   for (const path of ["/projects/sync", "/projects/curate"]) {
     test(`${path} refuses a stale or missing displayed target`, async ({ request }) => {
-      const origin = { Origin: "http://127.0.0.1:4100" };
+      const origin = { Origin: "http://admin.localhost:4100" };
       const stale = await request.post(path, {
         headers: origin,
         form: { displayedTarget: "prod", login: "fixture-owner", id: "1" },
@@ -638,7 +642,7 @@ test.describe("the projects screen", () => {
 
 test.describe("health and the deploy trigger", () => {
   test.skip(PROD_DB_URL === "", "needs the local stack and E2E_PROD_ADMIN_URL");
-  const origin = { Origin: "http://127.0.0.1:4100" };
+  const origin = { Origin: "http://admin.localhost:4100" };
   let hook: Server;
   let hookCalls = 0;
   let hookStatus = 200;

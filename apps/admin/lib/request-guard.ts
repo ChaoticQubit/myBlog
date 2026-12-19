@@ -1,9 +1,6 @@
-import { ADMIN_PORT } from "./guard.ts";
+import { ADMIN_HOST, ADMIN_PORT } from "./guard.ts";
 
-export const ALLOWED_HOSTS: readonly string[] = [
-  `127.0.0.1:${ADMIN_PORT}`,
-  `localhost:${ADMIN_PORT}`,
-];
+export const ALLOWED_HOSTS: readonly string[] = [`${ADMIN_HOST}:${ADMIN_PORT}`];
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "X-Frame-Options": "DENY",
@@ -16,8 +13,8 @@ export type Verdict = { allowed: true } | { allowed: false; reason: string };
 
 /**
  * Decides whether a request may reach the admin.
- * The Host must be exactly a loopback name with the admin port. Every method other
- * than GET and HEAD must also carry an Origin equal to http:// plus that Host.
+ * The Host must be exactly admin.localhost with the admin port, so the key cookie stays on one
+ * name. Every method other than GET and HEAD must also carry an Origin equal to http:// plus Host.
  */
 export function judgeRequest(method: string, host: string | null, origin: string | null): Verdict {
   if (host === null || !ALLOWED_HOSTS.includes(host)) {

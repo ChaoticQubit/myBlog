@@ -4,15 +4,20 @@ import { hasDuplicateHost, judgeRequest, returnPath, SECURITY_HEADERS } from "./
 const ok = { allowed: true } as const;
 
 describe("judgeRequest", () => {
-  test("GET and HEAD need only a loopback Host", () => {
-    expect(judgeRequest("GET", "127.0.0.1:4100", null)).toEqual(ok);
-    expect(judgeRequest("HEAD", "localhost:4100", null)).toEqual(ok);
+  test("GET and HEAD need only the admin.localhost Host with the admin port", () => {
+    expect(judgeRequest("GET", "admin.localhost:4100", null)).toEqual(ok);
+    expect(judgeRequest("HEAD", "admin.localhost:4100", null)).toEqual(ok);
+  });
+  test("the loopback address and plain localhost are refused so the cookie has one name", () => {
+    for (const host of ["127.0.0.1:4100", "localhost:4100", "other.localhost:4100"]) {
+      expect(judgeRequest("GET", host, null).allowed).toBe(false);
+    }
   });
   test("rejects every other Host", () => {
     for (const host of [
       "evil.example:4100",
-      "127.0.0.1",
-      "127.0.0.1:4101",
+      "admin.localhost",
+      "admin.localhost:4101",
       "[::1]:4100",
       "",
       null,
@@ -21,23 +26,22 @@ describe("judgeRequest", () => {
     }
   });
   test("a write needs an Origin equal to http:// plus the Host", () => {
-    expect(judgeRequest("POST", "127.0.0.1:4100", "http://127.0.0.1:4100")).toEqual(ok);
-    expect(judgeRequest("POST", "localhost:4100", "http://localhost:4100")).toEqual(ok);
+    expect(judgeRequest("POST", "admin.localhost:4100", "http://admin.localhost:4100")).toEqual(ok);
   });
   test("a write with a missing, foreign, null or mismatched Origin is refused", () => {
     for (const origin of [
       null,
       "http://evil.example",
       "null",
-      "http://localhost:4100",
-      "https://127.0.0.1:4100",
+      "http://127.0.0.1:4100",
+      "https://admin.localhost:4100",
     ]) {
-      expect(judgeRequest("POST", "127.0.0.1:4100", origin).allowed).toBe(false);
+      expect(judgeRequest("POST", "admin.localhost:4100", origin).allowed).toBe(false);
     }
   });
   test("PUT, PATCH, DELETE and OPTIONS count as writes", () => {
     for (const method of ["PUT", "PATCH", "DELETE", "OPTIONS", "post"]) {
-      expect(judgeRequest(method, "127.0.0.1:4100", null).allowed).toBe(false);
+      expect(judgeRequest(method, "admin.localhost:4100", null).allowed).toBe(false);
     }
   });
   test("a bad Host loses even with a matching Origin", () => {
@@ -55,15 +59,19 @@ describe("SECURITY_HEADERS", () => {
 
 describe("returnPath", () => {
   test("keeps the path and query of a same-origin Referer", () => {
-    expect(returnPath("http://127.0.0.1:4100/writing?a=1", "127.0.0.1:4100")).toBe("/writing?a=1");
+    expect(returnPath("http://admin.localhost:4100/writing?a=1", "admin.localhost:4100")).toBe(
+      "/writing?a=1",
+    );
   });
   test("falls back to the index for a foreign, missing or malformed Referer", () => {
-    expect(returnPath("http://evil.example/x", "127.0.0.1:4100")).toBe("/");
-    expect(returnPath(null, "127.0.0.1:4100")).toBe("/");
-    expect(returnPath("::::", "127.0.0.1:4100")).toBe("/");
+    expect(returnPath("http://evil.example/x", "admin.localhost:4100")).toBe("/");
+    expect(returnPath(null, "admin.localhost:4100")).toBe("/");
+    expect(returnPath("::::", "admin.localhost:4100")).toBe("/");
   });
   test("never returns a protocol-relative path", () => {
-    expect(returnPath("http://127.0.0.1:4100//evil.example/x", "127.0.0.1:4100")).toBe("/");
+    expect(returnPath("http://admin.localhost:4100//evil.example/x", "admin.localhost:4100")).toBe(
+      "/",
+    );
   });
 });
 
