@@ -308,8 +308,14 @@ function hidden(name: string, value: string): string {
   return `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
 }
 
+function labelled(id: string, label: string, control: string): string {
+  return `<p><label for="${id}">${escapeHtml(label)}</label> ${control}</p>`;
+}
+
 function textarea(form: FormData, name: string, label: string, rows: number): string {
-  return `<p><label>${label} <textarea name="${name}" rows="${rows}">${escapeHtml(field(form, name))}</textarea></label></p>`;
+  const id = `recover-${name}`;
+  const control = `<textarea id="${id}" name="${name}" rows="${rows}" placeholder="${escapeHtml(label)}">${escapeHtml(field(form, name))}</textarea>`;
+  return labelled(id, label, control);
 }
 
 function handleRows(form: FormData): string {
@@ -317,9 +323,10 @@ function handleRows(form: FormData): string {
   const urls = fields(form, "handleUrl");
   const rows = Math.max(labels.length, urls.length);
   return Array.from({ length: rows }, (_, i) => {
-    const label = escapeHtml(labels[i] ?? "");
-    const url = escapeHtml(urls[i] ?? "");
-    return `<p><input name="handleLabel" value="${label}" maxlength="100" aria-label="Handle ${i + 1} label"><input name="handleUrl" value="${url}" maxlength="500" aria-label="Handle ${i + 1} url"></p>`;
+    const n = i + 1;
+    const text = `<input id="recover-handle-label-${n}" name="handleLabel" value="${escapeHtml(labels[i] ?? "")}" maxlength="100" placeholder="GitHub">`;
+    const link = `<input id="recover-handle-url-${n}" name="handleUrl" value="${escapeHtml(urls[i] ?? "")}" maxlength="500" placeholder="https://github.com/your-name">`;
+    return `<fieldset><legend>Handle ${n}</legend>${labelled(`recover-handle-label-${n}`, "Text shown on the site", text)}${labelled(`recover-handle-url-${n}`, "Link", link)}</fieldset>`;
   }).join("");
 }
 
@@ -334,7 +341,12 @@ function contactRows(form: FormData): string {
         (k) => `<option value="${k}"${k === kind ? " selected" : ""}>${k}</option>`,
       ).join("");
       const n = i + 1;
-      return `<p><select name="contactKind" aria-label="Contact ${n} kind">${options}</select><input name="contactLabel" value="${escapeHtml(labels[i] ?? "")}" maxlength="100" aria-label="Contact ${n} label"><input name="contactUrl" value="${escapeHtml(urls[i] ?? "")}" maxlength="500" aria-label="Contact ${n} url"><label><input type="checkbox" name="contactPublic" value="${i}"${flagged.has(String(i)) ? " checked" : ""}> Public</label></p>`;
+      const type = `<select id="recover-contact-kind-${n}" name="contactKind">${options}</select>`;
+      const text = `<input id="recover-contact-label-${n}" name="contactLabel" value="${escapeHtml(labels[i] ?? "")}" maxlength="100" placeholder="GitHub">`;
+      const link = `<input id="recover-contact-url-${n}" name="contactUrl" value="${escapeHtml(urls[i] ?? "")}" maxlength="500" placeholder="https://github.com/your-name">`;
+      const checked = flagged.has(String(i)) ? " checked" : "";
+      const show = `<p><input id="recover-contact-public-${n}" type="checkbox" name="contactPublic" value="${i}"${checked}> <label for="recover-contact-public-${n}">Show on the public Contact page</label></p>`;
+      return `<fieldset><legend>Contact link ${n}</legend>${labelled(`recover-contact-kind-${n}`, "Type", type)}${labelled(`recover-contact-label-${n}`, "Text shown on the site", text)}${labelled(`recover-contact-url-${n}`, "Link", link)}${show}</fieldset>`;
     })
     .join("");
 }
@@ -352,7 +364,8 @@ function recoveryPage(
   committed: readonly ContactLink[],
 ): Response {
   const notice = `The contact links were saved, but the profile text was not saved: ${reason}. Your text is kept below; save again to finish.`;
-  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Profile</title></head><body><main><h1>Profile</h1><p role="alert">${escapeHtml(notice)}</p><form method="post" action="/profile/save">${hidden("displayedTarget", field(form, "displayedTarget"))}${hidden("token", token)}${hidden("linksToken", linksToken(committed))}<p><label>Name <input name="name" value="${escapeHtml(field(form, "name"))}" maxlength="100" required></label></p>${textarea(form, "shortBio", "Short bio", 3)}${textarea(form, "longBio", "Long bio", 4)}${textarea(form, "body", "Body", 8)}<fieldset><legend>Handles</legend>${handleRows(form)}</fieldset><fieldset><legend>Contact links</legend>${contactRows(form)}</fieldset><button type="submit">Save</button></form></main></body></html>`;
+  const name = `<input id="recover-name" name="name" value="${escapeHtml(field(form, "name"))}" maxlength="100" required placeholder="Your full name">`;
+  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Profile</title></head><body><main><h1>Profile</h1><p role="alert">${escapeHtml(notice)}</p><form method="post" action="/profile/save">${hidden("displayedTarget", field(form, "displayedTarget"))}${hidden("token", token)}${hidden("linksToken", linksToken(committed))}${labelled("recover-name", "Name", name)}${textarea(form, "shortBio", "Short bio", 3)}${textarea(form, "longBio", "Long bio", 4)}${textarea(form, "body", "Page body", 8)}<fieldset><legend>Handles</legend>${handleRows(form)}</fieldset><fieldset><legend>Contact links</legend>${contactRows(form)}</fieldset><button type="submit">Save profile</button></form></main></body></html>`;
   return new Response(body, {
     status,
     headers: { "Content-Type": "text/html; charset=utf-8" },

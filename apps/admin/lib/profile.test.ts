@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadProfile } from "@myblog/content/about";
 import { closeAll, connect } from "@myblog/db/client";
+import { unlabelledControls } from "@myblog/ui/lib/label-check";
 import {
   assertPlainPath,
   CONTACT_LOCK_KEY,
@@ -533,6 +534,7 @@ describe("contact links against the real database", () => {
     expect(html).toContain("profile text was not");
     expect(html).toContain("Typed &quot;name&quot; &lt;b&gt;&amp;");
     expect(html).not.toContain("<b>");
+    expect(unlabelledControls(html)).toEqual([]);
     const saved = await readContactLinks(owner);
     expect(saved.length).toBe(2);
     expect(html).toContain(`name="linksToken" value="${linksToken(saved)}"`);
