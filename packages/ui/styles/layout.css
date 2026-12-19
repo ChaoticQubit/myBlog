@@ -31,7 +31,7 @@
   font-weight: 400;
   font-size: var(--text-name);
   line-height: var(--leading-name);
-  letter-spacing: -0.045em;
+  letter-spacing: -0.055em;
   overflow-wrap: anywhere;
 }
 
@@ -51,8 +51,24 @@
 }
 
 .intro-links a {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding-block: var(--space-1);
+  text-decoration: none;
+}
+
+.intro-links a:hover,
+.intro-links a:focus-visible {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+
+.intro-links svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
 }
 
 .intro-links .strong {
@@ -156,7 +172,7 @@
   font-size: var(--text-title);
   line-height: 1.28;
   letter-spacing: -0.025em;
-  text-wrap: pretty;
+  text-wrap: wrap;
 }
 
 .note-name {
@@ -277,7 +293,7 @@
   }
 
   .intro-art {
-    margin-top: var(--space-5);
+    margin: var(--space-5) auto 0;
     max-width: 240px;
   }
 
