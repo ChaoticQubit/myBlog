@@ -15,6 +15,8 @@ type Options = {
 /**
  * Copies the one active résumé PDF to the static output as it is at build time.
  * A stale copy is always removed first, so a withdrawn or absent version never stays public.
+ * Outside production, an unset or unreachable database skips the copy; production and
+ * REQUIRE_DB=1 fail the build instead.
  * The bytes must hash to the digest the database view reports and start with %PDF-.
  */
 export async function publishActivePdf(options: Options): Promise<Outcome> {
@@ -26,7 +28,14 @@ export async function publishActivePdf(options: Options): Promise<Outcome> {
     }
     return "skipped";
   }
-  const rows = await options.readActive();
+  let rows: readonly ActiveRow[];
+  try {
+    rows = await options.readActive();
+  } catch (error) {
+    if (options.env.VERCEL_ENV === "production" || options.env.REQUIRE_DB === "1") throw error;
+    console.warn(`resume-pdf: skipped, the database is not reachable: ${(error as Error).message}`);
+    return "skipped";
+  }
   assert(rows.length <= 1, "the database shows more than one active résumé");
   const row = rows[0];
   if (row === undefined) return "absent";

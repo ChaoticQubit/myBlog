@@ -91,4 +91,21 @@ describe("publishActivePdf", () => {
       }),
     ).rejects.toThrow("DATABASE_URL_WEB_READER");
   });
+  const unreachable = async () => {
+    throw new Error("connect ECONNREFUSED");
+  };
+  test("an unreachable database skips a local build and removes a stale file", async () => {
+    writeFileSync(outFile, "%PDF-1.7\nold\n");
+    expect(await publishActivePdf({ outFile, env: READER, readActive: unreachable })).toBe(
+      "skipped",
+    );
+    expect(existsSync(outFile)).toBe(false);
+  });
+  test("an unreachable database fails a production build and a REQUIRE_DB build", async () => {
+    for (const extra of [{ VERCEL_ENV: "production" }, { REQUIRE_DB: "1" }]) {
+      await expect(
+        publishActivePdf({ outFile, env: { ...READER, ...extra }, readActive: unreachable }),
+      ).rejects.toThrow("ECONNREFUSED");
+    }
+  });
 });
