@@ -10,5 +10,8 @@
   },
   "devDependencies": {
     "@types/bun": "1.4.5"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.23.0"
   }
 }

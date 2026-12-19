@@ -295,6 +295,42 @@ export function projectPassages(project: PublicProject): Passage[] {
   );
 }
 
+export type FactForIndex = {
+  readonly id: number;
+  readonly label: string;
+  readonly body: string;
+  readonly generation: number;
+};
+
+export type FactPassage = Omit<Passage, "sourceType"> & {
+  readonly sourceType: "fact";
+  readonly generation: number;
+};
+
+/**
+ * One passage per approved fact, keyed by source type `fact` and the fact id and stamped with the
+ * fact's own generation, so a later change to the fact makes the stored passage stale at once.
+ */
+export function factPassages(facts: readonly FactForIndex[]): FactPassage[] {
+  return facts.map((fact): FactPassage => {
+    assert.ok(Number.isInteger(fact.id) && fact.id > 0, "a fact id is a positive integer");
+    assert.ok(Number.isInteger(fact.generation) && fact.generation >= 1, "a generation is >= 1");
+    const text = tidy(fact.body);
+    assert.ok(text !== "" && tidy(fact.label) !== "", "a fact passage needs a label and text");
+    return {
+      sourceType: "fact",
+      sourceId: String(fact.id),
+      revision: "",
+      anchor: "",
+      url: "/",
+      title: tidy(fact.label),
+      text: text.slice(0, MAX_PASSAGE_CHARS),
+      publishedOn: null,
+      generation: fact.generation,
+    };
+  });
+}
+
 /** Every passage for the given public sources, with its invariants checked. */
 export async function collectPassages(sources: Sources): Promise<Passage[]> {
   const all: Passage[] = [];

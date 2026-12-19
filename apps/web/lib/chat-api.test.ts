@@ -1,0 +1,223 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import type { ChatProvider } from "@myblog/persona/prompt";
+import { ProviderError } from "@myblog/persona/provider";
+import type { RetrievedRow } from "@myblog/persona/retrieve";
+import {
+  type ChatApiDeps,
+  chatResponse,
+  isKilled,
+  keywordQuery,
+  MAX_BODY_BYTES,
+  visitorKey,
+} from "./chat-api";
+
+const SENTINEL = "ZQ-SECRET-5501";
+const essay: RetrievedRow = {
+  passageId: 1,
+  sourceType: "essay",
+  sourceId: "live",
+  url: "/writing/live",
+  title: "Live essay",
+  passage: "The second process takes the same run id.",
+  method: "fulltext",
+  score: 1,
+  generation: 1,
+};
+
+type Spy = { budget: string[]; provided: number; signals: (AbortSignal | undefined)[] };
+
+function setup(over: Partial<ChatApiDeps> = {}, answer?: ChatProvider["answer"]) {
+  const spy: Spy = { budget: [], provided: 0, signals: [] };
+  const provider: ChatProvider = {
+    answer:
+      answer ??
+      (async (input, call) => {
+        spy.provided += 1;
+        spy.signals.push(call?.signal);
+        return { text: "Same run id.", citations: [input.passages[0]?.id ?? "none"] };
+      }),
+  };
+  const deps: ChatApiDeps = {
+    killed: false,
+    provider,
+    aiEnabled: async () => true,
+    takeBudget: async (visitor) => {
+      spy.budget.push(visitor);
+      return true;
+    },
+    chat: {
+      retrieve: async () => [essay],
+      facts: async () => new Map(),
+      persona: async () => ({ voice: "plain", boundaries: "", styleExamples: [] }),
+      allow: () => true,
+      now: () => new Date("2026-06-01T00:00:00Z"),
+    },
+    host: "x.test",
+    ...over,
+  };
+  return { deps, spy };
+}
+
+const post = (body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) =>
+  new Request("http://x.test/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.9", ...headers },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  });
+
+let quiet: ReturnType<typeof spyOn>;
+beforeAll(() => {
+  quiet = spyOn(console, "error").mockImplementation(() => {});
+});
+afterAll(() => quiet.mockRestore());
+
+const ask = { question: "How does the worker restart?" };
+
+describe("a good request", () => {
+  test("answers with text and resolved citations, never cached", async () => {
+    const { deps, spy } = setup();
+    const res = await chatResponse(post(ask), deps);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.json()).toEqual({
+      kind: "answer",
+      text: "Same run id.",
+      citations: [{ id: "s1", label: "Live essay", url: "/writing/live" }],
+    });
+    expect(spy.budget.length).toBe(1);
+    expect(spy.budget[0]).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(spy.budget[0]).not.toContain("203");
+  });
+
+  test("weak evidence abstains with a Contact link and no model call", async () => {
+    const { deps, spy } = setup({ chat: { ...setup().deps.chat, retrieve: async () => [] } });
+    const body = await (await chatResponse(post(ask), deps)).json();
+    expect(body).toMatchObject({ kind: "abstain", links: [{ label: "Contact", url: "/contact" }] });
+    expect(spy.provided).toBe(0);
+  });
+});
+
+describe("A15 recovery states", () => {
+  test("the kill switch, a missing key and the settings flag each answer 503 before any budget", async () => {
+    for (const over of [
+      { killed: true },
+      { provider: null },
+      { aiEnabled: async () => false },
+    ] as Partial<ChatApiDeps>[]) {
+      const { deps, spy } = setup(over);
+      const res = await chatResponse(post(ask), deps);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "unavailable" });
+      expect(spy.budget.length).toBe(0);
+      expect(spy.provided).toBe(0);
+    }
+  });
+
+  test("an exhausted budget is a 429 with Retry-After and no model call", async () => {
+    const { deps, spy } = setup({ takeBudget: async () => false });
+    const res = await chatResponse(post(ask), deps);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("300");
+    expect(await res.json()).toEqual({ error: "rate_limited" });
+    expect(spy.provided).toBe(0);
+  });
+
+  test("a provider timeout is a 504 and any other failure a bare 503", async () => {
+    const slow = setup({}, async () => {
+      throw new ProviderError("timeout");
+    });
+    expect((await chatResponse(post(ask), slow.deps)).status).toBe(504);
+    const odd = setup({}, async () => {
+      throw new Error(`sk-ant-key ${SENTINEL}`);
+    });
+    const res = await chatResponse(post(ask), odd.deps);
+    expect(res.status).toBe(503);
+    expect(await res.text()).toBe('{"error":"unavailable"}');
+  });
+
+  test("a visitor who disconnects cancels the model call", async () => {
+    const controller = new AbortController();
+    const { deps, spy } = setup();
+    await chatResponse(post(ask, {}, controller.signal), deps);
+    controller.abort();
+    expect(spy.signals[0]?.aborted).toBe(true);
+  });
+
+  test("a database failure is a bare 503 that logs only the error name", async () => {
+    const { deps } = setup({
+      takeBudget: async () => {
+        throw new Error(`connection to ${SENTINEL} failed`);
+      },
+    });
+    const logs: string[] = [];
+    quiet.mockImplementation((...args: unknown[]) => logs.push(args.join(" ")));
+    const res = await chatResponse(post(ask), deps);
+    quiet.mockImplementation(() => {});
+    expect(res.status).toBe(503);
+    expect(logs.join("\n")).not.toContain(SENTINEL);
+  });
+});
+
+describe("the request boundary", () => {
+  test("bad bodies are a 400 and never reach the budget", async () => {
+    const bodies: [unknown, Record<string, string>?][] = [
+      ["not json"],
+      [{ question: "" }],
+      [{ question: "q", system: "evil" }],
+      [{ question: "x".repeat(2001) }],
+      [
+        {
+          question: "q",
+          history: Array.from({ length: 7 }, () => ({ role: "visitor", text: "t" })),
+        },
+      ],
+      [{ question: "q", pad: "x".repeat(MAX_BODY_BYTES) }],
+      [JSON.stringify(ask), { "content-type": "text/plain" }],
+    ];
+    for (const [body, headers] of bodies) {
+      const { deps, spy } = setup();
+      const res = await chatResponse(post(body, headers), deps);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "bad_request" });
+      expect(spy.budget.length).toBe(0);
+    }
+  });
+
+  test("a request from another origin is a 403", async () => {
+    const { deps } = setup();
+    const res = await chatResponse(post(ask, { origin: "https://evil.example" }), deps);
+    expect(res.status).toBe(403);
+    const ok = await chatResponse(post(ask, { origin: "http://x.test" }), deps);
+    expect(ok.status).toBe(200);
+  });
+});
+
+describe("helpers", () => {
+  test("the visitor key is stable, salted and holds no address", () => {
+    const a = visitorKey(post(ask), "salt");
+    expect(a).toBe(visitorKey(post(ask), "salt"));
+    expect(a).not.toBe(visitorKey(post(ask), "other"));
+    expect(a).not.toBe(visitorKey(post(ask, { "x-forwarded-for": "198.51.100.1" }), "salt"));
+    expect(visitorKey(new Request("http://x.test", { method: "POST" }), "")).toMatch(/^[\w-]{32}$/);
+  });
+
+  test("the kill switch reads AI_DISABLED", () => {
+    expect(
+      [undefined, "", "0", "false", " FALSE "].map((v) => isKilled({ AI_DISABLED: v })),
+    ).toEqual([false, false, false, false, false]);
+    expect(["1", "true", "yes"].map((v) => isKilled({ AI_DISABLED: v }))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  test("a long question becomes an OR query of its content words", () => {
+    expect(keywordQuery("How does the worker restart after a crash?")).toBe(
+      "worker or restart or after or crash",
+    );
+    expect(keywordQuery("?? !!")).toBe("");
+  });
+});
