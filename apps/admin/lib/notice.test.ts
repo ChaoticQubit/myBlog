@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  deployNote,
   NOTICES,
   noticeQuery,
   noticeText,
@@ -17,7 +18,6 @@ describe("savedKey", () => {
     expect(savedKey("database", "prod", "scheduled")).toBe("saved-database-scheduled");
     expect(savedKey("database", "prod", "coalesced")).toBe("saved-database-scheduled");
     expect(savedKey("database", "prod", "failed")).toBe("saved-database-failed");
-    expect(savedKey("database", "prod", "manual")).toBe("saved-database-manual");
   });
 
   test("a file save and a live save have their own keys", () => {
@@ -26,8 +26,29 @@ describe("savedKey", () => {
     expect(savedKey("live", "prod")).toBe("saved-live-prod");
   });
 
+  test("a prod database save without a deploy result trips the invariant", () => {
+    expect(() => savedKey("database", "prod")).toThrow();
+  });
+
   test("a target that is not resolved trips the invariant", () => {
     expect(() => savedKey("database", "invalid" as "local")).toThrow();
+  });
+});
+
+describe("deployNote", () => {
+  test("a started deploy and a failed one are reported, a local save says nothing", () => {
+    expect(deployNote("scheduled")).toContain("starts automatically");
+    expect(deployNote("coalesced")).toContain("starts automatically");
+    expect(deployNote("failed")).toContain("could not be started");
+    expect(deployNote("local")).toBeUndefined();
+  });
+
+  test("no saved notice says that saving does not start a deploy", () => {
+    for (const text of Object.values(NOTICES)) expect(text).not.toContain("does not start");
+  });
+
+  test("a résumé activation carries the deploy note", () => {
+    expect(noticeText("activated", deployNote("scheduled"), {})).toContain("starts automatically");
   });
 });
 

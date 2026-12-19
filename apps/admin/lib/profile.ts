@@ -23,7 +23,8 @@ import {
 } from "@myblog/content/about";
 import { FrontMatterError } from "@myblog/content/frontmatter";
 import type { Connection } from "@myblog/db/client";
-import { redirectWithNotice, savedKey } from "./notice.ts";
+import { afterPublicSave, type NotifyResult } from "./deploy.ts";
+import { deployNote, redirectWithNotice, savedKey } from "./notice.ts";
 import { judgeRequest } from "./request-guard.ts";
 import {
   checkDisplayedTarget,
@@ -373,6 +374,11 @@ function recoveryPage(
   });
 }
 
+function linksNote(target: "local" | "prod", deploy: NotifyResult | undefined): string {
+  const stored = "The contact links are stored in the database and appear in the same build.";
+  const note = deploy === undefined ? undefined : deployNote(deploy);
+  return target === "prod" && note !== undefined ? `${stored} ${note}` : stored;
+}
 function tryResolve(env: Env): Resolved | undefined {
   try {
     return resolveTarget(env);
@@ -405,6 +411,7 @@ export async function handleProfileSave(
   if (check === "stale") return refuse(409, "the target changed since this page was shown");
   if (resolved === undefined) return refuse(400, "the admin target cannot be resolved");
   let committed: readonly ContactLink[] | undefined;
+  let deploy: NotifyResult | undefined;
   try {
     const root = contentRoot(env);
     assertPlainPath(root);
@@ -432,6 +439,7 @@ export async function handleProfileSave(
     if (seen !== "") {
       await replaceContactLinks(connectResolved(resolved, env), links, seen);
       committed = links;
+      deploy = afterPublicSave(resolved);
     }
     const current = fileToken(file);
     if (token !== current) {
@@ -458,8 +466,6 @@ export async function handleProfileSave(
     request,
     "/profile",
     savedKey("file", resolved.target),
-    committed === undefined
-      ? undefined
-      : "The contact links are stored in the database and appear in the same build.",
+    committed === undefined ? undefined : linksNote(resolved.target, deploy),
   );
 }

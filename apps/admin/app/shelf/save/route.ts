@@ -1,3 +1,4 @@
+import { afterPublicSave } from "../../../lib/deploy.ts";
 import { redirectWithNotice, savedKey } from "../../../lib/notice.ts";
 import { saveMedia } from "../../../lib/shelf.ts";
 import { connectResolved } from "../../../lib/target.ts";
@@ -53,9 +54,6 @@ export async function POST(request: Request): Promise<Response> {
   if (!result.ok) {
     return redirectWithNotice(request, "/shelf", "failed", result.reason);
   }
-  return redirectWithNotice(
-    request,
-    "/shelf",
-    savedKey("database", gated.resolved.target, "manual"),
-  );
+  const deploy = afterPublicSave(gated.resolved);
+  return redirectWithNotice(request, "/shelf", savedKey("database", gated.resolved.target, deploy));
 }

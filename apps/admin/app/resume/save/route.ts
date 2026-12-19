@@ -1,3 +1,5 @@
+import { afterPublicSave } from "../../../lib/deploy.ts";
+import { deployNote } from "../../../lib/notice.ts";
 import { judgeForm } from "../../../lib/resume-request.ts";
 import { activateVersion, deleteVersion, uploadVersion } from "../../../lib/resume-store.ts";
 import {
@@ -39,7 +41,8 @@ function back(request: Request, status: Status, detail?: string): Response {
  * inactive one. The proxy has already checked Host, Origin and the access key. Before any
  * body byte is read, the target must resolve and the headers must declare a form of a
  * bounded length; the displayed target in the body is checked right after it is parsed and
- * before the file or the database is touched.
+ * before the file or the database is touched. Only an activation changes the public site, so
+ * only it asks for a deploy, and only on prod.
  */
 export async function POST(request: Request): Promise<Response> {
   if (currentTarget() === "invalid") return refuse(409, "the admin target cannot be resolved");
@@ -58,7 +61,8 @@ export async function POST(request: Request): Promise<Response> {
   if (check === "invalid") return refuse(400, "missing displayed target");
   if (check === "stale") return refuse(409, "the target changed since this page was shown");
   const intent = form.get("intent");
-  const connection = connectResolved(resolveTarget());
+  const resolved = resolveTarget();
+  const connection = connectResolved(resolved);
   if (intent === "upload") {
     const file = form.get("file");
     if (!(file instanceof File)) return refuse(400, "a PDF file is required");
@@ -73,7 +77,11 @@ export async function POST(request: Request): Promise<Response> {
     const raw = form.get("id");
     const id = typeof raw === "string" && /^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : 0;
     if (id === 0) return refuse(400, "a version id is required");
-    if (intent === "activate") return back(request, await activateVersion(connection.sql, id));
+    if (intent === "activate") {
+      const status = await activateVersion(connection.sql, id);
+      if (status !== "activated") return back(request, status);
+      return back(request, status, deployNote(afterPublicSave(resolved)));
+    }
     return back(request, await deleteVersion(connection.sql, id));
   }
   return refuse(400, "unknown intent");
