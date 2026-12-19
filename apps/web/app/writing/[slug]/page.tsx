@@ -37,6 +37,17 @@ export async function generateMetadata({ params }: { params: Promise<Params> }) 
   return { title: essay.front.title, description: essay.front.summary };
 }
 
+const DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+function formatDate(iso: string): string {
+  return DATE_FORMAT.format(new Date(`${iso}T00:00:00Z`));
+}
+
 function toSources(essay: ParsedEssay): SessionSource[] {
   return essay.front.session.sources.map((pin) => ({
     label: pin.label,
@@ -63,6 +74,11 @@ export default async function EssayPage({ params }: { params: Promise<Params> })
     <article id="essay" className="reading" data-focus="context">
       <header className="reading-head">
         <h1 className="reading-title">{front.title}</h1>
+        {date ? (
+          <p className="reading-date">
+            <time dateTime={date}>{formatDate(date)}</time>
+          </p>
+        ) : null}
         <p className="reading-summary">{front.summary}</p>
         <div className="reading-tools">
           <a className="session-jump" href="#session">

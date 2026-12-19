@@ -53,6 +53,7 @@ export function EssayList({ essays, numbers, targets }: Props) {
           const number = referenceNumber(numbers, essay.projectSlug);
           const target = targets.find((t) => t.slug === essay.projectSlug);
           const [head, last] = splitLastWord(essay.title);
+          const referenced = number !== undefined && target !== undefined;
           return (
             <li key={essay.slug} className="essay">
               <p className="essay-meta">
@@ -61,8 +62,8 @@ export function EssayList({ essays, numbers, targets }: Props) {
               </p>
               <h3 className="essay-title">
                 <Link className="essay-link" href={`/writing/${essay.slug}`}>
-                  {head}
-                  <span className="keep">{last}</span>
+                  {referenced ? head : essay.title}
+                  {referenced ? <span className="keep">{last}</span> : null}
                 </Link>
                 {number !== undefined && target ? (
                   <>

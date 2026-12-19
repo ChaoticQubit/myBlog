@@ -127,6 +127,13 @@
   color: var(--ink);
 }
 
+.reading-date {
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .reading-summary {
   margin: var(--space-3) 0 0;
   font-family: var(--font-serif);
@@ -377,5 +384,33 @@
 @media (max-width: 690px) {
   .prose {
     font-size: 1.1875rem;
+  }
+}
+
+@media (max-width: 690px) {
+  .site-header .bar {
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .site-header .brand {
+    margin-right: auto;
+  }
+
+  .site-header .controls {
+    display: contents;
+  }
+
+  .site-header nav {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  .site-header .icon-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
