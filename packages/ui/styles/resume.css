@@ -1,0 +1,35 @@
+.resume-download {
+  margin-top: 0.75rem;
+}
+
+.resume-section {
+  margin-top: 2rem;
+}
+
+.resume-list,
+.resume-evidence {
+  list-style: none;
+  padding: 0;
+}
+
+.resume-entry {
+  margin-top: 1rem;
+}
+
+.resume-org,
+.resume-span {
+  color: var(--muted, inherit);
+  margin: 0;
+}
+
+.resume-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@media print {
+  .resume-download {
+    display: none;
+  }
+}

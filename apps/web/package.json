@@ -4,13 +4,14 @@
   "type": "module",
   "scripts": {
     "dev": "bun --bun next dev",
-    "build": "bun --bun next build && bun scripts/csp-hashes.ts write && bun --bun next build && bun scripts/csp-hashes.ts verify",
+    "build": "bun scripts/resume-pdf.ts && bun --bun next build && bun scripts/csp-hashes.ts write && bun --bun next build && bun scripts/csp-hashes.ts verify",
     "start": "bun --bun next start",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "@myblog/content": "workspace:*",
+    "@myblog/db": "workspace:*",
     "@myblog/ui": "workspace:*",
     "next": "16.5.3",
     "react": "19.3.1",
