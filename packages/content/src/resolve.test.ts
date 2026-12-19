@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { parsePin, type Sha, type SourcePin } from "./pin";
 import { resolveRef, verifyPin } from "./resolve";
 
@@ -7,6 +8,7 @@ const NEW = "b".repeat(40) as Sha;
 const BLOB = "c".repeat(40);
 const CODE = ["one", "two", "three", "four", "five"].join("\n");
 const README = "# Title\n\nsecond\nthird\n";
+const REPO_ID = 4242;
 const UNICODE_PATH = "docs/caf\u00e9/\u65e5\u672c\u8a9e.txt";
 
 type Files = Record<string, string | Uint8Array>;
@@ -16,6 +18,9 @@ type Fake = {
   blobs: Set<string>;
   failContents: number | "hang" | null;
   failCommit: number | "hang" | null;
+  repo: { id: number; private: boolean; visibility: string; default_branch: string };
+  offDefault: Set<string>;
+  shaOverride: Record<string, string>;
   seen: { url: string; authorization: string | null }[];
 };
 
@@ -25,8 +30,15 @@ const fake: Fake = {
   blobs: new Set(),
   failContents: null,
   failCommit: null,
+  repo: { id: REPO_ID, private: false, visibility: "public", default_branch: "main" },
+  offDefault: new Set(),
+  shaOverride: {},
   seen: [],
 };
+
+function blobSha(bytes: Uint8Array): string {
+  return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+}
 
 function reset(): void {
   fake.commits = {
@@ -45,6 +57,9 @@ function reset(): void {
   fake.blobs = new Set([BLOB]);
   fake.failContents = null;
   fake.failCommit = null;
+  fake.repo = { id: REPO_ID, private: false, visibility: "public", default_branch: "main" };
+  fake.offDefault = new Set();
+  fake.shaOverride = {};
   fake.seen = [];
 }
 
@@ -84,6 +99,7 @@ function contentsRoute(path: string, ref: string): Response | Promise<Response> 
   }
   return json({
     type: "file",
+    sha: fake.shaOverride[path] ?? blobSha(bytes),
     size: bytes.length,
     encoding: "base64",
     content: Buffer.from(bytes).toString("base64"),
@@ -103,6 +119,15 @@ beforeAll(() => {
         authorization: request.headers.get("authorization"),
       });
       const url = new URL(request.url);
+      if (/^\/repos\/[^/]+\/[^/]+$/.test(url.pathname)) return json(fake.repo);
+      const compare = /^\/repos\/[^/]+\/[^/]+\/compare\/(.+)\.\.\.(.+)$/.exec(url.pathname);
+      if (compare !== null) {
+        const head = decodeURIComponent(compare[2] ?? "");
+        if (fake.offDefault.has(head)) return json({ status: "diverged" });
+        return json({
+          status: head === fake.refs[fake.repo.default_branch] ? "identical" : "behind",
+        });
+      }
       const commit = /^\/repos\/([^/]+)\/([^/]+)\/commits\/(.+)$/.exec(url.pathname);
       if (commit !== null) return commitRoute(decodeURIComponent(commit[3] ?? ""));
       const contents = /^\/repos\/([^/]+)\/([^/]+)\/contents\/(.+)$/.exec(url.pathname);
@@ -143,6 +168,7 @@ describe("resolveRef", () => {
     expect(await resolveRef("octo", "repo", "main", options())).toEqual({
       status: "resolved",
       sha: NEW,
+      repositoryId: REPO_ID,
     });
   });
 
@@ -150,9 +176,10 @@ describe("resolveRef", () => {
     expect(await resolveRef("octo", "repo", "heads/feat/x", options())).toEqual({
       status: "resolved",
       sha: OLD,
+      repositoryId: REPO_ID,
     });
-    const path = new URL(fake.seen.at(-1)?.url ?? "").pathname;
-    expect(path).toBe("/repos/octo/repo/commits/heads/feat/x");
+    const paths = fake.seen.map((r) => new URL(r.url).pathname);
+    expect(paths).toContain("/repos/octo/repo/commits/heads/feat/x");
   });
 
   test("rejects a bare slashy name and traversal as ambiguous", async () => {
@@ -167,10 +194,12 @@ describe("resolveRef", () => {
     expect(await resolveRef("octo", "repo", "tags/v1", options())).toEqual({
       status: "resolved",
       sha: OLD,
+      repositoryId: REPO_ID,
     });
     expect(await resolveRef("octo", "repo", OLD, options())).toEqual({
       status: "resolved",
       sha: OLD,
+      repositoryId: REPO_ID,
     });
   });
 
@@ -192,6 +221,7 @@ describe("verifyPin", () => {
     expect(out.status).toBe("verified");
     if (out.status !== "verified") return;
     expect(out.commit).toBe(OLD);
+    expect(out.repositoryId).toBe(REPO_ID);
     expect(out.lineCount).toBe(5);
     expect(out.url).toBe(`https://github.com/octo/repo/blob/${OLD}/src/code.rs#L2-L4`);
   });
@@ -269,7 +299,7 @@ describe("verifyPin", () => {
 
   test("a branch that moved does not change a captured pin", async () => {
     const moved = await resolveRef("octo", "repo", "main", options());
-    expect(moved).toEqual({ status: "resolved", sha: NEW });
+    expect(moved).toEqual({ status: "resolved", sha: NEW, repositoryId: REPO_ID });
     const out = await verifyPin(pin(), options());
     expect(out.status).toBe("verified");
     if (out.status === "verified") expect(out.commit).toBe(OLD);
@@ -282,6 +312,56 @@ describe("verifyPin", () => {
     const out = await verifyPin(pin(), options());
     expect(out.status).toBe("unavailable");
     expect(fake.seen.some((r) => r.url.includes("ref=main"))).toBe(false);
+  });
+});
+
+describe("repository provenance", () => {
+  const FORK = "d".repeat(40) as Sha;
+
+  test("a commit that exists only in a fork is invalid", async () => {
+    fake.commits[FORK] = { "src/code.rs": CODE };
+    fake.offDefault.add(FORK);
+    const out = await verifyPin(pin({ commit: FORK }), options());
+    expect(out).toEqual({ status: "invalid", reason: "commit not on the default branch" });
+  });
+
+  test("a commit on a non-default branch is invalid, also through resolveRef", async () => {
+    fake.offDefault.add(OLD);
+    fake.refs[OLD.slice(0, 7)] = OLD;
+    expect((await verifyPin(pin(), options())).status).toBe("invalid");
+    expect((await resolveRef("octo", "repo", "heads/feat/x", options())).status).toBe("invalid");
+    expect((await resolveRef("octo", "repo", OLD.slice(0, 7), options())).status).toBe("invalid");
+  });
+
+  test("the compare call names the default branch and the commit", async () => {
+    fake.repo.default_branch = "release/1.x";
+    fake.refs["release/1.x"] = NEW;
+    await verifyPin(pin(), options());
+    const paths = fake.seen.map((r) => new URL(r.url).pathname);
+    expect(paths).toContain(`/repos/octo/repo/compare/release/1.x...${OLD}`);
+  });
+
+  test("a private repository is invalid, even with a token", async () => {
+    fake.repo.private = true;
+    fake.repo.visibility = "private";
+    const out = await verifyPin(pin(), { ...options(), token: "ghp_secret" });
+    expect(out).toEqual({ status: "invalid", reason: "repository is not public" });
+    fake.repo = { ...fake.repo, private: false, visibility: "internal" };
+    expect((await verifyPin(pin(), options())).status).toBe("invalid");
+  });
+
+  test("a repository response without an id or default branch is unavailable", async () => {
+    fake.repo = { ...fake.repo, id: 0 };
+    expect((await verifyPin(pin(), options())).status).toBe("unavailable");
+    fake.repo = { ...fake.repo, id: REPO_ID, default_branch: "" };
+    expect((await verifyPin(pin(), options())).status).toBe("unavailable");
+  });
+
+  test("a symlink, whose body is the target under the link blob sha, is invalid", async () => {
+    fake.commits[OLD] = { ...fake.commits[OLD], "link.rs": CODE };
+    fake.shaOverride["link.rs"] = blobSha(new TextEncoder().encode("src/code.rs"));
+    const out = await verifyPin(pin({ path: "link.rs", lines: undefined }), options());
+    expect(out).toEqual({ status: "invalid", reason: "path is not a regular file" });
   });
 });
 
@@ -330,15 +410,44 @@ describe("unavailable sources never throw", () => {
 });
 
 describe("transport rules", () => {
-  test("sends the token only when given and never in a reason", async () => {
+  test("never sends a token to a loopback base, given or from the environment", async () => {
     await verifyPin(pin(), { ...options(), token: "ghp_secret" });
-    expect(fake.seen.every((r) => r.authorization === "Bearer ghp_secret")).toBe(true);
-    fake.seen = [];
-    await verifyPin(pin(), { ...options(), token: "" });
+    expect(fake.seen.length).toBeGreaterThan(0);
     expect(fake.seen.every((r) => r.authorization === null)).toBe(true);
-    fake.failContents = 403;
-    const out = await verifyPin(pin(), { ...options(), token: "ghp_secret" });
-    if (out.status !== "verified") expect(out.reason).not.toContain("ghp_secret");
+    const saved = process.env.GITHUB_TOKEN;
+    process.env.GITHUB_TOKEN = "ENV-TOKEN-VALUE";
+    try {
+      fake.seen = [];
+      await verifyPin(pin(), options());
+      expect(fake.seen.every((r) => r.authorization === null)).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = saved;
+    }
+  });
+
+  test("sends the token to api.github.com only, and never in a reason", async () => {
+    const realFetch = globalThis.fetch;
+    const sent: { url: string; authorization: string | null }[] = [];
+    globalThis.fetch = (async (input: Request | string | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      sent.push({ url: String(input), authorization: headers.get("authorization") });
+      return new Response("{}", { status: 403 });
+    }) as typeof fetch;
+    try {
+      const out = await verifyPin(pin(), { token: "ghp_secret", timeoutMs: 400 });
+      expect(sent.length).toBeGreaterThan(0);
+      for (const call of sent) {
+        expect(call.url.startsWith("https://api.github.com/")).toBe(true);
+        expect(call.authorization).toBe("Bearer ghp_secret");
+      }
+      if (out.status !== "verified") expect(out.reason).not.toContain("ghp_secret");
+      sent.length = 0;
+      await verifyPin(pin(), { token: "", timeoutMs: 400 });
+      expect(sent.every((c) => c.authorization === null)).toBe(true);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 
   test("refuses a base URL that is not api.github.com or loopback", async () => {
@@ -385,5 +494,41 @@ describe.skipIf(process.env.PINS_LIVE !== "1")("live GitHub", () => {
     const out = await verifyPin(live);
     console.log(JSON.stringify(out));
     expect(out.status).toBe("verified");
+    if (out.status === "verified") expect(out.repositoryId).toBeGreaterThan(0);
+  }, 30_000);
+
+  test("rejects a fork-only commit named under the upstream repository", async () => {
+    const forkOnly = parsePin({
+      id: "fork",
+      owner: "octocat",
+      repo: "Spoon-Knife",
+      commit: "09ddfda7218b65386569afa48546b7dbd0b0fa0b",
+      path: "t.txt",
+      lines: { start: 1, end: 1 },
+      label: "fork commit",
+      primary: false,
+    });
+    const out = await verifyPin(forkOnly);
+    console.log(JSON.stringify(out));
+    expect(out.status).toBe("invalid");
+    const short = await resolveRef("octocat", "Spoon-Knife", "09ddfda");
+    console.log(JSON.stringify(short));
+    expect(short.status).toBe("invalid");
+  }, 30_000);
+
+  test("rejects a symlink path", async () => {
+    const link = parsePin({
+      id: "link",
+      owner: "python",
+      repo: "cpython",
+      commit: "15127ca74f5ccb458382a539979896c88fc92340",
+      path: "Misc/mypy/token.py",
+      lines: { start: 60, end: 70 },
+      label: "symlink",
+      primary: false,
+    });
+    const out = await verifyPin(link);
+    console.log(JSON.stringify(out));
+    expect(out.status).toBe("invalid");
   }, 30_000);
 });

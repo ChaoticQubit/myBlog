@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { isValidRange, parsePin, pinUrl, type Sha, type SourcePin } from "./pin";
 
 export const GITHUB_API = "https://api.github.com";
 export const MAX_FILE_BYTES = 1_000_000;
 export const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 2_000_000;
+const MAX_COMPARE_BYTES = 16_000_000;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const SEGMENT_PATTERN = /^[A-Za-z0-9._+@-]{1,100}$/;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -17,12 +19,16 @@ export type PinClientOptions = {
 
 export type Unavailable = { readonly status: "unavailable"; readonly reason: string };
 export type Invalid = { readonly status: "invalid"; readonly reason: string };
-export type RefOutcome = { readonly status: "resolved"; readonly sha: Sha } | Unavailable | Invalid;
+export type RefOutcome =
+  | { readonly status: "resolved"; readonly sha: Sha; readonly repositoryId: number }
+  | Unavailable
+  | Invalid;
 export type PinOutcome =
   | {
       readonly status: "verified";
       readonly pin: SourcePin;
       readonly commit: Sha;
+      readonly repositoryId: number;
       readonly lineCount: number;
       readonly url: string;
       readonly verifiedAt: string;
@@ -63,7 +69,7 @@ function tokenOf(options: PinClientOptions): string {
   return options.token ?? process.env.GITHUB_TOKEN ?? "";
 }
 
-async function readBounded(response: Response): Promise<Uint8Array | null> {
+async function readBounded(response: Response, limit: number): Promise<Uint8Array | null> {
   const reader = response.body?.getReader();
   if (reader === undefined) return new Uint8Array();
   const chunks: Uint8Array[] = [];
@@ -72,7 +78,7 @@ async function readBounded(response: Response): Promise<Uint8Array | null> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.length;
-    if (total > MAX_RESPONSE_BYTES) {
+    if (total > limit) {
       await reader.cancel();
       return null;
     }
@@ -81,7 +87,11 @@ async function readBounded(response: Response): Promise<Uint8Array | null> {
   return Buffer.concat(chunks);
 }
 
-async function getJson(url: string, options: PinClientOptions): Promise<Fetched> {
+async function getJson(
+  url: string,
+  options: PinClientOptions,
+  limit: number = MAX_RESPONSE_BYTES,
+): Promise<Fetched> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   assert.ok(timeoutMs > 0 && Number.isFinite(timeoutMs), "timeout must be a positive number");
   const headers: Record<string, string> = {
@@ -89,7 +99,7 @@ async function getJson(url: string, options: PinClientOptions): Promise<Fetched>
     "x-github-api-version": "2022-11-28",
     "user-agent": "myblog-pin-check",
   };
-  const token = tokenOf(options);
+  const token = new URL(url).origin === GITHUB_API ? tokenOf(options) : "";
   if (token !== "") headers.authorization = `Bearer ${token}`;
   const signal = AbortSignal.timeout(timeoutMs);
   try {
@@ -98,7 +108,7 @@ async function getJson(url: string, options: PinClientOptions): Promise<Fetched>
       await response.body?.cancel();
       return { kind: "status", code: response.status };
     }
-    const bytes = await readBounded(response);
+    const bytes = await readBounded(response, limit);
     if (bytes === null) return { kind: "failed", outcome: invalid("response is too large") };
     try {
       return { kind: "ok", body: JSON.parse(new TextDecoder().decode(bytes)) };
@@ -151,10 +161,75 @@ function refProblem(ref: string): string | null {
   return null;
 }
 
+function branchPath(branch: string): string | null {
+  if (branch.length === 0 || branch.length > 255) return null;
+  const segments = branch.split("/");
+  for (const segment of segments) {
+    if (segment === "" || segment === "." || segment === "..") return null;
+    for (const char of segment) {
+      const code = char.charCodeAt(0);
+      if (code < 0x20 || code === 0x7f) return null;
+    }
+  }
+  return segments.map(encodeURIComponent).join("/");
+}
+
+async function checkRepository(
+  base: string,
+  owner: string,
+  repo: string,
+  sha: Sha,
+  options: PinClientOptions,
+): Promise<{ repositoryId: number } | Unavailable | Invalid> {
+  const root = `${base}/repos/${owner}/${repo}`;
+  const repository = await getJson(root, options);
+  if (repository.kind === "failed") return repository.outcome;
+  if (repository.kind === "status") return unavailableStatus(repository.code);
+  const info = repository.body as {
+    id?: unknown;
+    private?: unknown;
+    visibility?: unknown;
+    default_branch?: unknown;
+  } | null;
+  if (info === null || typeof info !== "object") {
+    return unavailable("GitHub sent a malformed response");
+  }
+  if (info.private !== false || info.visibility !== "public") {
+    return invalid("repository is not public");
+  }
+  const branch = typeof info.default_branch === "string" ? branchPath(info.default_branch) : null;
+  if (
+    typeof info.id !== "number" ||
+    !Number.isSafeInteger(info.id) ||
+    info.id <= 0 ||
+    branch === null
+  ) {
+    return unavailable("GitHub sent a malformed response");
+  }
+  const compare = await getJson(
+    `${root}/compare/${branch}...${sha}?per_page=1`,
+    options,
+    MAX_COMPARE_BYTES,
+  );
+  if (compare.kind === "failed") return compare.outcome;
+  if (compare.kind === "status") {
+    if (compare.code === 404 || compare.code === 422) {
+      return invalid("commit not on the default branch");
+    }
+    return unavailableStatus(compare.code);
+  }
+  const status = (compare.body as { status?: unknown } | null)?.status;
+  if (status !== "behind" && status !== "identical") {
+    return invalid("commit not on the default branch");
+  }
+  return { repositoryId: info.id };
+}
+
 /**
- * Resolve a branch, tag or full SHA to a full 40 character commit SHA through
- * the GitHub commit endpoint. A ref with slashes must be written heads/<name>
- * or tags/<name>. A blob hash is never accepted. Never throws.
+ * Resolve a branch, tag or full or short SHA to a full 40 character commit SHA
+ * through the GitHub commit endpoint, then require the repository to be public
+ * and the commit to lie on its default branch. A ref with slashes must be
+ * written heads/<name> or tags/<name>. A blob hash is never accepted. Never throws.
  */
 export async function resolveRef(
   owner: string,
@@ -179,7 +254,9 @@ export async function resolveRef(
   if (typeof sha !== "string" || !SHA_PATTERN.test(sha)) {
     return invalid("GitHub did not return a full commit SHA");
   }
-  return { status: "resolved", sha: sha as Sha };
+  const checked = await checkRepository(base, owner, repo, sha as Sha, options);
+  if ("status" in checked) return checked;
+  return { status: "resolved", sha: sha as Sha, repositoryId: checked.repositoryId };
 }
 
 function countLines(text: string): number {
@@ -189,9 +266,22 @@ function countLines(text: string): number {
   return text.endsWith("\n") ? lines - 1 : lines;
 }
 
+function gitBlobSha(bytes: Uint8Array): string {
+  const hash = createHash("sha1");
+  hash.update(`blob ${bytes.length}\0`);
+  hash.update(bytes);
+  return hash.digest("hex");
+}
+
 function decodeFile(body: unknown): { text: string } | Unavailable | Invalid {
   if (Array.isArray(body)) return invalid("path is a directory");
-  const file = body as { type?: unknown; size?: unknown; encoding?: unknown; content?: unknown };
+  const file = body as {
+    type?: unknown;
+    sha?: unknown;
+    size?: unknown;
+    encoding?: unknown;
+    content?: unknown;
+  };
   if (file === null || typeof file !== "object") return unavailable("malformed response");
   if (file.type !== "file") return invalid("path is not a file");
   if (typeof file.size !== "number") return unavailable("GitHub sent a malformed response");
@@ -201,6 +291,8 @@ function decodeFile(body: unknown): { text: string } | Unavailable | Invalid {
   }
   const bytes = Buffer.from(file.content.replace(/\s/g, ""), "base64");
   if (bytes.length !== file.size) return unavailable("GitHub sent a malformed response");
+  if (typeof file.sha !== "string") return unavailable("GitHub sent a malformed response");
+  if (gitBlobSha(bytes) !== file.sha) return invalid("path is not a regular file");
   if (bytes.includes(0)) return invalid("file is binary");
   try {
     return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
@@ -212,7 +304,8 @@ function decodeFile(body: unknown): { text: string } | Unavailable | Invalid {
 /**
  * Verify a pin at its own commit: the commit exists and is a commit, the path
  * is a text file of bounded size at that commit, and the line range lies
- * inside the real lines. No branch is ever consulted. Never throws.
+ * inside the real lines. The repository must be public and the commit on its
+ * default branch. No branch is ever used to read the file. Never throws.
  */
 export async function verifyPin(
   input: SourcePin,
@@ -253,6 +346,7 @@ export async function verifyPin(
     status: "verified",
     pin,
     commit: pin.commit,
+    repositoryId: commit.repositoryId,
     lineCount,
     url: pinUrl(pin),
     verifiedAt: new Date().toISOString(),
