@@ -14,6 +14,18 @@ describe("docker-compose.yml", () => {
     expect(admin?.profiles).toEqual(["admin"]);
     expect(admin?.ports).toEqual(["127.0.0.1:4100:4100"]);
   });
+  test("the web service is in the preview profile and publishes only 127.0.0.1:3000:3000", () => {
+    const web = compose.services.web;
+    expect(web?.profiles).toEqual(["preview"]);
+    expect(web?.ports).toEqual(["127.0.0.1:3000:3000"]);
+  });
+  test("scripts/preview.sh parses and refuses an unknown argument", () => {
+    const script = join(import.meta.dir, "preview.sh");
+    expect(Bun.spawnSync(["sh", "-n", script]).exitCode).toBe(0);
+    const run = Bun.spawnSync(["sh", script, "--bogus"]);
+    expect(run.exitCode).toBe(2);
+    expect(run.stderr.toString()).toContain("usage:");
+  });
   test("every published port in the file is bound to 127.0.0.1", () => {
     for (const [name, service] of Object.entries(compose.services)) {
       for (const port of service.ports ?? []) {
