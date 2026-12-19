@@ -10,11 +10,16 @@ describe("decideSslMode", () => {
     expect(decideSslMode(REMOTE, "")).toBe("verify-full");
   });
 
-  test("a remote host keeps require, verify-ca and verify-full", () => {
-    for (const mode of ["require", "verify-ca", "verify-full"]) {
-      expect(decideSslMode(REMOTE, mode)).toBe(mode);
-    }
+  test("a remote host keeps verify-full and raises verify-ca to it", () => {
+    expect(decideSslMode(REMOTE, "verify-full")).toBe("verify-full");
     expect(decideSslMode(REMOTE, "VERIFY-FULL")).toBe("verify-full");
+    expect(decideSslMode(REMOTE, "verify-ca")).toBe("verify-full");
+  });
+
+  test("a remote host refuses require unless a private CA file is supplied", () => {
+    expect(() => decideSslMode(REMOTE, "require")).toThrow(TlsPolicyError);
+    expect(() => decideSslMode(REMOTE, "require", false)).toThrow(/PGSSLROOTCERT/);
+    expect(decideSslMode(REMOTE, "require", true)).toBe("verify-full");
   });
 
   test("a remote host refuses disable, allow, prefer and unknown modes", () => {
@@ -46,8 +51,13 @@ describe("connect applies the decision", () => {
     expect(ssl(url(REMOTE))).toBe("verify-full");
   });
 
-  test("a remote url with sslmode=require keeps it", () => {
-    expect(ssl(url(REMOTE, "?sslmode=require"))).toBe("require");
+  test("a remote url with sslmode=require is refused, and verify-ca becomes verify-full", () => {
+    expect(() => connect("web_reader", url(REMOTE, "?sslmode=require"))).toThrow(TlsPolicyError);
+    expect(ssl(url(REMOTE, "?sslmode=verify-ca"))).toBe("verify-full");
+  });
+
+  test("a local url with sslmode=require keeps it", () => {
+    expect(ssl(url("db", "?sslmode=require"))).toBe("require");
   });
 
   test("a remote url with sslmode=disable or prefer is refused", () => {

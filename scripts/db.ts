@@ -162,7 +162,11 @@ export function parseArgs(argv: string[]): Command {
   }
 }
 
-export function connectionEnv(url: string, database?: string): Record<string, string> {
+export function connectionEnv(
+  url: string,
+  database?: string,
+  rootCert: string = process.env.PGSSLROOTCERT ?? "",
+): Record<string, string> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -183,14 +187,14 @@ export function connectionEnv(url: string, database?: string): Record<string, st
   assert(env.PGHOST !== "", "connection host is empty");
   let sslmode: string | null;
   try {
-    sslmode = decideSslMode(env.PGHOST ?? "", parsed.searchParams.get("sslmode"));
+    sslmode = decideSslMode(env.PGHOST ?? "", parsed.searchParams.get("sslmode"), rootCert !== "");
   } catch (error) {
     if (error instanceof TlsPolicyError) throw new UsageError(error.message);
     throw error;
   }
   if (sslmode === "verify-full" || sslmode === "verify-ca") {
     env.PGSSLMODE = "verify-full";
-    env.PGSSLROOTCERT = "system";
+    env.PGSSLROOTCERT = rootCert === "" ? "system" : rootCert;
   } else if (sslmode !== null) {
     env.PGSSLMODE = sslmode;
   }

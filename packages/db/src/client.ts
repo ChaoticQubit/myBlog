@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema.ts";
-import { decideSslMode } from "./tls.ts";
+import { decideSslMode, TlsPolicyError } from "./tls.ts";
 
 export const ROLES = ["web_reader", "indexer", "owner_admin"] as const;
 export type Role = (typeof ROLES)[number];
@@ -17,13 +18,49 @@ export type Db = PostgresJsDatabase<typeof schema>;
 export type Connection = { role: Role; db: Db; sql: postgres.Sql; close: () => Promise<void> };
 export type Env = Record<string, string | undefined>;
 
+type Ssl = postgres.Options<Record<string, never>>["ssl"];
+
+export class DatabaseUrlError extends Error {}
+
 const MAX_CONNECTIONS: Record<Role, number> = { web_reader: 10, indexer: 4, owner_admin: 5 };
 
 const pools = new Map<string, Connection>();
 
+function parseDatabaseUrl(name: string, url: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new DatabaseUrlError(`${name} is not a valid URL`);
+  }
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    throw new DatabaseUrlError(`${name} must start with postgres:// or postgresql://`);
+  }
+  if (parsed.hostname === "") throw new DatabaseUrlError(`${name} has no host`);
+  if (parsed.port !== "" && Number(parsed.port) === 0) {
+    throw new DatabaseUrlError(`${name} has port 0`);
+  }
+  return parsed;
+}
+
+function sslFor(name: string, host: string, parsed: URL, env: Env): Ssl {
+  const rootCert = env.PGSSLROOTCERT ?? "";
+  const mode = decideSslMode(host, parsed.searchParams.get("sslmode"), rootCert !== "");
+  if (mode === null) return undefined;
+  if (rootCert === "" || (mode !== "verify-full" && mode !== "verify-ca")) {
+    return mode as Ssl;
+  }
+  try {
+    return { ca: readFileSync(rootCert), rejectUnauthorized: true };
+  } catch {
+    throw new TlsPolicyError(`PGSSLROOTCERT cannot be read (${name} was not used)`);
+  }
+}
+
 /**
  * Opens the pool for one role from its DATABASE_URL_* variable and returns it again on later calls.
- * Statements are never prepared, so the pool works behind a transaction pooler.
+ * Statements are never prepared, so the pool works behind a transaction pooler. The port in the
+ * url is always used, and no error raised here carries the url or its credentials.
  */
 export function connect(role: Role, env: Env = process.env): Connection {
   const name = ROLE_ENV[role];
@@ -32,18 +69,26 @@ export function connect(role: Role, env: Env = process.env): Connection {
   const key = `${role}\n${url}`;
   const cached = pools.get(key);
   if (cached) return cached;
-  const parsed = new URL(url);
+  const parsed = parseDatabaseUrl(name, url);
   const host = parsed.hostname.replace(/^\[|\]$/g, "");
-  const sslmode = decideSslMode(host, parsed.searchParams.get("sslmode"));
-  const client = postgres(url, {
-    host,
-    ...(sslmode === null ? {} : { ssl: sslmode as postgres.Options<Record<string, never>>["ssl"] }),
-    prepare: false,
-    max: MAX_CONNECTIONS[role],
-    idle_timeout: 20,
-    connect_timeout: 10,
-    onnotice: () => {},
-  });
+  const port = parsed.port === "" ? 5432 : Number(parsed.port);
+  assert(Number.isInteger(port) && port > 0 && port < 65536, "the database port is out of range");
+  const ssl = sslFor(name, host, parsed, env);
+  let client: postgres.Sql;
+  try {
+    client = postgres(url, {
+      host,
+      port,
+      ...(ssl === undefined ? {} : { ssl }),
+      prepare: false,
+      max: MAX_CONNECTIONS[role],
+      idle_timeout: 20,
+      connect_timeout: 10,
+      onnotice: () => {},
+    });
+  } catch {
+    throw new DatabaseUrlError(`${name} could not be used for host ${host}`);
+  }
   const connection: Connection = {
     role,
     db: drizzle(client, { schema }),

@@ -105,14 +105,14 @@ describe("parseArgs", () => {
 
 describe("connection handling", () => {
   test("splits the url into libpq variables without argv exposure", () => {
-    const env = connectionEnv("postgres://us%40r:p%2Fw@host.example:6543/app?sslmode=require");
+    const env = connectionEnv("postgres://us%40r:p%2Fw@host.example:6543/app?sslmode=verify-full");
     expect(env).toMatchObject({
       PGHOST: "host.example",
       PGPORT: "6543",
       PGUSER: "us@r",
       PGPASSWORD: "p/w",
       PGDATABASE: "app",
-      PGSSLMODE: "require",
+      PGSSLMODE: "verify-full",
     });
   });
 
@@ -476,21 +476,22 @@ describe("prod TLS", () => {
   const url = (query: string) => `postgres://u:p@aws-0.pooler.supabase.com:5432/postgres${query}`;
 
   test("a prod url without sslmode connects with verify-full and the system CA", () => {
-    const env = connectionEnv(url(""));
+    const env = connectionEnv(url(""), undefined, "");
     expect(env.PGSSLMODE).toBe("verify-full");
     expect(env.PGSSLROOTCERT).toBe("system");
   });
 
   test("verify-ca is raised to verify-full because libpq refuses it with the system CA", () => {
-    const env = connectionEnv(url("?sslmode=verify-ca"));
+    const env = connectionEnv(url("?sslmode=verify-ca"), undefined, "");
     expect(env.PGSSLMODE).toBe("verify-full");
     expect(env.PGSSLROOTCERT).toBe("system");
   });
 
-  test("require is kept and gets no root certificate", () => {
-    const env = connectionEnv(url("?sslmode=require"));
-    expect(env.PGSSLMODE).toBe("require");
-    expect(env.PGSSLROOTCERT).toBeUndefined();
+  test("require is refused on a remote host unless a private CA file is supplied", () => {
+    expect(() => connectionEnv(url("?sslmode=require"), undefined, "")).toThrow(UsageError);
+    const env = connectionEnv(url("?sslmode=require"), undefined, "/certs/ca.pem");
+    expect(env.PGSSLMODE).toBe("verify-full");
+    expect(env.PGSSLROOTCERT).toBe("/certs/ca.pem");
   });
 
   test("disable, allow and prefer are refused before any command runs", () => {
