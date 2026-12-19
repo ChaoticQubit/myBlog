@@ -1,5 +1,10 @@
 .page {
   margin-inline: auto;
-  max-width: 72rem;
-  padding-inline: 1rem;
+  width: var(--page-inline);
+  max-width: var(--page-width);
+}
+
+.site-main {
+  display: block;
+  padding-block: var(--space-6) var(--space-8);
 }

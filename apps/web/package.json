@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun --bun next dev",
-    "build": "bun --bun next build",
+    "build": "bun --bun next build && bun scripts/csp-hashes.ts write && bun --bun next build && bun scripts/csp-hashes.ts verify",
     "start": "bun --bun next start",
     "typecheck": "tsc --noEmit"
   },
