@@ -33,17 +33,18 @@ test.beforeAll(async () => {
 test.afterAll(clear);
 
 /**
- * Adds a book the way the owner does: the shelf form, which saves it hidden, then unticks Hidden.
+ * Adds a book the way the owner does: the shelf drawer, shown to visitors, which saves by itself.
  */
 async function addOnShelf(page: Page, title: string): Promise<void> {
   await page.goto("/shelf");
   const before = await waitingNumber(page);
-  const add = page.locator("form.shelf-add");
-  await add.getByLabel("Title").fill(title);
-  await add.getByRole("button", { name: "Add entry" }).click();
-  const entry = page.locator("li[data-entry]").filter({ hasText: title });
-  await entry.getByLabel("Hidden").uncheck();
-  await entry.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Add to shelf" }).click();
+  const drawer = page.getByRole("dialog");
+  await drawer.getByRole("switch", { name: "Show to visitors" }).click();
+  await drawer.getByLabel("Title", { exact: true }).fill(title);
+  await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
+  await drawer.getByRole("button", { name: "Done" }).click();
+  await page.reload();
   await expect.poll(() => waitingNumber(page)).toBe(before + 1);
 }
 
