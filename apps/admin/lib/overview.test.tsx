@@ -311,7 +311,7 @@ describe("visitor stats", () => {
     expect(shown()).toContain("Visitor numbers will show here once the public site counts visits.");
   });
 
-  test("switched off, the page follows the mockup: a note, a way to turn them on, what waits", () => {
+  test("switched off, the page follows the mockup: a note, a way to turn them on, what waits and what went live", () => {
     const html = shown({
       features: DEFAULT_FEATURES,
       review: { ...review, changes: [change(1)] },
@@ -320,7 +320,7 @@ describe("visitor stats", () => {
     expect(html).toContain("Visitor stats are off, so there is nothing to chart.");
     expect(html).toContain("Turn on stats");
     expect(html).toContain("Waiting to go live");
-    expect(html).not.toContain("Went live recently");
+    expect(html).toContain("Went live recently");
     expect(html).not.toContain("Visitor numbers will show here");
   });
 

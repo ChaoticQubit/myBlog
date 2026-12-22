@@ -8,13 +8,13 @@ import { PageHead, Row, Rows, Sheet, SheetHead, Tag, type TagState } from "./par
 export type Went = { key: string; title: string; note: string; when: string };
 export type Step = Issue;
 /**
- * `waiting` holds only the rows drawn and `more` counts the rest. `went` is null where the list is not part of the page, and empty when nothing ever went live.
+ * `waiting` holds only the rows drawn and `more` counts the rest.
  */
 export type OverviewData = {
   stats: "on" | "off";
   waiting: readonly ReviewChange[];
   more: number;
-  went: readonly Went[] | null;
+  went: readonly Went[];
   attention: readonly Issue[];
   starts: readonly Step[];
 };

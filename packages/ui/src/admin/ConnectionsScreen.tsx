@@ -1,0 +1,363 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { invariant } from "../lib/invariant";
+import { Button, Drawer, Sheet, Tag, type TagState, TextField } from "./parts";
+import { postSave } from "./useSave";
+
+export type Service = "vercel" | "github" | "anthropic";
+export type TestResult = "works" | "refused" | "unreachable" | "unexpected";
+export type KeyState = {
+  readonly saved: boolean;
+  readonly test: { readonly result: TestResult; readonly ago: string } | null;
+};
+export type ConnectionsView = {
+  readonly database: "up" | "down";
+  readonly problem: string | null;
+  readonly keys: Readonly<Record<Service, KeyState>> | null;
+  readonly github: { readonly login: string | null; readonly lastSync: string | null };
+};
+
+type Card = { name: string; does: string; field: string; mark: string };
+type Said = { words: string; bad: boolean };
+type Change = "key-save" | "key-test" | "key-remove";
+
+const SUPABASE_MARK =
+  "M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.33 13.427.65 15.455 2.409 15.455h9.579l.113 7.51c.014.985 1.259 1.408 1.873.636l9.262-11.653c1.093-1.375.113-3.403-1.645-3.403h-9.642z";
+
+const CARDS: Readonly<Record<Service, Card>> = {
+  vercel: {
+    name: "Vercel",
+    does: "Hosts and rebuilds your site",
+    field: "Access token",
+    mark: "m12 1.608 12 20.784H0Z",
+  },
+  github: {
+    name: "GitHub",
+    does: "Brings in your projects",
+    field: "Access token",
+    mark: "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12",
+  },
+  anthropic: {
+    name: "Anthropic",
+    does: "Powers the Ask me chat",
+    field: "API key",
+    mark: "M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z",
+  },
+};
+
+const RESULT: Readonly<Record<TestResult, { row: string; said: (name: string) => string }>> = {
+  works: { row: "Works", said: (name) => `${name} works: the key was accepted.` },
+  refused: { row: "Refused", said: () => "The key was refused." },
+  unreachable: { row: "No answer", said: (name) => `${name} could not be reached.` },
+  unexpected: { row: "Unexpected answer", said: (name) => `${name} gave an unexpected answer.` },
+};
+
+export function tagFor({ saved, test }: KeyState): { state: TagState; words: string } {
+  invariant(saved || test === null, "a key that is not saved has no test result");
+  if (!saved) return { state: "off", words: "Not connected" };
+  if (!test) return { state: "new", words: "Saved, not tested" };
+  if (test.result === "works") return { state: "live", words: "Connected" };
+  return { state: "new", words: test.result === "refused" ? "Key refused" : "Not confirmed" };
+}
+
+function standing(service: Service, { saved, test }: KeyState): Said {
+  const { name } = CARDS[service];
+  if (!saved) return { words: "", bad: false };
+  if (!test) return { words: "Test it to see that it works.", bad: false };
+  if (test.result === "works") {
+    const words = service === "github" ? `Tested ${test.ago}: it works.` : "";
+    return { words, bad: false };
+  }
+  const advice = test.result === "refused" ? " Replace it." : " Test it again later.";
+  return { words: `${RESULT[test.result].said(name)}${advice}`, bad: true };
+}
+
+function outcome(change: Change, service: Service, state: KeyState): Said {
+  if (change === "key-remove") return { words: "Removed.", bad: false };
+  const result = state.test?.result;
+  const words = result ? RESULT[result].said(CARDS[service].name) : "";
+  const saved = change === "key-save" ? "Saved. " : "";
+  return { words: `${saved}${words}`.trim(), bad: result !== undefined && result !== "works" };
+}
+
+const newId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
+
+function Mark({ path }: { path: string }) {
+  return (
+    <span className="adm-tile adm-brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d={path} />
+      </svg>
+    </span>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="adm-fact">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+function Head({
+  name,
+  does,
+  mark,
+  tag,
+}: {
+  name: string;
+  does: string;
+  mark: string;
+  tag: { state: TagState; words: string };
+}) {
+  return (
+    <header>
+      <Mark path={mark} />
+      <div>
+        <h2>{name}</h2>
+        <p className="adm-sm adm-mut">{does}</p>
+      </div>
+      <Tag state={tag.state}>{tag.words}</Tag>
+    </header>
+  );
+}
+
+export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
+  const [keys, setKeys] = useState(view.keys);
+  const [ready, setReady] = useState(false);
+  const [open, setOpen] = useState<Service | null>(null);
+  const [draft, setDraft] = useState("");
+  const [problem, setProblem] = useState<{ path: string; words: string } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [turn, setTurn] = useState(0);
+  const [busy, setBusy] = useState<Service | null>(null);
+  const [said, setSaid] = useState<Partial<Record<Service, Said>>>({});
+  const sending = useRef(false);
+  const shown = useRef<Service | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => setReady(true), []);
+  useEffect(() => {
+    if (open) (asking ? keep : field).current?.focus();
+  }, [open, asking]);
+
+  const show = (service: Service | null) => {
+    shown.current = service;
+    if (service) setTurn((last) => last + 1);
+    setOpen(service);
+    setDraft("");
+    setProblem(null);
+    setAsking(false);
+  };
+
+  const send = async (change: Change, service: Service) => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(service);
+    setProblem(null);
+    setSaid((all) => ({ ...all, [service]: undefined }));
+    const value = change === "key-save" ? { service, key: draft } : { service };
+    const reply = await postSave<unknown, KeyState>(`/settings/save/${change}`)({
+      save: newId(),
+      version: null,
+      value,
+    });
+    sending.current = false;
+    setBusy(null);
+    if (reply.kind === "answer" && reply.answer.status === "saved") {
+      const state = reply.answer.value;
+      setKeys((all) => all && { ...all, [service]: state });
+      setSaid((all) => ({ ...all, [service]: outcome(change, service, state) }));
+      if (shown.current === service) show(null);
+      return;
+    }
+    const first =
+      reply.kind === "answer" && reply.answer.status === "invalid"
+        ? reply.answer.problems[0]
+        : undefined;
+    const words =
+      first?.reason ??
+      (reply.kind === "lost" ? reply.message : "Something went wrong. Reload and try again.");
+    if (change !== "key-test" && shown.current === service) {
+      setProblem({ path: first?.path ?? "", words });
+    } else {
+      setSaid((all) => ({ ...all, [service]: { words, bad: true } }));
+    }
+  };
+
+  const known = (words: string) => (view.database === "up" ? words : "Not known");
+  const editing = open && keys ? { service: open, ...CARDS[open], state: keys[open] } : null;
+
+  return (
+    <>
+      <p className="adm-lead">
+        Keys are stored on this computer, never in the code or the database. After you save one,
+        this page can only replace it, not show it. Nothing uses a saved key yet.
+      </p>
+      {view.problem ? (
+        <Sheet pad className="adm-notice">
+          <p>{view.problem}</p>
+        </Sheet>
+      ) : null}
+      <div className="adm-conn">
+        <Sheet>
+          <Head
+            name="Supabase"
+            does="Holds your content"
+            mark={SUPABASE_MARK}
+            tag={
+              view.database === "up"
+                ? { state: "live", words: "Connected" }
+                : { state: "new", words: "Not answering" }
+            }
+          />
+          <dl>
+            <Fact label="Database" value="On this computer" />
+            <Fact label="Answers" value={view.database === "up" ? "Yes" : "No"} />
+          </dl>
+          <p className="adm-conn-line">Connecting a hosted project comes in a later step.</p>
+        </Sheet>
+        {(Object.keys(CARDS) as Service[]).map((service) => {
+          const { name, does, field: label, mark } = CARDS[service];
+          const state = keys?.[service];
+          const line = said[service] ?? (state ? standing(service, state) : undefined);
+          const saved = state ? (state.saved ? "Saved" : "Not added") : "Not known";
+          const tested = state?.test
+            ? `${RESULT[state.test.result].row}, ${state.test.ago}`
+            : state
+              ? state.saved
+                ? "Not yet"
+                : "Never"
+              : "Not known";
+          return (
+            <Sheet key={service}>
+              <Head
+                name={name}
+                does={does}
+                mark={mark}
+                tag={state ? tagFor(state) : { state: "off", words: "Not known" }}
+              />
+              <dl>
+                {service === "github" ? (
+                  <>
+                    <Fact label="Username" value={view.github.login ?? known("Not set")} />
+                    <Fact label="Last sync" value={view.github.lastSync ?? known("Never")} />
+                  </>
+                ) : (
+                  <>
+                    <Fact label={label} value={saved} />
+                    <Fact label="Last test" value={tested} />
+                  </>
+                )}
+              </dl>
+              <p className="adm-conn-line" role="status" data-problem={line?.bad || undefined}>
+                {busy === service ? "Checking..." : line?.words}
+              </p>
+              {state ? (
+                <div className="adm-conn-actions">
+                  <Button
+                    aria-label={`${state.saved ? "Replace" : "Add"} key for ${name}`}
+                    disabled={!ready}
+                    onClick={() => show(service)}
+                  >
+                    {state.saved ? "Replace key" : "Add key"}
+                  </Button>
+                  {state.saved ? (
+                    <Button
+                      kind="ghost"
+                      aria-label={`Test ${name}`}
+                      aria-disabled={busy !== null}
+                      disabled={!ready}
+                      onClick={() => send("key-test", service)}
+                    >
+                      Test
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </Sheet>
+          );
+        })}
+      </div>
+      <Drawer
+        key={turn}
+        open={editing !== null}
+        title={editing ? `${editing.name} key` : ""}
+        onClose={() => show(null)}
+        foot={
+          editing ? (
+            asking ? (
+              <>
+                <Button
+                  kind="primary"
+                  aria-disabled={busy !== null}
+                  onClick={() => send("key-remove", editing.service)}
+                >
+                  Remove key
+                </Button>
+                <Button ref={keep} onClick={() => setAsking(false)}>
+                  Keep it
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  kind="primary"
+                  aria-disabled={busy !== null}
+                  onClick={() => send("key-save", editing.service)}
+                >
+                  {busy === editing.service ? "Saving..." : "Save"}
+                </Button>
+                <Button onClick={() => show(null)}>Close</Button>
+                {editing.state.saved ? (
+                  <Button kind="ghost" onClick={() => setAsking(true)}>
+                    Remove key
+                  </Button>
+                ) : null}
+              </>
+            )
+          ) : null
+        }
+      >
+        {editing ? (
+          <>
+            <p className="adm-mut">
+              {asking
+                ? `Remove the ${editing.name} key from this computer? To connect again you will have to paste a key.`
+                : "Paste it once. It is saved on this computer and never shown again."}
+            </p>
+            {asking ? null : (
+              <TextField
+                ref={field}
+                label="Key"
+                type="password"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
+                value={draft}
+                problem={problem?.path === "key" ? problem.words : undefined}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") send("key-save", editing.service);
+                }}
+              />
+            )}
+            {problem && (problem.path !== "key" || asking) ? (
+              <p className="adm-note" data-problem role="alert">
+                {problem.words}
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </Drawer>
+    </>
+  );
+}

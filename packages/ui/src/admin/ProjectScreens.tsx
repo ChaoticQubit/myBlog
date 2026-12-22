@@ -603,6 +603,7 @@ export function ProjectsScreen({
           <TextField
             label="GitHub name"
             ref={name}
+            placeholder="your-github-name"
             value={login}
             maxLength={39}
             autoComplete="off"

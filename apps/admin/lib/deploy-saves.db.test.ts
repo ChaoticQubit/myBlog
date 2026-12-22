@@ -84,19 +84,26 @@ async function withLength(request: Request): Promise<Request> {
   return new Request(request.url, { method: "POST", headers, body });
 }
 
-const shelfFields = (target: string, title: string) => ({
-  displayedTarget: target,
-  id: "",
-  kind: "book",
-  title,
-  creator: "Sample Author",
-  url: "https://example.com/a",
-  note: "A note",
-  startedOn: "2026-01-02",
-  finishedOn: "",
-  position: "3",
-  version: "",
-});
+function shelfSave(title: string): Request {
+  const value = {
+    op: "save",
+    id: null,
+    kind: "book",
+    title,
+    creator: "Sample Author",
+    url: "https://example.com/a",
+    note: "A note",
+    startedOn: "2026-01-02",
+    finishedOn: "",
+    position: "3",
+    hidden: true,
+  };
+  return new Request(`http://${HOST}/shelf/save`, {
+    method: "POST",
+    headers: { host: HOST, origin: `http://${HOST}`, "content-type": "application/json" },
+    body: JSON.stringify({ save: crypto.randomUUID(), version: null, value }),
+  });
+}
 
 const profileFields = (target: string, links: boolean, seen: string) => ({
   displayedTarget: target,
@@ -173,6 +180,10 @@ afterEach(() => {
 afterAll(async () => {
   process.env = { ...saved };
   rmSync(dir, { recursive: true, force: true });
+  if (skipReason === "") {
+    await connect("owner_admin").sql`delete from media_entries
+      where title like 'Deploy leftover %' or title = 'Deploy shelf local'`;
+  }
   await closeAll();
 });
 
@@ -180,8 +191,8 @@ describe.skipIf(skipReason !== "")("no save calls the deploy hook or leaves the 
   test("a leftover prod target file changes nothing: the row lands locally", async () => {
     leftoverProdFile();
     const title = `Deploy leftover ${Math.random()}`;
-    const response = await shelfRoute.POST(formRequest("/shelf/save", shelfFields("local", title)));
-    expect(response.headers.get("location")).toContain("status=saved-database-local");
+    const response = await shelfRoute.POST(shelfSave(title));
+    expect(await response.json()).toMatchObject({ status: "saved" });
     const rows = await connect("owner_admin")
       .sql`select count(*)::int as n from media_entries where title = ${title}`;
     expect(rows[0]?.n).toBe(1);
@@ -190,10 +201,8 @@ describe.skipIf(skipReason !== "")("no save calls the deploy hook or leaves the 
   });
 
   test("a local shelf save never reaches the hook", async () => {
-    const response = await shelfRoute.POST(
-      formRequest("/shelf/save", shelfFields("local", "Deploy shelf local")),
-    );
-    expect(response.headers.get("location")).toContain("status=saved-database-local");
+    const response = await shelfRoute.POST(shelfSave("Deploy shelf local"));
+    expect(await response.json()).toMatchObject({ status: "saved" });
     await settle();
     expect(posts.length).toBe(0);
   });

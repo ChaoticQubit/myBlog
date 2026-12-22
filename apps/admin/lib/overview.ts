@@ -123,7 +123,7 @@ export function overviewOf({ review, releases, health, features }: Read): Overvi
       stats,
       waiting: review.changes.slice(0, LISTED),
       more: Math.max(0, review.changes.length - LISTED),
-      went: stats === "off" ? null : wentLive(releases),
+      went: wentLive(releases),
       attention: [
         ...review.blockers.filter(({ href }) => !starts.some((start) => start.href === href)),
         ...review.unreadable,

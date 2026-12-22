@@ -2,6 +2,7 @@ import { connect } from "@myblog/db/client";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const PREFIX = "e2e-live";
+const SEARCH_CATCH_UP = { timeout: 25_000 };
 const [FIRST, SECOND, HELD] = [`${PREFIX} first`, `${PREFIX} second`, `${PREFIX} held back`];
 
 async function owner(run: (sql: ReturnType<typeof connect>["sql"]) => Promise<unknown>) {
@@ -33,17 +34,18 @@ test.beforeAll(async () => {
 test.afterAll(clear);
 
 /**
- * Adds a book the way the owner does: the shelf form, which saves it hidden, then unticks Hidden.
+ * Adds a book the way the owner does: the shelf drawer, shown to visitors, which saves by itself.
  */
 async function addOnShelf(page: Page, title: string): Promise<void> {
   await page.goto("/shelf");
   const before = await waitingNumber(page);
-  const add = page.locator("form.shelf-add");
-  await add.getByLabel("Title").fill(title);
-  await add.getByRole("button", { name: "Add entry" }).click();
-  const entry = page.locator("li[data-entry]").filter({ hasText: title });
-  await entry.getByLabel("Hidden").uncheck();
-  await entry.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Add to shelf" }).click();
+  const drawer = page.getByRole("dialog");
+  await drawer.getByRole("switch", { name: "Show to visitors" }).click();
+  await drawer.getByLabel("Title", { exact: true }).fill(title);
+  await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
+  await drawer.getByRole("button", { name: "Done" }).click();
+  await page.reload();
   await expect.poll(() => waitingNumber(page)).toBe(before + 1);
 }
 
@@ -75,12 +77,13 @@ async function waitingNumber(page: Page): Promise<number> {
 }
 
 test("reviews, leaves one out, makes the rest live and goes back", async ({ page }) => {
+  test.setTimeout(3 * SEARCH_CATCH_UP.timeout + 30_000);
   await books(FIRST);
   await page.goto("/shelf");
   let drawer = await openDrawer(page);
   await keepOwnPicked(drawer);
   await drawer.getByRole("button", { name: "Make it live" }).click();
-  await expect(drawer.getByText("live now.")).toBeVisible();
+  await expect(drawer.getByText("live now.")).toBeVisible(SEARCH_CATCH_UP);
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await expect(page.locator('.adm-actions a[href="/live"]')).toBeFocused();
@@ -91,7 +94,7 @@ test("reviews, leaves one out, makes the rest live and goes back", async ({ page
   drawer = await openDrawer(page);
   await keepOwnPicked(drawer, [HELD]);
   await drawer.getByRole("button", { name: "Make it live" }).click();
-  await expect(drawer.getByText("1 change is live now.")).toBeVisible();
+  await expect(drawer.getByText("1 change is live now.")).toBeVisible(SEARCH_CATCH_UP);
   await expect(drawer.getByText("not connected yet")).toBeVisible();
   await expect.poll(() => waitingNumber(page)).toBe(before - 1);
 
@@ -103,6 +106,6 @@ test("reviews, leaves one out, makes the rest live and goes back", async ({ page
   await expect(goBack).toBeDisabled();
   await page.getByLabel("Yes, change my public site back").check();
   await goBack.click();
-  await expect(page.getByRole("main").getByText("live now.")).toBeVisible();
+  await expect(page.getByRole("main").getByText("live now.")).toBeVisible(SEARCH_CATCH_UP);
   await expect.poll(() => waitingNumber(page)).toBe(before);
 });
