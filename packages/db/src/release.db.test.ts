@@ -445,7 +445,9 @@ describe.skipIf(skipReason !== "")("releases against the live database", () => {
       const order = await admin`select id from releases where id in (${slow}, ${fast})
         order by applied_order`;
       expect(order.map((row) => row.id)).toEqual([fast, slow]);
+      expect([...(await web`select * from public_release`)]).toEqual([{ id: slow }]);
       const waiting = await prepare([]);
+      expect([...(await web`select * from public_release`)]).toEqual([{ id: slow }]);
       const [row] = await admin`select applied_order from releases where id = ${waiting}`;
       expect(row?.applied_order).toBeNull();
     });
@@ -570,7 +572,7 @@ describe.skipIf(skipReason !== "")("releases against the live database", () => {
         ...writes("release_items", "after_hash").slice(1),
       ])
         await failsWith("42501", () => admin.unsafe(statement));
-      for (const view of ["public.public_items", "public.public_blobs"])
+      for (const view of ["public.public_items", "public.public_blobs", "public.public_release"])
         for (const role of ["web_reader", "owner_admin"]) {
           const [row] = await superSql`select has_any_column_privilege(${role}, ${view},
             'INSERT, UPDATE') or has_table_privilege(${role}, ${view}, 'DELETE, TRUNCATE') as any`;
@@ -578,17 +580,19 @@ describe.skipIf(skipReason !== "")("releases against the live database", () => {
         }
     });
 
-    test("the owner reads everything, web_reader only the two views, indexer nothing", async () => {
-      for (const name of [...NEW_TABLES, "public_items", "public_blobs"])
+    test("the owner reads everything, web_reader only the three views, indexer nothing", async () => {
+      for (const name of [...NEW_TABLES, "public_items", "public_blobs", "public_release"])
         await admin.unsafe(`select * from public.${name} limit 1`);
       await web`select * from public_items limit 1`;
       await web`select * from public_blobs limit 1`;
+      await web`select * from public_release limit 1`;
       for (const name of NEW_TABLES)
         await failsWith("42501", () => web.unsafe(`select * from public.${name}`));
-      for (const name of [...NEW_TABLES, "public_items", "public_blobs"])
+      for (const name of [...NEW_TABLES, "public_items", "public_blobs", "public_release"])
         await failsWith("42501", () => indexer.unsafe(`select * from public.${name}`));
       const views = await superSql`select relname, reloptions from pg_class
-        where relname in ('public_items', 'public_blobs') order by relname`;
+        where relname in ('public_items', 'public_blobs', 'public_release') order by relname`;
+      expect(views).toHaveLength(3);
       for (const view of views) expect(view.reloptions).toContain("security_barrier=true");
     });
 

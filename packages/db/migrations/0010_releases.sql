@@ -222,6 +222,13 @@ WHERE EXISTS (
   WHERE b.hash = ANY (s.blobs)
 );
 
+CREATE VIEW public.public_release WITH (security_barrier = true) AS
+SELECT r.id
+FROM public.releases r
+WHERE r.state = 'applied'
+ORDER BY r.applied_order DESC
+LIMIT 1;
+
 REVOKE EXECUTE ON FUNCTION
   public.snapshot_hash(text, text, jsonb, text[]), public.snapshot_put(text, text, jsonb, text[]),
   public.apply_release(bigint), public.cancel_release(bigint), public.snapshots_guard(),
@@ -259,7 +266,8 @@ GRANT INSERT ON public.release_items TO owner_admin;
 CREATE POLICY owner_admin_insert ON public.releases FOR INSERT TO owner_admin WITH CHECK (true);
 CREATE POLICY owner_admin_insert ON public.release_items FOR INSERT TO owner_admin WITH CHECK (true);
 
-GRANT SELECT ON public.public_items, public.public_blobs TO web_reader, owner_admin;
+GRANT SELECT ON public.public_items, public.public_blobs, public.public_release
+TO web_reader, owner_admin;
 
 GRANT EXECUTE ON FUNCTION
   public.snapshot_hash(text, text, jsonb, text[]), public.snapshot_put(text, text, jsonb, text[]),
