@@ -1,30 +1,35 @@
-import { AdminFrame } from "@myblog/ui/AdminFrame";
+import { AdminFrame } from "@myblog/ui/admin/AdminFrame";
 import type { ReactNode } from "react";
-import { SECTIONS } from "../lib/sections.ts";
-import { resolveTarget } from "../lib/target.ts";
-
-export const SWITCH_PATH = "/connection";
+import { menuFor, readFrameState } from "../lib/sections.ts";
+import { connectResolved, resolveTarget } from "../lib/target.ts";
 
 /**
- * Wraps one page in the admin frame.
- * The target is resolved on each render of the page, which runs on every navigation,
- * so the banner and the displayed target never outlive a change of the target file.
- * When the target cannot be resolved the frame shows the error and the reset form only.
+ * Wraps one page in the admin frame. Every page renders it, so each navigation checks the
+ * database and the feature settings again. `actions` is the slot at the right of the top bar.
  */
-export function PageFrame({ children }: { children: ReactNode }) {
+export async function PageFrame({
+  actions,
+  children,
+}: {
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  let refusal: string | undefined;
   try {
-    const { target } = resolveTarget();
-    return (
-      <AdminFrame target={target} sections={SECTIONS} switchPath={SWITCH_PATH}>
-        {children}
-      </AdminFrame>
-    );
+    resolveTarget();
   } catch (error) {
-    const message = error instanceof Error ? error.message : "unknown error";
-    return (
-      <AdminFrame target="invalid" error={message} sections={SECTIONS} switchPath={SWITCH_PATH}>
-        {null}
-      </AdminFrame>
-    );
+    refusal = error instanceof Error ? error.message : "unknown error";
   }
+  const state = await readFrameState(() => connectResolved(resolveTarget()));
+  return (
+    <AdminFrame
+      groups={menuFor(state.features)}
+      database={state.database}
+      settingsUnread={state.features === null}
+      refusal={refusal}
+      actions={actions}
+    >
+      {children}
+    </AdminFrame>
+  );
 }

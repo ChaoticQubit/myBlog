@@ -1,5 +1,6 @@
 import "@myblog/ui/styles/index.css";
 import "@myblog/ui/styles/admin.css";
+import "@myblog/ui/styles/admin/frame.css";
 import type { ReactNode } from "react";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export const metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-theme="dark">
+    <html lang="en">
       <body>{children}</body>
     </html>
   );

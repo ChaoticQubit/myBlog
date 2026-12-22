@@ -1,6 +1,6 @@
-import type { AdminState } from "./AdminFrame";
 import { Field } from "./Field";
 import { type ContactRow, ContactRows, type HandleRow, HandleRows } from "./ProfileRows";
+import type { AdminState } from "./TargetForm";
 import { TargetForm } from "./TargetForm";
 
 export type ProfileValues = {

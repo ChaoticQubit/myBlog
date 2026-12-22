@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import type { AdminState } from "./AdminFrame";
+
+export type AdminState = "local" | "prod" | "invalid";
 
 type Props = {
   action: string;

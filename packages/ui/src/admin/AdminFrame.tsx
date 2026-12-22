@@ -1,0 +1,171 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { invariant } from "../lib/invariant";
+
+const ICONS = {
+  home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+  writing: "M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3",
+  notes: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h4",
+  projects: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+  shelf: "M5 4h4v16H5zM10 4h4v16h-4zM16 5l3-1 3 15-3 1z",
+  about: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-5 16-5 16 0",
+  chat: "M4 5h16v11H10l-5 4v-4H4z",
+  cv: "M6 3h12v18H6zM9 8h6M9 12h6M9 16h3",
+  stats: "M5 20V11M12 20V4M19 20v-6",
+} as const;
+
+export type IconName = keyof typeof ICONS;
+export type MenuItem = { href: string; label: string; icon: IconName; off?: boolean };
+export type MenuGroup = { label?: string; items: readonly MenuItem[] };
+export type DatabaseState = "up" | "down";
+
+type Props = {
+  groups: readonly MenuGroup[];
+  database: DatabaseState;
+  settingsUnread?: boolean;
+  refusal?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+};
+
+const DATABASE_WORDS: Record<DatabaseState, string> = {
+  up: "Database connected",
+  down: "Database not answering",
+};
+
+const holds = (href: string, pathname: string) =>
+  href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+
+function Icon({ name }: { name: IconName }) {
+  return (
+    <svg className="adm-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+/**
+ * The frame for one address. The menu is a column beside the page on a wide screen and a
+ * disclosure under a button on a narrow one. A refused connection withholds the page.
+ */
+export function FrameView({
+  pathname,
+  groups,
+  database,
+  settingsUnread,
+  refusal,
+  actions,
+  children,
+}: Props & { pathname: string }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const items = groups.flatMap((group) => group.items);
+  invariant(
+    new Set(items.map((item) => item.href)).size === items.length,
+    "two menu entries share one address",
+  );
+  const group = groups.find((each) => each.items.some((item) => holds(item.href, pathname)));
+  const current = group?.items.find((item) => holds(item.href, pathname));
+
+  useEffect(() => {
+    if (!open) return;
+    const links = menu.current;
+    (
+      links?.querySelector<HTMLElement>('[aria-current="page"]') ??
+      links?.querySelector<HTMLElement>("a")
+    )?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [open]);
+
+  return (
+    <div className="admin">
+      <a className="skip-link" href="#admin-content">
+        Skip to content
+      </a>
+      <div className="adm-side">
+        <div className="adm-brand">
+          <span className="adm-mark" aria-hidden="true">
+            A
+          </span>
+          <span>
+            <strong>Admin</strong>
+            <span>On this computer only</span>
+          </span>
+        </div>
+        <button
+          ref={button}
+          type="button"
+          className="adm-toggle"
+          aria-expanded={open}
+          aria-controls="admin-menu"
+          onClick={() => setOpen((value) => !value)}
+        >
+          Menu
+        </button>
+        <div ref={menu} id="admin-menu" className="adm-menu" data-open={open}>
+          <nav aria-label="Admin sections">
+            {groups.map((each) => (
+              <div key={each.label ?? "start"}>
+                {each.label ? <p className="adm-group">{each.label}</p> : null}
+                <ul aria-label={each.label}>
+                  {each.items.map((item) => (
+                    <li key={item.href}>
+                      <a href={item.href} aria-current={item === current ? "page" : undefined}>
+                        <Icon name={item.icon} />
+                        {item.label}
+                        {item.off ? <em>Off</em> : null}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+          <p className="adm-foot" data-database={database}>
+            {DATABASE_WORDS[database]}
+          </p>
+        </div>
+      </div>
+      <div className="adm-body">
+        <header className="adm-top">
+          <p className="adm-title">
+            {group?.label ? <span className="adm-crumb">{group.label} / </span> : null}
+            {current?.label ?? "Admin"}
+          </p>
+          <div className="adm-actions">{actions}</div>
+        </header>
+        <main id="admin-content" className="admin-main" tabIndex={-1}>
+          {settingsUnread ? (
+            <p className="admin-error" role="alert">
+              The feature settings could not be read, so the menu does not mark what is off.
+            </p>
+          ) : null}
+          {refusal === undefined ? (
+            children
+          ) : (
+            <p className="admin-error" role="alert">
+              The database connection is refused and nothing can be saved: {refusal}
+            </p>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The frame for every admin screen. It reads the address itself, so a page only wraps its
+ * content in it.
+ */
+export function AdminFrame(props: Props) {
+  return <FrameView pathname={usePathname()} {...props} />;
+}

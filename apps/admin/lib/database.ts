@@ -14,7 +14,7 @@ export function connectionString(env: Env = process.env): string {
 
 function open(url: string): Connection {
   assert(url !== "", "the admin connection string is not set");
-  assertHostKind("local", url);
+  assertHostKind(url);
   return connect("owner_admin", { ...process.env, DATABASE_URL_OWNER_ADMIN: url });
 }
 

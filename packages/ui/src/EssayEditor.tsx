@@ -1,5 +1,5 @@
-import type { AdminState } from "./AdminFrame";
 import { CheckField, Field } from "./Field";
+import type { AdminState } from "./TargetForm";
 import { TargetForm } from "./TargetForm";
 
 export type EditorValues = {
