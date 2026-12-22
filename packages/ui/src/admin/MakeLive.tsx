@@ -239,6 +239,7 @@ export function ReviewView({
               >
                 <input
                   type="checkbox"
+                  className="adm-pick"
                   id={id}
                   checked={!left.has(change.key)}
                   disabled={sending}

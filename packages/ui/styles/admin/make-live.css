@@ -41,7 +41,7 @@
   position: absolute;
 }
 
-.admin .adm-rows input,
+.admin input.adm-pick,
 .admin .adm-confirm input {
   flex: none;
   width: 1.125rem;
@@ -142,10 +142,4 @@
 
 .admin .adm-drawer .adm-doing {
   margin-block-start: auto;
-}
-
-@media (max-width: 820px) {
-  .admin a.adm-btn {
-    min-height: 2.75rem;
-  }
 }

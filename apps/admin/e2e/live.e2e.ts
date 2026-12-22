@@ -33,6 +33,21 @@ test.beforeAll(async () => {
 test.afterAll(clear);
 
 /**
+ * Adds a book the way the owner does: the shelf form, which saves it hidden, then unticks Hidden.
+ */
+async function addOnShelf(page: Page, title: string): Promise<void> {
+  await page.goto("/shelf");
+  const before = await waitingNumber(page);
+  const add = page.locator("form.shelf-add");
+  await add.getByLabel("Title").fill(title);
+  await add.getByRole("button", { name: "Add entry" }).click();
+  const entry = page.locator("li[data-entry]").filter({ hasText: title });
+  await entry.getByLabel("Hidden").uncheck();
+  await entry.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => waitingNumber(page)).toBe(before + 1);
+}
+
+/**
  * Ships only this spec's entries, plus what a very first release cannot do without.
  */
 async function keepOwnPicked(drawer: Locator, leftOut: string[] = []): Promise<void> {
@@ -70,8 +85,8 @@ test("reviews, leaves one out, makes the rest live and goes back", async ({ page
   await expect(drawer).toBeHidden();
   await expect(page.locator('.adm-actions a[href="/live"]')).toBeFocused();
 
-  await books(SECOND, HELD);
-  await page.reload();
+  await books(HELD);
+  await addOnShelf(page, SECOND);
   const before = await waitingNumber(page);
   drawer = await openDrawer(page);
   await keepOwnPicked(drawer, [HELD]);
