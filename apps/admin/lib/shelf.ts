@@ -12,8 +12,8 @@ import { appendShelfSnapshot } from "./essays.ts";
 import { cleanText, MAX_POSITION } from "./github-sync.ts";
 
 export const MAX_TITLE = 300;
-export const MAX_CREATOR = 200;
-export const MAX_NOTE = 1000;
+export const MAX_CREATOR = 300;
+export const MAX_NOTE = 2000;
 export const MAX_URL = 2000;
 
 export type MediaRow = {
@@ -30,27 +30,8 @@ export type MediaRow = {
   version: string;
 };
 
-export type MediaInput = {
-  id: unknown;
-  kind: unknown;
-  title: unknown;
-  creator: unknown;
-  url: unknown;
-  note: unknown;
-  startedOn: unknown;
-  finishedOn: unknown;
-  position: unknown;
-  hidden: unknown;
-  version: unknown;
-};
-
-export type ParsedMedia = Omit<MediaRow, "id" | "version"> & {
-  id: number | null;
-  version: string | null;
-};
-export type Failure = { ok: false; reason: string; status?: 400 | 409 };
-export type ParseResult = { ok: true; value: ParsedMedia } | Failure;
-export type SaveResult = { ok: true } | Failure;
+type SentField =
+  "kind" | "title" | "creator" | "url" | "note" | "startedOn" | "finishedOn" | "position";
 
 const VERSION_PATTERN = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?[+-]\d{2}(?::\d{2})?$/;
 const ID_PATTERN = /^[1-9]\d{0,14}$/;
@@ -70,13 +51,15 @@ function validDate(value: unknown): { ok: true; date: string | null } | { ok: fa
   return { ok: true, date: text };
 }
 
-function httpsUrl(value: unknown): { ok: true; url: string | null } | { ok: false } {
+function httpsUrl(value: unknown): { ok: true; url: string | null } | { ok: false; long?: true } {
   if (typeof value !== "string" || value.trim() === "") return { ok: true, url: null };
   const text = value.replace(/^ +| +$/g, "");
-  if (text.length > MAX_URL || FORBIDDEN_LINK_CHARS.test(text)) return { ok: false };
+  if (text.length > MAX_URL) return { ok: false, long: true };
+  if (FORBIDDEN_LINK_CHARS.test(text)) return { ok: false };
   try {
     const parsed = new URL(text);
-    if (parsed.protocol !== "https:" || parsed.href.length > MAX_URL) return { ok: false };
+    if (parsed.protocol !== "https:") return { ok: false };
+    if (parsed.href.length > MAX_URL) return { ok: false, long: true };
     if (FORBIDDEN_LINK_CHARS.test(parsed.href)) return { ok: false };
     return { ok: true, url: parsed.href };
   } catch {
@@ -84,45 +67,13 @@ function httpsUrl(value: unknown): { ok: true; url: string | null } | { ok: fals
   }
 }
 
-/**
- * Validates one shelf form at the trust boundary. A blank id means a new entry. Text is
- * flattened and bounded, the link must parse as an https URL and is stored as its href, dates
- * must be real and ordered, the position is a plain integer from 0 to MAX_POSITION, and Hidden
- * is the checkbox value or absent. Every rule is at least as strict as the database check.
- */
-export function parseMedia(input: MediaInput): ParseResult {
-  if (input.hidden !== null && input.hidden !== undefined && input.hidden !== "on") {
-    return { ok: false, reason: "the Hidden value is not recognised", status: 400 };
-  }
-  const blankId = input.id === undefined || input.id === null || input.id === "";
-  if (!blankId && !(typeof input.id === "string" && ID_PATTERN.test(input.id))) {
-    return { ok: false, reason: "unknown entry" };
-  }
-  const id = blankId ? null : Number(input.id);
-  const version = typeof input.version === "string" ? input.version : null;
-  if (id !== null && (version === null || !VERSION_PATTERN.test(version))) {
-    return { ok: false, reason: "the form has no valid version, reload the page", status: 400 };
-  }
-  const fields = parseFields(input);
-  if (!fields.ok) return { ok: false, reason: fields.problems[0]?.reason as string };
-  return {
-    ok: true,
-    value: {
-      id,
-      ...fields.value,
-      hidden: input.hidden === "on",
-      version: id === null ? null : version,
-    },
-  };
-}
-
-type Fields = Omit<ParsedMedia, "id" | "version" | "hidden">;
+type Fields = Omit<MediaRow, "id" | "version" | "hidden">;
 
 /**
  * The rules for the text of one entry, each broken one named by its field, in form order.
  */
 function parseFields(
-  input: Omit<MediaInput, "id" | "hidden" | "version">,
+  input: Record<SentField, unknown>,
 ): { ok: true; value: Fields } | { ok: false; problems: Problem[] } {
   const problems: Problem[] = [];
   const report = (path: string, reason: string) => problems.push({ path, reason });
@@ -130,8 +81,17 @@ function parseFields(
   if (typeof kind !== "string" || !(SHELF_KINDS as readonly string[]).includes(kind)) {
     report("kind", "kind must be book, film or game");
   }
-  const title = cleanText(input.title, MAX_TITLE);
+  const flat = (path: string, word: string, value: unknown, max: number): string | null => {
+    const text = cleanText(value, Number.POSITIVE_INFINITY);
+    if (text !== null && text.length > max) {
+      report(path, `the ${word} can be at most ${max} characters`);
+    }
+    return text;
+  };
+  const title = flat("title", "title", input.title, MAX_TITLE);
   if (title === null) report("title", "a title is required");
+  const creator = flat("creator", "maker", input.creator, MAX_CREATOR);
+  const note = flat("note", "note", input.note, MAX_NOTE);
   const position =
     typeof input.position === "string" && POSITION_PATTERN.test(input.position)
       ? Number(input.position)
@@ -140,7 +100,10 @@ function parseFields(
     report("position", `position must be 0 to ${MAX_POSITION}`);
   }
   const url = httpsUrl(input.url);
-  if (!url.ok) report("url", "the link must be a https URL");
+  if (!url.ok) {
+    const tooLong = `the link can be at most ${MAX_URL} characters`;
+    report("url", url.long ? tooLong : "the link must be a https URL");
+  }
   const started = validDate(input.startedOn);
   const finished = validDate(input.finishedOn);
   if (!started.ok) report("startedOn", "dates must be YYYY-MM-DD");
@@ -158,9 +121,9 @@ function parseFields(
     value: {
       kind: kind as ShelfKind,
       title,
-      creator: cleanText(input.creator, MAX_CREATOR),
+      creator,
       url: url.url,
-      note: cleanText(input.note, MAX_NOTE),
+      note,
       startedOn: started.date,
       finishedOn: finished.date,
       position,
@@ -184,7 +147,7 @@ const sentence = (reason: string) => `${reason.charAt(0).toUpperCase()}${reason.
 export function parseShelfRequest(value: unknown): Parsed<ShelfRequest> {
   const refused = { ok: false as const, problems: [{ path: "", reason: UNREADABLE }] };
   if (typeof value !== "object" || value === null || Array.isArray(value)) return refused;
-  const sent = value as Record<keyof MediaInput | "op" | "other" | "where", unknown>;
+  const sent = value as Record<SentField | "op" | "id" | "hidden" | "other" | "where", unknown>;
   const id = entryId(sent.id);
   if (sent.op === "remove") return id ? { ok: true, data: { op: "remove", id } } : refused;
   if (sent.op === "move") {
@@ -416,7 +379,7 @@ async function store(
       ? await tx<{ id: string; version: string }[]>`insert into media_entries
           (kind, title, creator, url, note, started_on, finished_on, position, private)
           values (${v.kind}, ${v.title}, ${v.creator}, ${v.url}, ${v.note}, ${v.startedOn},
-            ${v.finishedOn}, ${v.position}, true)
+            ${v.finishedOn}, ${v.position}, ${v.hidden})
           returning id::text as id, updated_at::text as version`
       : await tx<{ id: string; version: string }[]>`update media_entries
           set kind = ${v.kind}, title = ${v.title}, creator = ${v.creator}, url = ${v.url},
@@ -433,7 +396,7 @@ async function store(
   await audit(tx, "media.save", Number(written.id), {
     kind: v.kind,
     position: v.position,
-    hidden: request.id === null || v.hidden,
+    hidden: v.hidden,
   });
   return { status: "saved", version: written.version, value: { id: written.id } };
 }
@@ -519,49 +482,6 @@ export async function listPublicMedia(connection: Connection): Promise<ShelfEntr
     finishedOn: row.finished_on,
     position: row.position,
   }));
-}
-
-/**
- * Adds or edits one entry. A new entry is always stored hidden, whatever the form says, so
- * nothing is public until the owner edits it and clears Hidden. An edit applies only to the
- * version the form was shown with; a newer row gives a 409 and changes nothing. The change and
- * its audit event are written together.
- */
-export async function saveMedia(connection: Connection, input: MediaInput): Promise<SaveResult> {
-  assert(connection.role === "owner_admin", "the media log must be written as owner_admin");
-  const parsed = parseMedia(input);
-  if (!parsed.ok) return parsed;
-  const v = parsed.value;
-  return connection.sql.begin(async (tx) => {
-    let id = v.id;
-    if (id === null) {
-      const rows = await tx<{ id: string }[]>`insert into media_entries
-        (kind, title, creator, url, note, started_on, finished_on, position, private)
-        values (${v.kind}, ${v.title}, ${v.creator}, ${v.url}, ${v.note}, ${v.startedOn},
-          ${v.finishedOn}, ${v.position}, true) returning id::text as id`;
-      id = Number(rows[0]?.id);
-    } else {
-      const changed = await tx`update media_entries set kind = ${v.kind}, title = ${v.title},
-        creator = ${v.creator}, url = ${v.url}, note = ${v.note}, started_on = ${v.startedOn},
-        finished_on = ${v.finishedOn}, position = ${v.position}, private = ${v.hidden}
-        where id = ${id} and updated_at = ${v.version as string}::timestamptz`;
-      if (changed.count !== 1) {
-        const known = await tx`select 1 from media_entries where id = ${id}`;
-        return known.count === 0
-          ? { ok: false as const, reason: "unknown entry" }
-          : {
-              ok: false as const,
-              reason:
-                "this entry changed since the page was shown, reload and apply your edit again",
-              status: 409 as const,
-            };
-      }
-    }
-    await tx`insert into audit_events (action, subject_type, subject_id, detail)
-      values ('media.save', 'media', ${String(id)},
-        ${JSON.stringify({ kind: v.kind, position: v.position, hidden: v.id === null || v.hidden })}::jsonb)`;
-    return { ok: true as const };
-  });
 }
 
 /**

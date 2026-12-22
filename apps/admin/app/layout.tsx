@@ -1,6 +1,7 @@
 import "@myblog/ui/styles/index.css";
 import "@myblog/ui/styles/admin.css";
 import "@myblog/ui/styles/admin/frame.css";
+import "@myblog/ui/styles/admin/make-live.css";
 import type { ReactNode } from "react";
 
 export const dynamic = "force-dynamic";

@@ -139,21 +139,39 @@ describe.skipIf(skipReason !== "")("the shelf in the database", () => {
       expect(released).toMatchObject({ ok: true });
     });
 
-  test("a new entry is stored hidden whatever is sent, and the answer says so", async () => {
-    const answer = await post(ENTRY);
-    expect(answer.status).toBe("saved");
-    const [item] = answer.value?.shelf.entries ?? [];
-    expect(item).toMatchObject({ id: answer.value?.id, state: "hidden" });
-    expect(item?.fields.hidden).toBe(true);
-    expect(item?.version).toBe(answer.version as string);
-    const [event] = await owner<{ action: string; subject_id: string; detail: object }[]>(
-      (c) => c.sql`select action, subject_id, detail from audit_events order by id desc limit 1`,
-    );
-    expect(event).toEqual({
-      action: "media.save",
-      subject_id: answer.value?.id as string,
-      detail: { kind: "book", position: 0, hidden: true },
-    });
+  test("a new entry is stored as the drawer chose, and the answer says so", async () => {
+    for (const [hidden, state] of [
+      [true, "hidden"],
+      [false, "new"],
+    ] as const) {
+      await owner((c) => c.sql`delete from media_entries`);
+      const answer = await post({ ...ENTRY, hidden });
+      expect(answer.status).toBe("saved");
+      const [item] = answer.value?.shelf.entries ?? [];
+      expect(item).toMatchObject({ id: answer.value?.id, state });
+      expect(item?.fields.hidden).toBe(hidden);
+      expect(item?.version).toBe(answer.version as string);
+      const [event] = await owner<{ action: string; subject_id: string; detail: object }[]>(
+        (c) => c.sql`select action, subject_id, detail from audit_events order by id desc limit 1`,
+      );
+      expect(event).toEqual({
+        action: "media.save",
+        subject_id: answer.value?.id as string,
+        detail: { kind: "book", position: 0, hidden },
+      });
+    }
+  });
+
+  test("a text that is too long is not stored and leaves the stored entry alone", async () => {
+    const long = { creator: "c".repeat(301), note: "n".repeat(2001) };
+    const refused = await post({ ...ENTRY, ...long });
+    expect(refused.problems?.map((problem) => problem.path)).toEqual(["creator", "note"]);
+    expect(await shelf()).toEqual([]);
+
+    const kept = await add("Kept", { note: "n".repeat(2000), creator: "c".repeat(300) });
+    const edit = { op: "save", id: kept.id, ...kept.fields, title: "t".repeat(301) };
+    expect((await post(edit, kept.version)).status).toBe("invalid");
+    expect(await shelf()).toEqual([kept]);
   });
 
   test("an entry with a wrong field is not stored", async () => {

@@ -1,11 +1,14 @@
 import { AdminFrame } from "@myblog/ui/admin/AdminFrame";
+import { LiveButton } from "@myblog/ui/admin/MakeLive";
 import type { ReactNode } from "react";
+import { countWaiting } from "../lib/make-live.ts";
 import { menuFor, readBrand, readFrameState } from "../lib/sections.ts";
 import { connectResolved, resolveTarget } from "../lib/target.ts";
 
 /**
  * Wraps one page in the admin frame. Every page renders it, so each navigation checks the
- * database and the feature settings again. `actions` is the slot at the right of the top bar.
+ * database, the feature settings and the number of changes waiting again. `actions` sits in the top
+ * bar, before the Make it live button.
  */
 export async function PageFrame({
   actions,
@@ -21,7 +24,7 @@ export async function PageFrame({
     refusal = error instanceof Error ? error.message : "unknown error";
   }
   const open = () => connectResolved(resolveTarget());
-  const state = await readFrameState(open);
+  const [state, waiting] = await Promise.all([readFrameState(open), countWaiting()]);
   const brand = state.database === "up" ? await readBrand(open) : null;
   return (
     <AdminFrame
@@ -30,7 +33,12 @@ export async function PageFrame({
       settingsUnread={state.features === null}
       refusal={refusal}
       brand={brand ?? undefined}
-      actions={actions}
+      actions={
+        <>
+          {actions}
+          <LiveButton count={waiting} />
+        </>
+      }
     >
       {children}
     </AdminFrame>

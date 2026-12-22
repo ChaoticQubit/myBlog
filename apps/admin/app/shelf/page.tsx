@@ -1,50 +1,43 @@
-import { ShelfEditor } from "@myblog/ui/ShelfEditor";
-import { readNotice } from "../../lib/notice.ts";
-import { listMedia } from "../../lib/shelf.ts";
-import { connectResolved, resolveTarget } from "../../lib/target.ts";
+import "@myblog/ui/styles/admin/shelf.css";
+import { Empty, PageHead, Sheet } from "@myblog/ui/admin/parts";
+import { ShelfScreen } from "@myblog/ui/admin/ShelfScreen";
+import { readShelf } from "../../lib/shelf.ts";
+import { resolveTarget } from "../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Lists every media entry and its form for the displayed target.
- * A database failure shows a plain message in place of the list.
+ * The shelf as the database has it now. An unreadable database shows a fixed sentence, never the
+ * error. A target that cannot be resolved is explained by the frame alone.
  */
-export default async function ShelfPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ status?: string | string[]; detail?: string | string[] }>;
-}) {
-  const text = readNotice(await searchParams);
-  let resolved: ReturnType<typeof resolveTarget>;
+export default async function ShelfPage() {
   try {
-    resolved = resolveTarget();
+    resolveTarget();
   } catch {
     return <PageFrame>{null}</PageFrame>;
   }
-  try {
-    const entries = await listMedia(connectResolved(resolved));
-    return (
-      <PageFrame>
-        <ShelfEditor
-          entries={entries}
-          displayedTarget={resolved.target}
-          saveAction="/shelf/save"
-          notice={text}
-        />
-      </PageFrame>
-    );
-  } catch (error) {
-    return (
-      <PageFrame>
-        <section>
-          <h1>Shelf</h1>
-          <p role="alert">
-            The database is not reachable:{" "}
-            {error instanceof Error ? error.message : "unknown error"}
-          </p>
-        </section>
-      </PageFrame>
-    );
-  }
+  const data = await readShelf().catch((error: unknown) => {
+    console.error("the shelf could not be read", error instanceof Error && error.name);
+    return null;
+  });
+  return (
+    <PageFrame>
+      {data ? (
+        <ShelfScreen data={data} saveUrl="/shelf/save" />
+      ) : (
+        <>
+          <PageHead title="Shelf" />
+          <Sheet>
+            <Empty>
+              <span role="alert">
+                The shelf could not be read. Start the database with scripts/preview.sh, then reload
+                this page.
+              </span>
+            </Empty>
+          </Sheet>
+        </>
+      )}
+    </PageFrame>
+  );
 }

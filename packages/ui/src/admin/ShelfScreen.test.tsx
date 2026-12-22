@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { unlabelledControls } from "../lib/label-check";
 import {
   countLine,
+  EntryForm,
   neighbours,
   type ShelfFields,
   type ShelfItem,
@@ -12,6 +13,7 @@ import {
   visitorsLine,
   withStatus,
 } from "./ShelfScreen";
+import { createSaver, type Reply } from "./useSave";
 
 const fields = (over: Partial<ShelfFields> = {}): ShelfFields => ({
   kind: "book",
@@ -168,6 +170,73 @@ describe("the shelf screen", () => {
     expect(visitorsLine({ state: "live", hidden: false, saved: false })).toBe(
       "Visitors see this after the next Make it live.",
     );
+  });
+
+  test("says who will see a new entry as the switch has it", () => {
+    expect(visitorsLine({ state: undefined, hidden: false, saved: false })).toBe(
+      "Visitors see this after the next Make it live.",
+    );
+  });
+
+  test("never claims a choice that could not be saved", () => {
+    expect(visitorsLine({ state: undefined, hidden: false, saved: false, kept: true })).toBe(
+      "Not saved yet. Visitors cannot see this. New entries start hidden.",
+    );
+    expect(visitorsLine({ state: "live", hidden: true, saved: false, kept: false })).toBe(
+      "Not saved yet. Visitors can see this.",
+    );
+    expect(visitorsLine({ state: "new", hidden: false, saved: false, kept: false })).toBe(
+      "Visitors see this after the next Make it live.",
+    );
+  });
+
+  test("lets the owner choose who sees a new entry before it is stored", () => {
+    const html = renderToStaticMarkup(
+      <EntryForm
+        url="/shelf/save"
+        entry={undefined}
+        kind="book"
+        look={undefined}
+        around={{}}
+        focus={undefined}
+        closer={{ current: () => {} }}
+        onStored={() => {}}
+        onMoved={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    const toggle = html.match(/<button[^>]*role="switch"[^>]*>/)?.[0] ?? "";
+    expect(toggle).toContain('aria-checked="false"');
+    expect(toggle).not.toContain("disabled");
+    expect(html).not.toMatch(/maxlength/i);
+  });
+
+  test("a switch flipped while the first save runs is sent after it, to the stored entry", async () => {
+    const sent: { version: string | null; value: { id: string | null; hidden: boolean } }[] = [];
+    let answer = (_: Reply<{ id: string }>) => {};
+    const runs: (() => void)[] = [];
+    const saver = createSaver<{ id: string | null; hidden: boolean }, { id: string }>({
+      value: { id: null, hidden: true },
+      version: null,
+      adopt: (draft, stored) => ({ ...draft, id: stored.id }),
+      post: (request) => {
+        sent.push(request);
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+      setTimer: (run) => runs.push(run),
+      clearTimer: () => {},
+    });
+    saver.edit({ id: null, hidden: true });
+    runs.at(-1)?.();
+    saver.edit({ id: null, hidden: false });
+    answer({ kind: "answer", answer: { status: "saved", version: "v1", value: { id: "7" } } });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    runs.at(-1)?.();
+    expect(sent[1]).toMatchObject({ version: "v1", value: { id: "7", hidden: false } });
   });
 
   test("labels every control", () => {

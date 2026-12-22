@@ -452,6 +452,28 @@ export function Switch({
   );
 }
 
+const FOCUSABLE = ["a[href]", "button", "input", "select", "textarea", '[tabindex="0"]']
+  .map((kind) => `${kind}:not([disabled], [tabindex="-1"])`)
+  .join();
+
+/**
+ * Tab moves as the browser moves it, except past either end of the panel, where it comes round to
+ * the other end. Without this it would leave for the browser's own bars.
+ */
+function keepInside(event: KeyboardEvent<HTMLDialogElement>): void {
+  const here = document.activeElement;
+  if (event.key !== "Tab" || !here) return;
+  const inside = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (stop) => stop.getClientRects().length > 0,
+  );
+  const side = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  if (inside.some((stop) => here.compareDocumentPosition(stop) & side)) return;
+  const round = event.shiftKey ? inside.at(-1) : inside[0];
+  if (!round) return;
+  event.preventDefault();
+  round.focus();
+}
+
 /**
  * A panel from the right. The native modal dialog holds focus inside, closes on Escape and
  * gives focus back to what opened it. `onClose` reports a close the parent did not ask for,
@@ -485,12 +507,13 @@ export function Drawer({
       ref={dialog}
       className="adm-drawer"
       aria-labelledby={id}
+      onKeyDown={keepInside}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
       }}
-      onClose={() => {
-        if (!open) return;
+      onClose={(event) => {
+        if (!open || event.currentTarget.open) return;
         onClose();
         setTimeout(() => {
           const panel = dialog.current;

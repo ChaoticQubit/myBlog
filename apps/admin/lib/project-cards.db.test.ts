@@ -224,6 +224,12 @@ describe.skipIf(skipReason !== "")("the projects screen against the database", (
   const readable = async () =>
     (await readWorking(owner)).snapshots.filter((item) => item.kind === "project");
 
+  const audited = async () =>
+    (
+      await superSql<{ detail: object }[]>`
+        select detail from audit_events where action = 'project.curate' order by id`
+    ).map((row) => row.detail);
+
   async function publish(): Promise<void> {
     const working = await readWorking(owner);
     const picked = diff([...base, ...(await readable())], await readLive(owner), working.problems);
@@ -321,6 +327,7 @@ describe.skipIf(skipReason !== "")("the projects screen against the database", (
         reason: "Another project already uses this address. Choose a different one.",
       },
     ]);
+    expect(await audited()).toEqual([]);
   });
 
   test("details are saved, stay readable and reach the release", async () => {
@@ -356,6 +363,7 @@ describe.skipIf(skipReason !== "")("the projects screen against the database", (
       demoUrl: "https://example.com/demo",
       links: [{ label: "Docs", url: "https://example.com/docs" }],
     });
+    expect(await audited()).toEqual([{ slug: "alpha", featured: true }]);
   });
 
   test("an older version is a conflict, also when two saves race", async () => {
@@ -411,6 +419,7 @@ describe.skipIf(skipReason !== "")("the projects screen against the database", (
       ["d", 4],
     ]);
     expect((await send("move", { id: "999", by: 1 })).status).toBe("not_found");
+    expect(await audited()).toEqual([{ moved: -1 }]);
   });
 
   test("gaps and ties are closed, also when two moves arrive at once", async () => {
@@ -482,6 +491,73 @@ describe.skipIf(skipReason !== "")("the projects screen against the database", (
     expect((await first).ok).toBe(true);
     expect((await sync()).ok).toBe(true);
   });
+
+  test("a sync that outlasts the pool's idle timeout keeps its lock until it ends", async () => {
+    const application = `slow_${scratch}`;
+    const patient = connect("owner_admin", {
+      ...process.env,
+      DATABASE_URL_OWNER_ADMIN: `${urlFor("owner_admin", passwords.owner_admin)}?application_name=${application}`,
+    });
+    expect(patient.sql.options.idle_timeout).toBe(20);
+    patient.sql.options.idle_timeout = 1;
+    const slow = projectRoutes({
+      database: (use) => use(patient),
+      log: (...line) => logged.push(line),
+      env: {
+        ADMIN_DEPLOY_ALLOW_LOOPBACK: "1",
+        ADMIN_GITHUB_API_BASE: `http://127.0.0.1:${github.port}`,
+      },
+    });
+    const slowSync = async () => {
+      const response = await slow.sync(request({ login: LOGIN }));
+      return { status: response.status, ...((await response.json()) as SyncAnswer) };
+    };
+    const connections = async () => {
+      const [row] = await superSql<{ n: number }[]>`
+        select count(*)::int as n from pg_stat_activity where application_name = ${application}`;
+      return row?.n ?? 0;
+    };
+    const lockHolders = async () => {
+      const [row] = await superSql<{ n: number }[]>`
+        select count(*)::int as n from pg_locks l join pg_stat_activity a using (pid)
+        where l.locktype = 'advisory' and l.objid = 4100002 and l.granted
+          and a.datname = ${scratch}`;
+      return row?.n ?? 0;
+    };
+    try {
+      listed = [repo(11, "alpha")];
+      let answer = () => {};
+      gate = new Promise((done) => {
+        answer = done;
+      });
+      const before = asked;
+      const first = slowSync();
+      while (asked === before) await Bun.sleep(10);
+      const opened = await connections();
+      await Bun.sleep(3_000);
+      expect(await lockHolders()).toBe(1);
+      expect([opened, await connections()]).toEqual([2, 1]);
+
+      const second = await slowSync();
+      expect(second).toMatchObject({
+        status: 409,
+        ok: false,
+        message: "A sync is already running. Wait for it to finish.",
+      });
+
+      answer();
+      expect(await first).toMatchObject({
+        status: 200,
+        ok: true,
+        message: "Checked 1 repository: 1 new and switched off.",
+      });
+      expect((await readCards(owner)).map((card) => card.name)).toEqual(["alpha"]);
+      expect(await lockHolders()).toBe(0);
+      expect((await slowSync()).message).toBe("Checked 1 repository: nothing new.");
+    } finally {
+      await patient.close();
+    }
+  }, 30_000);
 
   test("a failed sync says what to do and repeats nothing", async () => {
     answerWith = 404;
