@@ -1,5 +1,4 @@
-import type { Live } from "./diff";
-import { assetsOf, type ItemProblem, itemKey, titleOf } from "./diff";
+import { assetsOf, type ItemProblem, titleOf } from "./diff";
 import { FEATURE_IDS, FEATURES, type FeatureId, type Features, isOn } from "./features";
 import type { Snapshot } from "./kinds";
 
@@ -57,17 +56,11 @@ function slugs(next: readonly Snapshot[], report: Report): void {
   }
 }
 
-function articles(next: readonly Snapshot[], live: readonly Live[], report: Report): void {
-  const wasLive = new Set(live.map(itemKey));
+function articles(next: readonly Snapshot[], report: Report): void {
   for (const item of next) {
     if (item.kind !== "article") continue;
     const { data } = item;
-    if (data.state === "withdrawn") {
-      if (!wasLive.has(itemKey(item))) {
-        report(item, "state", "was never live, so it cannot be withdrawn. Set it back to draft.");
-      }
-      continue;
-    }
+    if (data.state === "withdrawn") continue;
     for (const field of ["sources", "notes", "updates"] as const) {
       if (data[field].length <= MAX_PER_ARTICLE) continue;
       report(item, field, `has more than ${MAX_PER_ARTICLE} ${field}. Remove some.`);
@@ -98,7 +91,7 @@ function featureProblems(features: Features): string[] {
  * The rules that span items, on the whole of what would be live after a release.
  * Each item on its own has already passed parseItem.
  */
-export function validateRelease(next: readonly Snapshot[], live: readonly Live[]): ItemProblem[] {
+export function validateRelease(next: readonly Snapshot[]): ItemProblem[] {
   const problems: ItemProblem[] = [];
   const report: Report = (item, path, reason) => {
     const { kind, id, data } = item;
@@ -106,7 +99,7 @@ export function validateRelease(next: readonly Snapshot[], live: readonly Live[]
   };
   references(next, report);
   slugs(next, report);
-  articles(next, live, report);
+  articles(next, report);
   for (const kind of SINGLETONS) {
     const found = next.filter((item) => item.kind === kind);
     if (found.length === 0) {
