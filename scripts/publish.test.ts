@@ -831,6 +831,15 @@ describe("build gate", () => {
     expect(build.indexOf("check-pins")).toBeLessThan(build.indexOf("next build"));
   });
 
+  test("the web build writes the site data before next build and copies no other PDF", () => {
+    const manifest = JSON.parse(
+      readFileSync(join(import.meta.dir, "../apps/web/package.json"), "utf8"),
+    ) as { scripts: Record<string, string> };
+    const build = manifest.scripts.build ?? "";
+    expect(build).toContain("&& bun scripts/site-data.ts && bun --bun next build");
+    expect(build).not.toContain("resume-pdf");
+  });
+
   test("the CI workflow passes the token to the pins step and does not force production", () => {
     const workflow = readFileSync(join(import.meta.dir, "../.github/workflows/check.yml"), "utf8");
     expect(workflow).toMatch(/GITHUB_TOKEN: \$\{\{ github\.token \}\}/);

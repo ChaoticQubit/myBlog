@@ -1,5 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { absoluteUrl, escapeXml, realDataSource, renderFeed, SITE_ORIGIN } from "./site.ts";
+import { DEFAULT_FEATURES } from "../../../packages/site/src/features";
+import {
+  article,
+  data,
+  site,
+  unfinished,
+  withdrawn,
+} from "../../../packages/site/src/pages/sample";
+import { indexSite } from "../../../packages/site/src/pages/site";
+import {
+  absoluteUrl,
+  buildValues,
+  escapeXml,
+  realDataSource,
+  renderFeed,
+  SITE_ORIGIN,
+} from "./site.ts";
 
 describe("absoluteUrl", () => {
   test("joins a canonical path to the apex origin", () => {
@@ -79,5 +95,57 @@ describe("realDataSource", () => {
     expect(realDataSource({ DATABASE_URL_WEB_READER: "postgres://x" })).toBe(true);
     expect(realDataSource({})).toBe(false);
     expect(realDataSource({ MYBLOG_CONTENT: "", DATABASE_URL_WEB_READER: "" })).toBe(false);
+  });
+});
+
+describe("buildValues", () => {
+  const release = data(
+    site(),
+    article("kept", { previousSlugs: ["kept-before"] }),
+    withdrawn("gone", ["gone-before"]),
+    unfinished("paused"),
+  );
+
+  test("maps the release to what the config needs", () => {
+    expect(buildValues(indexSite(release))).toEqual({
+      templateId: "margin-notes",
+      redirects: [
+        { source: "/writing/kept-before", destination: "/writing/kept", permanent: true },
+      ],
+      withdrawn: ["/writing/gone", "/writing/gone-before"],
+      searchable: { essays: ["kept"], unfinished: ["paused"] },
+    });
+  });
+
+  test("is empty before the first release", () => {
+    expect(buildValues(undefined)).toEqual({
+      redirects: [],
+      withdrawn: [],
+      searchable: { essays: [], unfinished: [] },
+    });
+  });
+
+  test("offers nothing of a feature that is off", () => {
+    const off = { ...release, items: release.items.slice(1) };
+    const index = indexSite({
+      ...off,
+      items: [site({ ...DEFAULT_FEATURES, writing: false, unfinished: false }), ...off.items],
+    });
+    expect(buildValues(index)).toMatchObject({
+      redirects: [],
+      withdrawn: [],
+      searchable: { essays: [], unfinished: [] },
+    });
+  });
+
+  test("refuses a path that is not a plain writing address", () => {
+    const hostile = [
+      data(site(), article("kept", { previousSlugs: ["/evil.example"] })),
+      data(site(), article(":path*", { previousSlugs: ["old"] })),
+      data(site(), withdrawn("a/../../b")),
+    ];
+    for (const bad of hostile) {
+      expect(() => buildValues(indexSite(bad))).toThrow("is not a writing address");
+    }
   });
 });

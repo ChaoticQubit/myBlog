@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { gonePaths, redirects } from "@myblog/site/pages/discovery";
+import type { SiteIndex } from "@myblog/site/pages/site";
 import { assertCanonical } from "./canonical-path.ts";
 
 export const SITE_ORIGIN = "https://armansinghal.com";
@@ -7,6 +9,7 @@ export const FEED_DESCRIPTION = "Essays published on armansinghal.com.";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const WRITING_PATH = /^\/writing\/[a-z0-9]+(-[a-z0-9]+)*$/;
 const XML_ESCAPES: Record<string, string> = {
   "&": "&amp;",
   "<": "&lt;",
@@ -104,4 +107,30 @@ export function renderFeed(items: readonly FeedItem[]): string {
  */
 export function realDataSource(env: Record<string, string | undefined>): boolean {
   return env.MYBLOG_CONTENT === "fixtures" || (env.DATABASE_URL_WEB_READER ?? "") !== "";
+}
+
+function writingPath(path: string): string {
+  assert.match(path, WRITING_PATH, `${path} is not a writing address`);
+  return path;
+}
+
+/**
+ * What `next.config.ts` takes from the release: the chosen template, the redirects it serves,
+ * the addresses that answer 410 and the slugs search may return. All empty before a release.
+ */
+export function buildValues(index: SiteIndex | undefined) {
+  const on = (feature: "writing" | "unfinished") => index?.on(feature) === true;
+  return {
+    ...(index ? { templateId: index.settings.templateId } : {}),
+    redirects: (index ? redirects(index) : []).map(({ from, to }) => ({
+      source: writingPath(from),
+      destination: writingPath(to),
+      permanent: true,
+    })),
+    withdrawn: (index ? gonePaths(index) : []).map(writingPath),
+    searchable: {
+      essays: on("writing") ? (index?.articles.map((article) => article.slug) ?? []) : [],
+      unfinished: on("unfinished") ? (index?.unfinished.map((entry) => entry.slug) ?? []) : [],
+    },
+  };
 }
