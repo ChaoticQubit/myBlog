@@ -1,0 +1,471 @@
+"use client";
+
+import {
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
+import { invariant } from "../lib/invariant";
+import { Icon, type IconName } from "./AdminFrame";
+
+/**
+ * The title of a screen, the line under it, and its one action at the right.
+ */
+export function PageHead({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="adm-head">
+      <div>
+        <h1>{title}</h1>
+        {note ? <p>{note}</p> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export function Sheet({
+  pad,
+  className,
+  children,
+}: {
+  pad?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const names = ["adm-sheet", pad ? "adm-pad" : "", className ?? ""].filter(Boolean).join(" ");
+  return <section className={names}>{children}</section>;
+}
+
+export function SheetHead({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="adm-bar">
+      <h2>{title}</h2>
+      {note ? <span className="adm-sm adm-mut">{note}</span> : null}
+      {children}
+    </div>
+  );
+}
+
+/**
+ * `boxed` draws the list inside its own border, `pairs` sets the rows two abreast.
+ */
+export function Rows({
+  boxed,
+  pairs,
+  children,
+}: {
+  boxed?: boolean;
+  pairs?: boolean;
+  children: ReactNode;
+}) {
+  const names = ["adm-rows", boxed ? "adm-boxed" : "", pairs ? "adm-pairs" : ""];
+  return <ul className={names.filter(Boolean).join(" ")}>{children}</ul>;
+}
+
+/**
+ * A row that opens something is one button, so nothing interactive may go inside it.
+ */
+export function Row({
+  title,
+  note,
+  icon,
+  lit,
+  onOpen,
+  children,
+}: {
+  title?: ReactNode;
+  note?: ReactNode;
+  icon?: IconName;
+  lit?: boolean;
+  onOpen?: () => void;
+  children?: ReactNode;
+}) {
+  const body = (
+    <>
+      {icon ? (
+        <span className="adm-tile" data-lit={lit || undefined}>
+          <Icon name={icon} />
+        </span>
+      ) : null}
+      {title ? (
+        <span className="adm-row-text">
+          <strong>{title}</strong>
+          {note ? <span className="adm-sm adm-mut">{note}</span> : null}
+        </span>
+      ) : null}
+      {children}
+    </>
+  );
+  return (
+    <li className="adm-row">
+      {onOpen ? (
+        <button type="button" className="adm-row-body" onClick={onOpen}>
+          {body}
+        </button>
+      ) : (
+        <div className="adm-row-body">{body}</div>
+      )}
+    </li>
+  );
+}
+
+export function Button({
+  kind,
+  icon,
+  count,
+  className,
+  type = "button",
+  children,
+  ...rest
+}: ComponentProps<"button"> & {
+  kind?: "primary" | "ghost";
+  icon?: IconName;
+  count?: number;
+}) {
+  invariant(
+    count === undefined || (Number.isInteger(count) && count >= 0),
+    "a button count is a whole number of things",
+  );
+  return (
+    <button
+      {...rest}
+      type={type}
+      className={className ? `adm-btn ${className}` : "adm-btn"}
+      data-kind={kind}
+    >
+      {icon ? <Icon name={icon} /> : null}
+      {children}
+      {count ? <b>{count}</b> : null}
+    </button>
+  );
+}
+
+const STATES = {
+  live: { tone: "good", words: "Live" },
+  new: { tone: "warn", words: "New" },
+  edited: { tone: "warn", words: "Edited" },
+  "not-live": { tone: "warn", words: "Not live" },
+  off: { tone: "quiet", words: "Off" },
+} as const;
+
+export type TagState = keyof typeof STATES;
+
+/**
+ * `children` replaces the words and keeps the tone, as in "Edited, not live" or "Draft".
+ */
+export function Tag({ state, children }: { state: TagState; children?: ReactNode }) {
+  return (
+    <span className="adm-tag" data-tone={STATES[state].tone}>
+      {children ?? STATES[state].words}
+    </span>
+  );
+}
+
+export type Choice<V extends string> = { readonly value: V; readonly label: string };
+
+function chosen<V extends string>(options: readonly Choice<V>[], value: V): number {
+  const at = options.findIndex((option) => option.value === value);
+  invariant(at >= 0, `"${value}" is not one of the options`);
+  return at;
+}
+
+export function Segmented<V extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly Choice<V>[];
+  value: V;
+  onChange: (value: V) => void;
+}) {
+  chosen(options, value);
+  return (
+    <fieldset className="adm-seg" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+/**
+ * The tab a key leads to from the tab at `at`, or null for a key the tabs do not use.
+ */
+export function nextTab(at: number, key: string, count: number): number | null {
+  invariant(Number.isInteger(at) && at >= 0 && at < count, "a tab place is outside the tabs");
+  if (key === "ArrowRight") return (at + 1) % count;
+  if (key === "ArrowLeft") return (at + count - 1) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
+export function Tabs<V extends string>({
+  label,
+  tabs,
+  value,
+  onChange,
+  children,
+}: {
+  label: string;
+  tabs: readonly Choice<V>[];
+  value: V;
+  onChange: (value: V) => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const at = chosen(tabs, value);
+  const move = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const next = nextTab(at, event.key, tabs.length);
+    const tab = next === null ? undefined : tabs[next];
+    if (!tab) return;
+    event.preventDefault();
+    onChange(tab.value);
+    event.currentTarget.parentElement
+      ?.querySelectorAll<HTMLElement>('[role="tab"]')
+      [next as number]?.focus();
+  };
+  return (
+    <>
+      <div className="adm-tabs" role="tablist" aria-label={label}>
+        {tabs.map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            role="tab"
+            id={`${id}-${tab.value}`}
+            aria-selected={tab.value === value}
+            aria-controls={`${id}-panel`}
+            tabIndex={tab.value === value ? 0 : -1}
+            onClick={() => onChange(tab.value)}
+            onKeyDown={move}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${value}`}>
+        {children}
+      </div>
+    </>
+  );
+}
+
+/**
+ * `bare` drops the visible label and names the control with it instead.
+ */
+type Labelled = { label: string; bare?: boolean };
+
+function Field({ label, bare, id, children }: Labelled & { id: string; children: ReactNode }) {
+  if (bare) return children;
+  return (
+    <label className="adm-field" htmlFor={id}>
+      {label}
+      {children}
+    </label>
+  );
+}
+
+export function TextField({ label, bare, ...input }: Labelled & ComponentProps<"input">) {
+  const own = useId();
+  const id = input.id ?? own;
+  return (
+    <Field label={label} bare={bare} id={id}>
+      <input {...input} id={id} className="adm-input" aria-label={bare ? label : undefined} />
+    </Field>
+  );
+}
+
+export function SelectField({
+  label,
+  bare,
+  options,
+  ...select
+}: Labelled & ComponentProps<"select"> & { options: readonly Choice<string>[] }) {
+  const own = useId();
+  const id = select.id ?? own;
+  return (
+    <Field label={label} bare={bare} id={id}>
+      <select {...select} id={id} className="adm-input" aria-label={bare ? label : undefined}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+export function TextArea({ label, bare, ...area }: Labelled & ComponentProps<"textarea">) {
+  const own = useId();
+  const id = area.id ?? own;
+  return (
+    <Field label={label} bare={bare} id={id}>
+      <textarea {...area} id={id} className="adm-input" aria-label={bare ? label : undefined} />
+    </Field>
+  );
+}
+
+export function Switch({
+  label,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className="adm-switch"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+    >
+      <span />
+    </button>
+  );
+}
+
+/**
+ * A panel from the right. The native modal dialog holds focus inside, closes on Escape and
+ * gives focus back to what opened it. `onClose` reports a close the parent did not ask for.
+ */
+export function Drawer({
+  open,
+  title,
+  onClose,
+  foot,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  foot?: ReactNode;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const panel = dialog.current;
+    if (!panel || panel.open === open) return;
+    if (open) panel.showModal();
+    else panel.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={dialog}
+      className="adm-drawer"
+      aria-labelledby={id}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClose={() => {
+        if (open) onClose();
+      }}
+    >
+      <div>
+        <h1 id={id}>{title}</h1>
+        {children}
+        {foot ? <footer>{foot}</footer> : null}
+      </div>
+    </dialog>
+  );
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="adm-empty">{children}</p>;
+}
+
+const SHAPES: readonly ReactNode[] = [
+  <g key="rings">
+    <circle cx="70" cy="95" r="38" fill="#fff5" />
+    <circle cx="70" cy="95" r="22" fill="#0004" />
+  </g>,
+  <g key="hills">
+    <path d="M0 105L35 70 60 92 100 50V150H0z" fill="#fff3" />
+    <path d="M0 125L40 98 100 120V150H0z" fill="#0004" />
+  </g>,
+  <path key="lines" d="M0 60H100M0 75H100M0 90H100M0 105H100" stroke="#fff6" strokeWidth="5" />,
+  <g key="orbit">
+    <circle cx="50" cy="88" r="30" fill="none" stroke="#fff7" strokeWidth="3" />
+    <circle cx="50" cy="88" r="17" fill="none" stroke="#fff7" strokeWidth="3" />
+    <circle cx="74" cy="70" r="6" fill="#fffa" />
+  </g>,
+  <g key="arch">
+    <path d="M20 150V70a30 30 0 0160 0v80z" fill="#fff3" />
+    <path d="M36 150V78a14 14 0 0128 0v72z" fill="#0005" />
+  </g>,
+  <g key="slope">
+    <path d="M0 150L100 50V150z" fill="#fff3" />
+    <circle cx="26" cy="72" r="10" fill="#fff8" />
+  </g>,
+  <g key="diamond">
+    <path d="M50 50L85 85 50 120 15 85z" fill="#fff3" />
+    <path d="M50 68L67 85 50 102 33 85z" fill="#0004" />
+  </g>,
+  <g key="sun">
+    <path d="M0 90H100V150H0z" fill="#0004" />
+    <circle cx="50" cy="90" r="22" fill="#ffd9a066" />
+  </g>,
+];
+
+/**
+ * A title's colour and drawing, eight of each, picked from separate bits of one hash.
+ * Case and spare space do not count.
+ */
+export function coverOf(title: string): { tone: number; shape: number } {
+  let hash = 0x811c9dc5;
+  for (const char of title.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase()) {
+    hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0;
+  }
+  return { tone: (hash >>> 7) % SHAPES.length, shape: (hash >>> 19) % SHAPES.length };
+}
+
+export function Cover({ title, by, small }: { title: string; by: string; small?: boolean }) {
+  const { tone, shape } = coverOf(title);
+  return (
+    <span className="adm-cover" data-tone={tone} data-size={small ? "small" : undefined}>
+      <svg viewBox="0 0 100 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        {SHAPES[shape]}
+      </svg>
+      <span>{title}</span>
+      <small>{by}</small>
+    </span>
+  );
+}

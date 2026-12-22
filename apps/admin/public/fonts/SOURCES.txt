@@ -1,0 +1,24 @@
+Fetched 2026-12-22 inside the dev container. The woff2 files are the latin and latin-ext
+subsets that Google Fonts serves for this request, made with a current Chrome user agent:
+https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,600&display=swap
+The licence texts come from https://github.com/google/fonts (ofl/hankengrotesk, ofl/newsreader).
+
+file, source, sha256
+hanken-grotesk-latin.woff2
+  https://fonts.gstatic.com/s/hankengrotesk/v12/ieVn2YZDLWuGJpnzaiwFXS9tYtpd59A.woff2
+  e9201eddf1d41d0b62253295d869ce3cf65768f7102b797f02c7f8c876b4a9d5
+hanken-grotesk-latin-ext.woff2
+  https://fonts.gstatic.com/s/hankengrotesk/v12/ieVn2YZDLWuGJpnzaiwFXS9tYtpT59CjCQ.woff2
+  768af2923e0ab1549f1dfba0a5c8ea749c4c01f01d8e77ffaf7fcd12f57a0a24
+newsreader-latin.woff2
+  https://fonts.gstatic.com/s/newsreader/v26/cY9AfjOCX1hbuyalUrK4397yjA.woff2
+  6e4f2958c3a7c4a80acde4e5a679abe7e01bc1e30b92be3c7a8b696ef401d101
+newsreader-latin-ext.woff2
+  https://fonts.gstatic.com/s/newsreader/v26/cY9AfjOCX1hbuyalUrK439DyjJBG.woff2
+  45683de03de37187604102316c0b42c0cb2d8dc9c4140a20ad471c3148cc1278
+OFL-hanken-grotesk.txt
+  https://raw.githubusercontent.com/google/fonts/main/ofl/hankengrotesk/OFL.txt
+  e02ccb89a86839b22feff7872ff5cc355cc0f58318d29eee20e2cf83a612f16d
+OFL-newsreader.txt
+  https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/OFL.txt
+  fdfad38143ec470553cae82a1e45320bdd1b9ec70415d37bd0171051d8a4ded8
