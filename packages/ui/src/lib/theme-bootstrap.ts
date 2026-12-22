@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 
 /**
- * Inline script that sets the theme before first paint.
- * It is fixed text: any edit changes the CSP hash below.
+ * Sets the theme before first paint: the visitor's stored choice, else the
+ * data-default-theme of <html>, else dark. Any edit changes the CSP hash below.
  */
 export const THEME_BOOTSTRAP_SCRIPT =
-  '(function(){var t="dark";try{if(localStorage.getItem("arman.theme")==="light")t="light"}catch(e){}var r=document.documentElement;r.dataset.theme=t;r.style.colorScheme=t})();';
+  '(function(){var r=document.documentElement,t=r.dataset.defaultTheme==="light"?"light":"dark";try{var s=localStorage.getItem("arman.theme");if(s==="light"||s==="dark")t=s}catch(e){}r.dataset.theme=t;r.style.colorScheme=t})();';
 
 /**
  * The script-src source that authorizes the bootstrap script.
