@@ -27,6 +27,7 @@ import { type Database, withDatabase } from "./database.ts";
 
 export const SETTINGS_TABS = [
   { slug: "", href: "/settings", label: "Features" },
+  { slug: "connections", href: "/settings/connections", label: "Connections" },
   { slug: "site", href: "/settings/site", label: "Site" },
 ] as const;
 

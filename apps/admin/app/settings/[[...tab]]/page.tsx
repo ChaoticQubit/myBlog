@@ -1,7 +1,9 @@
 import "@myblog/ui/styles/admin/settings.css";
+import { ConnectionsPanel } from "@myblog/ui/admin/ConnectionsScreen";
 import { PageHead, TabLinks } from "@myblog/ui/admin/parts";
 import { BrokenSettings, FeaturesForm, SaveSlot, SiteForm } from "@myblog/ui/admin/SettingsScreens";
 import { notFound } from "next/navigation";
+import { readConnections } from "../../../lib/connections.ts";
 import { readFeatureRows, readStoredSite, SETTINGS_TABS } from "../../../lib/settings.ts";
 import { PageFrame } from "../../page-frame.tsx";
 
@@ -43,7 +45,11 @@ async function Site() {
   );
 }
 
-const TABS = { "": Features, site: Site };
+async function Connections() {
+  return <ConnectionsPanel view={await readConnections()} />;
+}
+
+const TABS = { "": Features, connections: Connections, site: Site };
 
 export default async function Settings({ params }: { params: Promise<{ tab?: string[] }> }) {
   const slug = ((await params).tab ?? []).join("/");
