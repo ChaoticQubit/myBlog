@@ -18,6 +18,7 @@ import {
   renumbered,
   syncFailure,
   syncSummary,
+  testGithubBase,
 } from "./project-cards.ts";
 
 const details = {
@@ -170,6 +171,22 @@ describe("the requests", () => {
     const { slug: _slug, ...partial } = details;
     expect(parseDetails(partial).ok).toBe(false);
     expect(parseDetails({ ...details, hidden: false }).ok).toBe(false);
+  });
+});
+
+describe("the test GitHub address", () => {
+  const base = (url: string, allow = "1") =>
+    testGithubBase({ ADMIN_GITHUB_API_BASE: url, ADMIN_DEPLOY_ALLOW_LOOPBACK: allow });
+
+  test("is honoured only for plain http on loopback while the flag is set", () => {
+    expect(base("http://127.0.0.1:4197/x")).toBe("http://127.0.0.1:4197");
+    expect(base("http://localhost:4197")).toBe("http://localhost:4197");
+    expect(base("http://127.0.0.1:4197", "")).toBeUndefined();
+    expect(base("https://127.0.0.1:4197")).toBeUndefined();
+    expect(base("http://github.example")).toBeUndefined();
+    expect(base("http://127.0.0.1.evil.example")).toBeUndefined();
+    expect(base("not an address")).toBeUndefined();
+    expect(testGithubBase({})).toBeUndefined();
   });
 });
 

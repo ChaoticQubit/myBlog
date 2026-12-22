@@ -34,7 +34,7 @@ export default defineConfig({
     {
       name: "webkit",
       use: { browserName: "webkit" },
-      testMatch: ["cookie-scope", "live", "settings", "shelf"].map((name) => `**/${name}.e2e.ts`),
+      testMatch: "**/{cookie-scope,live,projects-screen,settings,shelf}.e2e.ts",
     },
   ],
   use: {
@@ -72,6 +72,7 @@ export default defineConfig({
       ADMIN_DEPLOY_ALLOW_LOOPBACK: "1",
       ADMIN_GITHUB_API_BASE: `http://127.0.0.1:${GITHUB_PORT}`,
       ADMIN_DEPLOY_DEBOUNCE_MS: "400",
+      GITHUB_LOGIN: "",
     },
   },
 });

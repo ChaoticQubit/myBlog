@@ -122,6 +122,9 @@ for (const path of PAGES) {
         await page.evaluate((value) => {
           document.documentElement.dataset.theme = value;
         }, theme);
+        await page.evaluate(() =>
+          Promise.all(document.getAnimations().map((animation) => animation.finished)),
+        );
         const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
         const summary = violations.map((violation) => ({
           id: violation.id,

@@ -6,11 +6,10 @@ import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Connection, connect as connectDb } from "@myblog/db/client";
-import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { connect as connectDb } from "@myblog/db/client";
+import { expect, type Page, test } from "@playwright/test";
 import {
   ADMIN_KEY,
-  GITHUB_PORT,
   HOOK_PORT,
   LOCAL_DB_URL,
   PIN_PORT,
@@ -745,110 +744,7 @@ test.describe("writing", () => {
   });
 });
 
-test.describe("the projects screen", () => {
-  test("renders inside the frame with the sync form built from the displayed target", async ({
-    page,
-  }) => {
-    const res = await page.goto("/projects");
-    expect(res?.status()).toBe(200);
-    await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
-    await expect(
-      page
-        .getByRole("button", { name: "Sync public repositories" })
-        .or(page.getByRole("alert").filter({ hasText: "database" })),
-    ).toBeVisible();
-  });
-
-  for (const path of ["/projects/sync", "/projects/curate"]) {
-    test(`${path} refuses a stale or missing displayed target`, async ({ request }) => {
-      const origin = { Origin: "http://admin.localhost:4100" };
-      const stale = await request.post(path, {
-        headers: origin,
-        form: { displayedTarget: "prod", login: "fixture-owner", id: "1" },
-      });
-      expect(stale.status()).toBe(409);
-      const missing = await request.post(path, {
-        headers: origin,
-        form: { login: "fixture-owner", id: "1" },
-      });
-      expect(missing.status()).toBe(400);
-      const foreign = await request.post(path, {
-        headers: { Origin: "http://evil.example" },
-        form: { displayedTarget: "local", login: "fixture-owner", id: "1" },
-      });
-      expect(foreign.status()).toBe(403);
-    });
-  }
-});
-
-test.describe("health and the deploy trigger", () => {
-  const origin = { Origin: "http://admin.localhost:4100" };
-  let hook: Server;
-  let hookCalls = 0;
-  let hookStatus = 200;
-  let connection: Connection;
-  let projectId = 0;
-  let baseline = 0;
-
-  const maxAuditId = async () => {
-    const rows = await connection.sql<{ id: number }[]>`
-      select coalesce(max(id), 0)::int as id from audit_events where action = 'deploy.hook'`;
-    return rows[0]?.id ?? 0;
-  };
-
-  test.beforeAll(async () => {
-    hook = createServer((_req, res) => {
-      hookCalls += 1;
-      res.statusCode = hookStatus;
-      res.end("{}");
-    });
-    await new Promise<void>((done) => hook.listen(HOOK_PORT, "127.0.0.1", done));
-    connection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
-    const rows = await connection.sql<{ id: number }[]>`
-      insert into projects (slug, hidden) values ('health-fixture', false)
-      on conflict (slug) do update set hidden = false returning id`;
-    projectId = rows[0]?.id ?? 0;
-    baseline = await maxAuditId();
-  });
-
-  test.afterAll(async () => {
-    await new Promise((done) => hook.close(done));
-    await connection.sql`delete from projects where slug = 'health-fixture'`;
-    await connection.close();
-  });
-
-  test.beforeEach(async () => {
-    hookCalls = 0;
-    hookStatus = 200;
-    baseline = await maxAuditId();
-  });
-
-  const save = (request: APIRequestContext, target: string, position: number) =>
-    request.post("/projects/curate", {
-      headers: origin,
-      maxRedirects: 0,
-      form: {
-        displayedTarget: target,
-        id: String(projectId),
-        slug: "health-fixture",
-        position: String(position),
-      },
-    });
-
-  const lastDeploy = async () => {
-    const rows = await connection.sql<{ detail: { ok: boolean } }[]>`
-      select detail from audit_events where action = 'deploy.hook' and id > ${baseline} order by id desc limit 1`;
-    return rows[0]?.detail;
-  };
-
-  test("a save on the local target never calls the hook", async ({ request }) => {
-    const res = await save(request, "local", 1);
-    expect(res.status()).toBe(303);
-    await new Promise((done) => setTimeout(done, 1200));
-    expect(hookCalls).toBe(0);
-    expect(await lastDeploy()).toBeUndefined();
-  });
-
+test.describe("health", () => {
   test("the health page shows every signal and never the hook address", async ({ page }) => {
     await page.goto("/health");
     await expect(page.getByRole("heading", { name: "Health", level: 1 })).toBeVisible();
@@ -858,65 +754,5 @@ test.describe("health and the deploy trigger", () => {
     await expect(page.locator('[data-key="search"]')).toContainText("not built");
     await expect(page.locator('[data-key="budget"]')).toContainText("not built");
     expect(await page.content()).not.toContain(`${HOOK_PORT}`);
-  });
-
-  test.describe("a GitHub sync", () => {
-    const FIXTURE_LOGIN = "sync-fixture-owner";
-    let github: Server;
-
-    test.beforeAll(async () => {
-      github = createServer((req, res) => {
-        if (req.url?.startsWith(`/users/${FIXTURE_LOGIN}/repos`)) {
-          res.setHeader("Content-Type", "application/json");
-          res.end(
-            JSON.stringify([
-              {
-                id: 880001,
-                name: "sync-fixture-repo",
-                full_name: `${FIXTURE_LOGIN}/sync-fixture-repo`,
-                private: false,
-                visibility: "public",
-                owner: { login: FIXTURE_LOGIN, id: 880000 },
-                html_url: `https://github.com/${FIXTURE_LOGIN}/sync-fixture-repo`,
-                description: "A synthetic repository",
-                language: "TypeScript",
-                fork: false,
-                archived: false,
-                topics: [],
-              },
-            ]),
-          );
-          return;
-        }
-        res.statusCode = 404;
-        res.end("{}");
-      });
-      await new Promise<void>((done) => github.listen(GITHUB_PORT, "127.0.0.1", done));
-    });
-
-    test.afterAll(async () => {
-      const { sql } = connection;
-      await sql`delete from projects where repository_id in
-        (select id from repositories where full_name like ${`${FIXTURE_LOGIN}/%`})`;
-      await sql`delete from repositories where full_name like ${`${FIXTURE_LOGIN}/%`}`;
-      await new Promise((done) => github.close(done));
-    });
-
-    const sync = (request: APIRequestContext, target: string, login: string) =>
-      request.post("/projects/sync", {
-        headers: origin,
-        maxRedirects: 0,
-        form: { displayedTarget: target, login },
-      });
-
-    const settle = () => new Promise((done) => setTimeout(done, 1500));
-
-    test("a complete sync on the local target never calls the hook", async ({ request }) => {
-      const done = await sync(request, "local", FIXTURE_LOGIN);
-      expect(done.status()).toBe(303);
-      expect(done.headers().location).toContain("Synced+1+repositories");
-      await settle();
-      expect(hookCalls).toBe(0);
-    });
   });
 });

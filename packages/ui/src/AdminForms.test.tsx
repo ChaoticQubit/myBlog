@@ -4,22 +4,7 @@ import { EssayEditor, PinPicker } from "./EssayEditor";
 import { HealthPanel } from "./HealthPanel";
 import { unlabelledControls } from "./lib/label-check";
 import { PersonaEditor } from "./PersonaEditor";
-import { ProjectCurator } from "./ProjectCurator";
 
-const project = {
-  id: 1,
-  slug: "sample-repo",
-  position: 0,
-  hidden: true,
-  featured: false,
-  titleOverride: null,
-  summaryOverride: null,
-  repoName: "sample-repo",
-  repoDescription: null,
-  repoUrl: "https://github.com/sample-person/sample-repo",
-  visibility: "public",
-  lastVerifiedAt: null,
-};
 const fact = {
   id: 1,
   label: "Sample fact",
@@ -44,14 +29,6 @@ const values = {
 };
 
 const screens: Record<string, string> = {
-  projects: renderToStaticMarkup(
-    <ProjectCurator
-      projects={[project]}
-      displayedTarget="local"
-      syncAction="/projects/sync"
-      curateAction="/projects/curate"
-    />,
-  ),
   persona: renderToStaticMarkup(
     <PersonaEditor
       draft={{ id: 1, voice: "v", styleExamples: [], boundaries: "", version: "v" }}
@@ -84,13 +61,12 @@ describe("admin screens", () => {
   }
 
   test("each screen starts with one sentence saying what it controls", () => {
-    for (const name of ["projects", "persona", "health"]) {
+    for (const name of ["persona", "health"]) {
       expect(screens[name]).toContain('class="page-intro"');
     }
   });
 
   test("the awkward fields explain themselves", () => {
-    expect(screens.projects).toContain("Lists this project before the others on the home page.");
     expect(screens.persona).toContain("Tick to let the chat use this fact.");
   });
 });
