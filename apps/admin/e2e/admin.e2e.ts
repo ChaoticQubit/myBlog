@@ -267,7 +267,7 @@ test.describe("the look", () => {
       entry,
       `import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Button, Drawer, Switch, Tabs } from ${JSON.stringify(parts)};
+import { Button, Drawer, SelectField, Switch, Tabs, TextArea, TextField } from ${JSON.stringify(parts)};
 
 function Harness() {
   const [open, setOpen] = useState(false);
@@ -280,6 +280,9 @@ function Harness() {
       <Drawer open={open} title="Panel" onClose={() => setOpen(false)}
         foot={<Button onClick={() => setOpen(false)}>Done</Button>}>
         <Button>Inside</Button>
+        <TextField label="Name" />
+        <SelectField label="Kind" options={[{ value: "book", label: "Book" }]} />
+        <TextArea label="Note" />
       </Drawer>
       <Tabs label="Pick" tabs={tabs} value={tab} onChange={setTab}><p>panel {tab}</p></Tabs>
       <Switch label="Show" checked={on} onChange={setOn} />
@@ -302,9 +305,20 @@ createRoot(document.getElementById("root")).render(<Harness />);
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Inside" })).toBeFocused();
-    for (let step = 0; step < 4; step += 1) {
+    const stops = [
+      dialog.getByRole("textbox", { name: "Name" }),
+      dialog.getByRole("combobox", { name: "Kind" }),
+      dialog.getByRole("textbox", { name: "Note" }),
+      dialog.getByRole("button", { name: "Done" }),
+      dialog.getByRole("button", { name: "Inside" }),
+    ];
+    for (const stop of stops) {
       await page.keyboard.press("Tab");
-      await expect(opener).not.toBeFocused();
+      await expect(stop).toBeFocused();
+    }
+    for (const stop of stops.slice(0, -1).reverse()) {
+      await page.keyboard.press("Shift+Tab");
+      await expect(stop).toBeFocused();
     }
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

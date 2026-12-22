@@ -3,6 +3,7 @@
 import {
   type ComponentProps,
   type KeyboardEvent,
+  type ReactElement,
   type ReactNode,
   useEffect,
   useId,
@@ -94,7 +95,7 @@ export function Row({
 }: {
   title?: ReactNode;
   note?: ReactNode;
-  icon?: IconName;
+  icon?: IconName | ReactElement;
   lit?: boolean;
   onOpen?: () => void;
   children?: ReactNode;
@@ -103,7 +104,7 @@ export function Row({
     <>
       {icon ? (
         <span className="adm-tile" data-lit={lit || undefined}>
-          <Icon name={icon} />
+          {typeof icon === "string" ? <Icon name={icon} /> : icon}
         </span>
       ) : null}
       {title ? (
@@ -280,26 +281,95 @@ export function Tabs<V extends string>({
 }
 
 /**
- * `bare` drops the visible label and names the control with it instead.
+ * The look of the tabs for screens that have their own addresses. `value` is the page shown.
  */
-type Labelled = { label: string; bare?: boolean };
-
-function Field({ label, bare, id, children }: Labelled & { id: string; children: ReactNode }) {
-  if (bare) return children;
+export function TabLinks<V extends string>({
+  label,
+  tabs,
+  value,
+}: {
+  label: string;
+  tabs: readonly (Choice<V> & { readonly href: string })[];
+  value: V;
+}) {
+  chosen(tabs, value);
   return (
-    <label className="adm-field" htmlFor={id}>
-      {label}
-      {children}
-    </label>
+    <nav className="adm-tabs" aria-label={label}>
+      {tabs.map((tab) => (
+        <a key={tab.value} href={tab.href} aria-current={tab.value === value ? "page" : undefined}>
+          {tab.label}
+        </a>
+      ))}
+    </nav>
   );
 }
 
-export function TextField({ label, bare, ...input }: Labelled & ComponentProps<"input">) {
+/**
+ * `bare` drops the visible label and names the control with it instead.
+ */
+type Labelled = { label: string; bare?: boolean; hint?: ReactNode; problem?: string };
+
+type Wired = {
+  id: string;
+  "aria-label": string | undefined;
+  "aria-invalid": ComponentProps<"input">["aria-invalid"];
+  "aria-describedby": string | undefined;
+};
+
+function Field({
+  label,
+  bare,
+  hint,
+  problem,
+  control,
+  children,
+}: Labelled & {
+  control: ComponentProps<"input">;
+  children: (wired: Wired) => ReactNode;
+}) {
   const own = useId();
-  const id = input.id ?? own;
+  const id = control.id ?? own;
+  const described = [control["aria-describedby"], hint && `${id}-hint`, problem && `${id}-problem`];
+  const wired = children({
+    id,
+    "aria-label": bare ? label : undefined,
+    "aria-invalid": problem ? true : control["aria-invalid"],
+    "aria-describedby": described.filter(Boolean).join(" ") || undefined,
+  });
   return (
-    <Field label={label} bare={bare} id={id}>
-      <input {...input} id={id} className="adm-input" aria-label={bare ? label : undefined} />
+    <>
+      {bare ? (
+        wired
+      ) : (
+        <label className="adm-field" htmlFor={id}>
+          {label}
+          {wired}
+        </label>
+      )}
+      {hint ? (
+        <p id={`${id}-hint`} className="adm-note">
+          {hint}
+        </p>
+      ) : null}
+      {problem ? (
+        <p id={`${id}-problem`} className="adm-note" data-problem>
+          {problem}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function TextField({
+  label,
+  bare,
+  hint,
+  problem,
+  ...input
+}: Labelled & ComponentProps<"input">) {
+  return (
+    <Field label={label} bare={bare} hint={hint} problem={problem} control={input}>
+      {(wired) => <input {...input} {...wired} className="adm-input" />}
     </Field>
   );
 }
@@ -307,30 +377,48 @@ export function TextField({ label, bare, ...input }: Labelled & ComponentProps<"
 export function SelectField({
   label,
   bare,
+  hint,
+  problem,
   options,
   ...select
 }: Labelled & ComponentProps<"select"> & { options: readonly Choice<string>[] }) {
-  const own = useId();
-  const id = select.id ?? own;
   return (
-    <Field label={label} bare={bare} id={id}>
-      <select {...select} id={id} className="adm-input" aria-label={bare ? label : undefined}>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+    <Field
+      label={label}
+      bare={bare}
+      hint={hint}
+      problem={problem}
+      control={select as ComponentProps<"input">}
+    >
+      {(wired) => (
+        <select {...select} {...wired} className="adm-input">
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      )}
     </Field>
   );
 }
 
-export function TextArea({ label, bare, ...area }: Labelled & ComponentProps<"textarea">) {
-  const own = useId();
-  const id = area.id ?? own;
+export function TextArea({
+  label,
+  bare,
+  hint,
+  problem,
+  ...area
+}: Labelled & ComponentProps<"textarea">) {
   return (
-    <Field label={label} bare={bare} id={id}>
-      <textarea {...area} id={id} className="adm-input" aria-label={bare ? label : undefined} />
+    <Field
+      label={label}
+      bare={bare}
+      hint={hint}
+      problem={problem}
+      control={area as ComponentProps<"input">}
+    >
+      {(wired) => <textarea {...area} {...wired} className="adm-input" />}
     </Field>
   );
 }
@@ -340,11 +428,13 @@ export function Switch({
   checked,
   onChange,
   disabled,
+  describedBy,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  describedBy?: string;
 }) {
   return (
     <button
@@ -353,12 +443,35 @@ export function Switch({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
       disabled={disabled}
       onClick={() => onChange(!checked)}
     >
       <span />
     </button>
   );
+}
+
+const FOCUSABLE = ["a[href]", "button", "input", "select", "textarea", '[tabindex="0"]']
+  .map((kind) => `${kind}:not([disabled], [tabindex="-1"])`)
+  .join();
+
+/**
+ * Tab moves as the browser moves it, except past either end of the panel, where it comes round to
+ * the other end. Without this it would leave for the browser's own bars.
+ */
+function keepInside(event: KeyboardEvent<HTMLDialogElement>): void {
+  const here = document.activeElement;
+  if (event.key !== "Tab" || !here) return;
+  const inside = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (stop) => stop.getClientRects().length > 0,
+  );
+  const side = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  if (inside.some((stop) => here.compareDocumentPosition(stop) & side)) return;
+  const round = event.shiftKey ? inside.at(-1) : inside[0];
+  if (!round) return;
+  event.preventDefault();
+  round.focus();
 }
 
 /**
@@ -394,12 +507,13 @@ export function Drawer({
       ref={dialog}
       className="adm-drawer"
       aria-labelledby={id}
+      onKeyDown={keepInside}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
       }}
-      onClose={() => {
-        if (!open) return;
+      onClose={(event) => {
+        if (!open || event.currentTarget.open) return;
         onClose();
         setTimeout(() => {
           const panel = dialog.current;
