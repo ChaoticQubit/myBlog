@@ -333,8 +333,6 @@ createRoot(document.getElementById("root")).render(<Harness />);
 });
 
 test.describe("a target file left over from before", () => {
-  test.use({ javaScriptEnabled: false });
-
   test.beforeAll(() => {
     writeFileSync(TARGET_FILE, "prod\n");
   });
@@ -346,12 +344,12 @@ test.describe("a target file left over from before", () => {
     await connection.close();
   });
 
-  test("changes nothing: a plain form save lands in the local database", async ({ page }) => {
+  test("changes nothing: a save on the shelf lands in the local database", async ({ page }) => {
     await page.goto("/shelf");
-    const add = page.locator("form.shelf-add");
-    await add.getByLabel("Title").fill("e2e leftover book");
-    await add.getByRole("button", { name: "Add entry" }).click();
-    await expect(page.getByRole("status")).toContainText("Saved to the local database");
+    await page.getByRole("button", { name: "Add to shelf" }).click();
+    const drawer = page.getByRole("dialog");
+    await drawer.getByLabel("Title", { exact: true }).fill("e2e leftover book");
+    await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
     await expect(page.getByText("PRODUCTION")).toHaveCount(0);
     const connection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
     const rows = await connection.sql<{ n: number }[]>`

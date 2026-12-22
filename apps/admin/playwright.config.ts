@@ -32,6 +32,7 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
     { name: "webkit", use: { browserName: "webkit" }, testMatch: "**/cookie-scope.e2e.ts" },
+    { name: "webkit-shelf", use: { browserName: "webkit" }, testMatch: "**/shelf.e2e.ts" },
   ],
   use: {
     baseURL: "http://admin.localhost:4100",
