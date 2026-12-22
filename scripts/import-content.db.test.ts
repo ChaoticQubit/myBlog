@@ -4,6 +4,9 @@ import { join } from "node:path";
 import type { Doc, Inline } from "../packages/blocks/src/model";
 import { parseFrontMatter } from "../packages/content/src/frontmatter";
 import { renderEssay } from "../packages/content/src/render";
+import { diff } from "../packages/site/src/diff";
+import { readLive } from "../packages/site/src/live";
+import { release } from "../packages/site/src/release";
 import {
   bodyOf,
   collapse,
@@ -98,6 +101,17 @@ describe.skipIf(skipReason !== "")("import-content", () => {
     expect(entry?.updated).toBe("2026-01-15");
     expect(result.warnings.join("\n")).toContain('names section "a-heading-that-was-removed"');
   }, 60_000);
+
+  test("everything imported can go live in one release, and nothing is left to publish", async () => {
+    await seedProjects("sift", "md2x", "troupekit");
+    await run(FIXTURES);
+    const { snapshots } = await working();
+    expect(await release({ sql }, diff(snapshots, []), null)).toMatchObject({ state: "applied" });
+    const live = await readLive({ sql });
+    expect(diff(snapshots, live)).toEqual([]);
+    const states = live.flatMap((item) => (item.kind === "article" ? [item.data.state] : []));
+    expect(states.sort()).toEqual([...Array(5).fill("published"), "withdrawn"]);
+  });
 
   test("stores the same visible text the old renderer showed, for every fixture", async () => {
     await run(FIXTURES);
