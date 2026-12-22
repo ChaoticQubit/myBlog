@@ -2,6 +2,7 @@ import { connect } from "@myblog/db/client";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const PREFIX = "e2e-live";
+const SEARCH_CATCH_UP = { timeout: 25_000 };
 const [FIRST, SECOND, HELD] = [`${PREFIX} first`, `${PREFIX} second`, `${PREFIX} held back`];
 
 async function owner(run: (sql: ReturnType<typeof connect>["sql"]) => Promise<unknown>) {
@@ -76,12 +77,13 @@ async function waitingNumber(page: Page): Promise<number> {
 }
 
 test("reviews, leaves one out, makes the rest live and goes back", async ({ page }) => {
+  test.setTimeout(3 * SEARCH_CATCH_UP.timeout + 30_000);
   await books(FIRST);
   await page.goto("/shelf");
   let drawer = await openDrawer(page);
   await keepOwnPicked(drawer);
   await drawer.getByRole("button", { name: "Make it live" }).click();
-  await expect(drawer.getByText("live now.")).toBeVisible();
+  await expect(drawer.getByText("live now.")).toBeVisible(SEARCH_CATCH_UP);
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await expect(page.locator('.adm-actions a[href="/live"]')).toBeFocused();
@@ -92,7 +94,7 @@ test("reviews, leaves one out, makes the rest live and goes back", async ({ page
   drawer = await openDrawer(page);
   await keepOwnPicked(drawer, [HELD]);
   await drawer.getByRole("button", { name: "Make it live" }).click();
-  await expect(drawer.getByText("1 change is live now.")).toBeVisible();
+  await expect(drawer.getByText("1 change is live now.")).toBeVisible(SEARCH_CATCH_UP);
   await expect(drawer.getByText("not connected yet")).toBeVisible();
   await expect.poll(() => waitingNumber(page)).toBe(before - 1);
 
@@ -104,6 +106,6 @@ test("reviews, leaves one out, makes the rest live and goes back", async ({ page
   await expect(goBack).toBeDisabled();
   await page.getByLabel("Yes, change my public site back").check();
   await goBack.click();
-  await expect(page.getByRole("main").getByText("live now.")).toBeVisible();
+  await expect(page.getByRole("main").getByText("live now.")).toBeVisible(SEARCH_CATCH_UP);
   await expect.poll(() => waitingNumber(page)).toBe(before);
 });
