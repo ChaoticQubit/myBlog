@@ -12,7 +12,7 @@ test("the key opens the admin at admin.localhost and sets a host-only cookie", a
   const page = await context.newPage();
   const response = await page.goto(`${ADMIN}/?key=${ADMIN_KEY}`);
   expect(response?.status()).toBe(200);
-  await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
   const cookie = (await context.cookies()).find((c) => c.name === "admin_key");
   expect(cookie).toMatchObject({
     domain: "admin.localhost",
