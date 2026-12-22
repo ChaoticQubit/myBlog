@@ -4,15 +4,18 @@ import {
   boolean,
   customType,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
   pgView,
   primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
+  uuid,
   vector,
 } from "drizzle-orm/pg-core";
 
@@ -32,6 +35,11 @@ const id = () => bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAs
 const stamp = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => stamp("created_at").notNull().defaultNow();
 const updatedAt = () => stamp("updated_at").notNull().defaultNow();
+const uuidId = () => uuid("id").primaryKey().defaultRandom();
+const day = (name: string) => date(name, { mode: "string" });
+const document = () => jsonb("body").notNull();
+const emptyList = (name: string) => jsonb(name).notNull().default(sql`'[]'`);
+const words = (name: string) => text(name).array().notNull().default(sql`'{}'`);
 
 export const contactLinks = pgTable("contact_links", {
   id: id(),
@@ -109,6 +117,190 @@ export const projects = pgTable(
   (t) => [index("projects_position_idx").on(t.position)],
 );
 
+export const blobs = pgTable("blobs", {
+  hash: text("hash").primaryKey(),
+  mime: text("mime").notNull(),
+  bytes: bytea("bytes").notNull(),
+  createdAt: createdAt(),
+});
+
+export const mediaAssets = pgTable("media_assets", {
+  id: uuidId(),
+  name: text("name").notNull(),
+  alt: text("alt").notNull().default(""),
+  caption: text("caption"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const mediaVariants = pgTable(
+  "media_variants",
+  {
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => mediaAssets.id, { onDelete: "cascade" }),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    blobHash: text("blob_hash")
+      .notNull()
+      .references(() => blobs.hash),
+  },
+  (t) => [
+    primaryKey({ columns: [t.assetId, t.width] }),
+    index("media_variants_blob_idx").on(t.blobHash),
+  ],
+);
+
+export const articles = pgTable(
+  "articles",
+  {
+    id: uuidId(),
+    slug: text("slug").notNull().unique("articles_slug_key"),
+    previousSlugs: words("previous_slugs"),
+    title: text("title").notNull().default(""),
+    summary: text("summary").notNull().default(""),
+    tags: words("tags"),
+    state: text("state").notNull().default("draft"),
+    publishedOn: day("published_on"),
+    updatedOn: day("updated_on"),
+    body: document(),
+    seoTitle: text("seo_title"),
+    seoDescription: text("seo_description"),
+    socialAssetId: uuid("social_asset_id").references(() => mediaAssets.id, {
+      onDelete: "set null",
+    }),
+    noindex: boolean("noindex").notNull().default(false),
+    sessionBook: text("session_book"),
+    sessionFilm: text("session_film"),
+    sessionGame: text("session_game"),
+    sessionNote: text("session_note"),
+    version: integer("version").notNull().default(1),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("articles_social_asset_idx").on(t.socialAssetId)],
+);
+
+const articleId = () =>
+  uuid("article_id")
+    .notNull()
+    .references(() => articles.id, { onDelete: "cascade" });
+
+export const articleSources = pgTable(
+  "article_sources",
+  {
+    articleId: articleId(),
+    key: text("key").notNull(),
+    owner: text("owner").notNull(),
+    repo: text("repo").notNull(),
+    commit: text("commit").notNull(),
+    path: text("path").notNull(),
+    lineStart: integer("line_start"),
+    lineEnd: integer("line_end"),
+    label: text("label").notNull(),
+    isPrimary: boolean("is_primary").notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.articleId, t.key] }),
+    uniqueIndex("article_sources_one_primary_idx").on(t.articleId).where(sql`${t.isPrimary}`),
+  ],
+);
+
+export const articleNotes = pgTable(
+  "article_notes",
+  {
+    articleId: articleId(),
+    key: text("key").notNull(),
+    kind: text("kind").notNull(),
+    text: jsonb("text"),
+    sourceKey: text("source_key"),
+    payload: jsonb("payload").notNull().default(sql`'{}'`),
+  },
+  (t) => [
+    primaryKey({ columns: [t.articleId, t.key] }),
+    foreignKey({
+      name: "article_notes_source_fkey",
+      columns: [t.articleId, t.sourceKey],
+      foreignColumns: [articleSources.articleId, articleSources.key],
+    }),
+    index("article_notes_source_idx").on(t.articleId, t.sourceKey),
+  ],
+);
+
+export const articleUpdates = pgTable(
+  "article_updates",
+  {
+    articleId: articleId(),
+    key: text("key").notNull(),
+    onDate: day("on_date").notNull(),
+    blockId: text("block_id"),
+    kind: text("kind").notNull(),
+    previous: text("previous").notNull(),
+    current: text("current").notNull(),
+    reason: text("reason").notNull(),
+    links: emptyList("links"),
+  },
+  (t) => [primaryKey({ columns: [t.articleId, t.key] })],
+);
+
+export const articleRevisions = pgTable(
+  "article_revisions",
+  {
+    id: id(),
+    articleId: articleId(),
+    savedAt: stamp("saved_at").notNull().defaultNow(),
+    snapshot: jsonb("snapshot").notNull(),
+  },
+  (t) => [index("article_revisions_article_idx").on(t.articleId, t.savedAt.desc())],
+);
+
+export const notesUnfinished = pgTable("notes_unfinished", {
+  id: uuidId(),
+  slug: text("slug").notNull().unique("notes_unfinished_slug_key"),
+  title: text("title").notNull().default(""),
+  question: text("question").notNull().default(""),
+  status: text("status").notNull(),
+  lastTouched: day("last_touched").notNull(),
+  nextExperiment: text("next_experiment"),
+  evidence: emptyList("evidence"),
+  projectSlug: text("project_slug"),
+  published: boolean("published").notNull().default(false),
+  body: document(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const profile = pgTable("profile", {
+  id: smallint("id").primaryKey().default(1),
+  name: text("name").notNull(),
+  shortBio: text("short_bio"),
+  longBio: text("long_bio"),
+  handles: emptyList("handles"),
+  body: document().default(sql`'{"version": 1, "blocks": []}'`),
+  updatedAt: updatedAt(),
+});
+
+export const resumeEntries = pgTable("resume_entries", {
+  id: uuidId(),
+  kind: text("kind").notNull(),
+  title: text("title").notNull(),
+  organization: text("organization"),
+  startDate: text("start_date"),
+  endDate: text("end_date"),
+  description: text("description"),
+  evidence: emptyList("evidence"),
+  position: integer("position").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const pages = pgTable("pages", {
+  slug: text("slug").primaryKey(),
+  title: text("title").notNull(),
+  body: document(),
+  updatedAt: updatedAt(),
+});
+
 export const projectArticles = pgTable(
   "project_articles",
   {
@@ -117,8 +309,14 @@ export const projectArticles = pgTable(
       .references(() => projects.id, { onDelete: "cascade" }),
     articleSlug: text("article_slug").notNull(),
     position: integer("position").notNull().default(0),
+    articleId: uuid("article_id").references(() => articles.id, { onDelete: "cascade" }),
   },
-  (t) => [primaryKey({ columns: [t.projectId, t.articleSlug] })],
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.articleSlug] }),
+    uniqueIndex("project_articles_article_idx")
+      .on(t.articleId, t.projectId)
+      .where(sql`${t.articleId} is not null`),
+  ],
 );
 
 export const mediaEntries = pgTable(
@@ -270,6 +468,18 @@ export const tables = {
   settings,
   chatBudget,
   auditEvents,
+  articles,
+  articleSources,
+  articleNotes,
+  articleUpdates,
+  articleRevisions,
+  notesUnfinished,
+  profile,
+  resumeEntries,
+  pages,
+  blobs,
+  mediaAssets,
+  mediaVariants,
 };
 
 const bigintNumber = (name: string) => bigint(name, { mode: "number" });
