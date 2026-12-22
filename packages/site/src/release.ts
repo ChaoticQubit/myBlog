@@ -4,6 +4,7 @@ import { blobsOf, type Change, type ItemProblem, itemKey, titleOf } from "./diff
 import type { ItemKind, Snapshot } from "./kinds";
 import { liveItems, stateAfter } from "./live";
 import { parseItem } from "./parse";
+import { storePassages } from "./passage-store";
 import { validateRelease } from "./validate";
 import type { OwnerDb } from "./working";
 
@@ -67,6 +68,10 @@ async function record(sql: postgres.ISql, items: ItemChange[], at: Date | null) 
     await sql`insert into release_items (release_id, kind, item_id, before_hash, after_hash)
       values (${created.id}, ${kind}, ${id}, ${before}, ${after})`;
   }
+  await storePassages(
+    sql,
+    items.flatMap(({ after }) => (after === null ? [] : [after])),
+  );
   if (at === null) await sql`select apply_release(${created.id})`;
   return created.id;
 }
