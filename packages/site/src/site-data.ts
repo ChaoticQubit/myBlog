@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
+import type postgres from "postgres";
 import { blobsOf, itemKey, type Live } from "./diff";
 import { ITEM_KINDS } from "./kinds";
 import { liveItems, type ReaderDb, toLive } from "./live";
@@ -38,26 +39,38 @@ export function encodeSite({ release, items, blobs }: SiteData): string {
 }
 
 /**
+ * What is live, as one moment in time only when the caller holds a repeatable read transaction.
+ */
+export async function readSiteData(sql: postgres.ISql): Promise<SiteData> {
+  const [latest] = await sql<{ id: ReleaseId }[]>`select id from public_release`;
+  return {
+    release: latest?.id ?? null,
+    items: await liveItems(sql),
+    blobs: [...(await sql<SiteBlob[]>`select hash, mime from public_blobs`)],
+  };
+}
+
+/**
+ * Replaces the file whole or not at all.
+ */
+export async function writeWhole(path: string, content: string | Uint8Array): Promise<void> {
+  const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await writeFile(temporary, content, { flag: "wx" });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+/**
  * Writes what is live to the build data file, read as one moment in time. The file is replaced
  * whole or not at all. Before the first release it holds no release and no items.
  */
 export async function writeSiteData(db: ReaderDb, path: string): Promise<void> {
   assert.ok(path !== "", "the site data path is empty");
-  const data = await db.sql.begin("isolation level repeatable read read only", async (sql) => {
-    const [latest] = await sql<{ id: ReleaseId }[]>`select id from public_release`;
-    return {
-      release: latest?.id ?? null,
-      items: await liveItems(sql),
-      blobs: [...(await sql<SiteBlob[]>`select hash, mime from public_blobs`)],
-    };
-  });
-  const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    await writeFile(temporary, encodeSite(data), { flag: "wx" });
-    await rename(temporary, path);
-  } finally {
-    await rm(temporary, { force: true });
-  }
+  const data = await db.sql.begin("isolation level repeatable read read only", readSiteData);
+  await writeWhole(path, encodeSite(data));
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

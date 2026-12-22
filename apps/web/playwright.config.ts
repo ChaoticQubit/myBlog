@@ -29,7 +29,7 @@ function searchReaderUrl(): string {
 /**
  * Runs every spec against the production build in Chromium and WebKit at
  * 390 and 1440 px. The build is the package build script, because the CSP
- * hashes only exist after its two passes. `MYBLOG_CONTENT=fixtures` pins the
+ * hashes are only written after the build. `MYBLOG_CONTENT=fixtures` pins the
  * content to `fixtures/essays`, so real essays never change what e2e asserts.
  * `E2E_PROFILE=empty` is the second invocation: it drops `MYBLOG_CONTENT`, so
  * there is no profile, and runs only the profile and discovery specs. `DATABASE_URL_WEB_READER`

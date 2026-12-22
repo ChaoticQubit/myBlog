@@ -1,9 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type Connection, connect as connectDb } from "@myblog/db/client";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import {
@@ -137,7 +139,7 @@ test.describe("the menu", () => {
     await expect(menu.getByRole("link", { name: "Shelf Off" })).toHaveAttribute("href", "/shelf");
     await expect(menu.getByRole("link", { name: "Writing", exact: true })).toBeVisible();
     await expect(page.getByText("Database connected")).toBeVisible();
-    await expect(page.locator(".adm-top")).toContainText("Content / Writing");
+    await expect(page.locator(".adm-top")).not.toContainText("Writing");
   });
 
   test("a broken settings row leaves the menu unmarked and says so", async ({ page }) => {
@@ -192,6 +194,141 @@ test.describe("the menu", () => {
     await expect(page.getByRole("navigation", { name: "Admin sections" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Menu" })).toBeHidden();
     await context.close();
+  });
+});
+
+test.describe("the look", () => {
+  const owner = () => connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
+  let kept: { value: unknown } | undefined;
+
+  test.beforeAll(async () => {
+    const connection = owner();
+    const rows = await connection.sql<{ value: unknown }[]>`
+      select value from settings where key = 'site_identity'`;
+    kept = rows[0];
+    await connection.sql`delete from settings where key = 'site_identity'`;
+    await connection.sql`insert into settings (key, value) values ('site_identity',
+      ${JSON.stringify({ name: "Sample Person", origin: "https://site.example" })}::jsonb)`;
+    await connection.close();
+  });
+
+  test.afterAll(async () => {
+    const connection = owner();
+    await connection.sql`delete from settings where key = 'site_identity'`;
+    if (kept !== undefined) {
+      await connection.sql`insert into settings (key, value)
+        values ('site_identity', ${JSON.stringify(kept.value)}::jsonb)`;
+    }
+    await connection.close();
+  });
+
+  test("shows the site's name and address above the menu", async ({ page }) => {
+    await page.goto("/shelf");
+    const brand = page.locator(".adm-brand");
+    await expect(brand.locator("strong")).toHaveText("Sample Person");
+    await expect(brand).toContainText("site.example");
+    await expect(brand.locator(".adm-mark")).toHaveText("S");
+  });
+
+  test("loads its own fonts and asks no font service", async ({ page }) => {
+    const hosts = new Set<string>();
+    const fonts = new Set<string>();
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      hosts.add(url.host);
+      if (request.resourceType() === "font") fonts.add(url.pathname);
+    });
+    await page.goto("/shelf");
+    await page.evaluate(() => document.fonts.ready);
+    expect([...hosts]).toEqual(["admin.localhost:4100"]);
+    expect([...fonts].sort()).toEqual([
+      "/fonts/hanken-grotesk-latin.woff2",
+      "/fonts/newsreader-latin.woff2",
+    ]);
+    const heading = page.getByRole("heading", { name: "Shelf", level: 1 });
+    expect(await heading.evaluate((node) => getComputedStyle(node).fontFamily)).toContain(
+      "Hanken Grotesk",
+    );
+  });
+
+  test("keeps the gallery of parts out of a production build", async ({ page }) => {
+    expect((await page.request.get("/gallery")).status()).toBe(404);
+  });
+
+  test("opens the drawer, keeps focus inside and gives it back; tabs and switch answer keys", async ({
+    page,
+  }, testInfo) => {
+    const parts = fileURLToPath(
+      new URL("../../../packages/ui/src/admin/parts.tsx", import.meta.url),
+    );
+    const entry = testInfo.outputPath("harness.jsx");
+    const bundle = testInfo.outputPath("harness.js");
+    writeFileSync(
+      entry,
+      `import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Button, Drawer, Switch, Tabs } from ${JSON.stringify(parts)};
+
+function Harness() {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState("one");
+  const [on, setOn] = useState(false);
+  const tabs = [{ value: "one", label: "One" }, { value: "two", label: "Two" }];
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Open</Button>
+      <Drawer open={open} title="Panel" onClose={() => setOpen(false)}
+        foot={<Button onClick={() => setOpen(false)}>Done</Button>}>
+        <Button>Inside</Button>
+      </Drawer>
+      <Tabs label="Pick" tabs={tabs} value={tab} onChange={setTab}><p>panel {tab}</p></Tabs>
+      <Switch label="Show" checked={on} onChange={setOn} />
+    </>
+  );
+}
+createRoot(document.getElementById("root")).render(<Harness />);
+`,
+    );
+    const define = 'process.env.NODE_ENV="development"';
+    execFileSync("bun", ["build", entry, "--outfile", bundle, "--define", define]);
+    await page.setContent('<div id="root"></div>');
+    await page.addScriptTag({ content: "window.process = { env: {} };" });
+    await page.addScriptTag({ path: bundle });
+
+    const opener = page.getByRole("button", { name: "Open" });
+    const dialog = page.getByRole("dialog", { name: "Panel" });
+    await expect(dialog).toBeHidden();
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Inside" })).toBeFocused();
+    for (let step = 0; step < 4; step += 1) {
+      await page.keyboard.press("Tab");
+      await expect(opener).not.toBeFocused();
+    }
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+    await page.keyboard.press("Enter");
+    await dialog.getByRole("button", { name: "Done" }).press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+
+    const one = page.getByRole("tab", { name: "One" });
+    await one.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Two" })).toBeFocused();
+    await expect(page.getByRole("tab", { name: "Two" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel", { name: "Two" })).toHaveText("panel two");
+    await page.keyboard.press("ArrowRight");
+    await expect(one).toBeFocused();
+
+    const toggle = page.getByRole("switch", { name: "Show" });
+    await toggle.focus();
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 });
 

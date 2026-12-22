@@ -34,7 +34,7 @@
   --ink: #f1ece2;
   --muted: #b8b3a7;
   --muted-raised: #b8b3a7;
-  --accent: #f19a7e;
+  --accent: var(--accent-dark, #f19a7e);
   --edge: #868579;
   --rule: #42453e;
   color-scheme: dark;
@@ -46,7 +46,7 @@
   --ink: #f1ece2;
   --muted: #b8b3a7;
   --muted-raised: #b8b3a7;
-  --accent: #f19a7e;
+  --accent: var(--accent-dark, #f19a7e);
   --edge: #868579;
   --rule: #42453e;
   color-scheme: dark;
@@ -58,7 +58,7 @@
   --ink: #24241e;
   --muted: #726c62;
   --muted-raised: #69645a;
-  --accent: #a33923;
+  --accent: var(--accent-light, #a33923);
   --edge: #837b6e;
   --rule: #d6cfc1;
   color-scheme: light;
@@ -72,7 +72,7 @@
     --ink: #24241e;
     --muted: #726c62;
     --muted-raised: #69645a;
-    --accent: #a33923;
+    --accent: var(--accent-light, #a33923);
     --edge: #837b6e;
     --rule: #d6cfc1;
     color-scheme: light;
@@ -581,6 +581,11 @@ a:hover {
   width: 1.125rem;
   height: 1.125rem;
   flex: none;
+}
+
+:root[data-theme="light"] .icon-button .theme-icon-dark,
+:root:not([data-theme="light"]) .icon-button .theme-icon-light {
+  display: none;
 }
 
 @media (forced-colors: active) {
