@@ -145,7 +145,6 @@ export function home(site: Site): PageData["home"] {
       ...(github ? { github } : {}),
       ...(linkedin ? { linkedin } : {}),
       ...(on("contact") && hasContact(index) ? { contact: "/contact" } : {}),
-      ...(on("resume") && index.resume.length > 0 ? { resume: "/resume" } : {}),
     },
     articles,
     projects: numbered,
