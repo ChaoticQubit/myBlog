@@ -13,6 +13,14 @@
   gap: 1.125rem;
 }
 
+.admin .adm-stack p {
+  margin: 0;
+}
+
+.admin .adm-stack > a.adm-btn {
+  align-self: flex-start;
+}
+
 .admin .adm-live-page {
   max-width: 47.5rem;
 }

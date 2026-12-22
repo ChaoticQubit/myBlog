@@ -664,12 +664,12 @@ function BackFlow({ plan }: { plan: BackPlan }) {
   }
   if (shipped) {
     return (
-      <>
+      <div className="adm-stack">
         <Finished shipped={{ ...shipped, previous: null }} />
         <a className="adm-btn" href="/live">
           Back to your changes
         </a>
-      </>
+      </div>
     );
   }
   return (
