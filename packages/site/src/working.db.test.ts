@@ -466,8 +466,7 @@ describe.skipIf(skipReason !== "")("readWorking", () => {
     expect([...new Set(working.snapshots.map((item) => item.kind))]).toEqual(
       expect.arrayContaining([...ITEM_KINDS]),
     );
-    const published = working.snapshots.map((item) => ({ ...item, hash: "0".repeat(64) }));
-    expect(validateRelease(working.snapshots, published)).toEqual([]);
+    expect(validateRelease(working.snapshots)).toEqual([]);
   });
 
   test("finds no change after its snapshots are stored as jsonb and read back", async () => {

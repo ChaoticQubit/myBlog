@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { Live } from "./diff";
 import { DEFAULT_FEATURES, type Features } from "./features";
 import type { ArticleData, Snapshot } from "./kinds";
 import { DEFAULT_SITE_DESIGN, DEFAULT_SITE_IDENTITY } from "./settings";
@@ -82,10 +81,9 @@ const unfinished = (slug: string | undefined): Snapshot => ({
   },
 });
 const asset: Snapshot = { kind: "asset", id: "img", data: { alt: "", variants: [] } };
-const live = (item: Snapshot): Live => ({ ...item, hash: "0".repeat(64) });
 
-const found = (items: Snapshot[], published: Snapshot[] = []) =>
-  validateRelease([site(), profile(), ...items], published.map(live)).map(
+const found = (items: Snapshot[]) =>
+  validateRelease([site(), profile(), ...items]).map(
     (p) => `${p.kind}/${p.id} ${p.path}: ${p.reason}`,
   );
 
@@ -130,7 +128,7 @@ describe("validateRelease", () => {
       id: "profile",
       data: { name: "A person", handles: [], body: bodyWith("img") },
     };
-    expect(validateRelease([site(), about], [])).toHaveLength(1);
+    expect(validateRelease([site(), about])).toHaveLength(1);
   });
 
   test("needs an unfinished note to point at a live project", () => {
@@ -181,21 +179,18 @@ describe("validateRelease", () => {
     }
   });
 
-  test("withdraws only an article that is or was live", () => {
-    expect(found([withdrawn], [article("gone")])).toEqual([]);
-    expect(found([withdrawn], [withdrawn])).toEqual([]);
-    expect(found([withdrawn], [article("other")])).toEqual([
-      "article/gone state: was never live, so it cannot be withdrawn. Set it back to draft.",
-    ]);
+  test("takes a withdrawn article this database never had live, as an import brings", () => {
+    expect(found([withdrawn])).toEqual([]);
+    expect(found([withdrawn, article("other", { previousSlugs: ["gone"] })])).toHaveLength(1);
   });
 
   test("needs exactly one site and one profile", () => {
-    expect(validateRelease([site(), profile()], [])).toEqual([]);
-    expect(validateRelease([], []).map((p) => [p.kind, p.reason])).toEqual([
+    expect(validateRelease([site(), profile()])).toEqual([]);
+    expect(validateRelease([]).map((p) => [p.kind, p.reason])).toEqual([
       ["site", "is missing. Fill in Site settings and publish it."],
       ["profile", "is missing. Fill in Profile and publish it."],
     ]);
-    const two = validateRelease([site(), site({}, "s2"), profile(), profile("p2")], []);
+    const two = validateRelease([site(), site({}, "s2"), profile(), profile("p2")]);
     expect(two.map((p) => [p.kind, p.id])).toEqual([
       ["site", "s2"],
       ["profile", "p2"],
@@ -204,7 +199,7 @@ describe("validateRelease", () => {
 
   test("turns no feature on without the feature it needs", () => {
     const check = (features: Partial<Features>) =>
-      validateRelease([site(features), profile()], []).map((p) => p.reason);
+      validateRelease([site(features), profile()]).map((p) => p.reason);
     expect(check({ contact: true, contact_form: true })).toEqual([]);
     expect(check({ contact: false, contact_form: true })).toEqual([
       '"Contact form" is on but needs "Contact". Turn that on, or turn "Contact form" off.',

@@ -5,6 +5,7 @@
     "allowJs": false,
     "allowImportingTsExtensions": true,
     "types": ["bun", "node"],
+    "paths": { "@myblog/active-template": ["../../packages/templates/src/active.d.ts"] },
     "incremental": true,
     "plugins": [{ "name": "next" }]
   },

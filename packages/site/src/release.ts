@@ -163,7 +163,7 @@ export async function release(
     if (unparsed.length > 0) return { ok: false, reason: "invalid", problems: unparsed };
     const after = changes.flatMap((change) => (change.after === null ? [] : [change.after]));
     const problems = [
-      ...validateRelease(stateAfter(live, changes), live),
+      ...validateRelease(stateAfter(live, changes)),
       ...(await missingBlobs(sql, after)),
     ];
     if (problems.length > 0) return { ok: false, reason: "invalid", problems };
