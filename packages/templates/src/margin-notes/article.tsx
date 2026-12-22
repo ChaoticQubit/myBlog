@@ -242,6 +242,7 @@ export function Article({ data }: { data: PageData["article"] }) {
               doc={body.doc}
               outline={body.outline}
               images={body.images}
+              highlights={body.highlights}
               notes={notes.map(listed)}
               updates={history?.entries ?? []}
               eagerFirstImage

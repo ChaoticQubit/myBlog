@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { highlightDoc } from "@myblog/blocks/highlight";
+import type { BlockId, Doc } from "@myblog/blocks/model";
 import type { PageData, ResolvedNote, SiteFrame } from "@myblog/site/pages";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { ReactNode } from "react";
@@ -141,4 +143,17 @@ describe("article", () => {
     expect(out).toContain("<p>Written <a");
     expect(out).not.toContain("<del>");
   });
+});
+
+test("code is coloured when the page data carries its colours", async () => {
+  const doc: Doc = {
+    version: 1,
+    blocks: [{ id: "c1" as BlockId, type: "code", language: "ts", code: "const a = 1;" }],
+  };
+  const page: PageData["article"] = {
+    ...EMPTY_SAMPLE.pages.article,
+    body: { ...EMPTY_SAMPLE.pages.article.body, doc, highlights: await highlightDoc(doc) },
+  };
+  const out = article(page);
+  expect(out).toMatch(/<span class="[^"]*keyword[^"]*">const<\/span>/);
 });

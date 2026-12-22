@@ -15,7 +15,14 @@ function Page({ title, children }: { title: string; children?: ReactNode }) {
 }
 
 function Document({ body }: { body: Body }) {
-  return <DocView doc={body.doc} outline={body.outline} images={body.images} />;
+  return (
+    <DocView
+      doc={body.doc}
+      outline={body.outline}
+      images={body.images}
+      highlights={body.highlights}
+    />
+  );
 }
 
 function Links({ links }: { links: readonly ViewLink[] }) {
