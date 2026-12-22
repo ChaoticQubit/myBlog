@@ -62,9 +62,15 @@ export type CompareOutput = {
 
 export type ArticleNote = { readonly key: string } & (
   | { readonly kind: "text"; readonly content: readonly Inline[] }
-  | { readonly kind: "source"; readonly sourceKey: string; readonly excerpt?: string }
+  | {
+      readonly kind: "source";
+      readonly sourceKey: string;
+      readonly content?: readonly Inline[];
+      readonly excerpt?: string;
+    }
   | {
       readonly kind: "compare";
+      readonly content?: readonly Inline[];
       readonly title: string;
       readonly explanation: string;
       readonly outputs: readonly [CompareOutput, CompareOutput];

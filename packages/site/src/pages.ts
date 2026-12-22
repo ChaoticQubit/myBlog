@@ -62,6 +62,7 @@ export type ResolvedNote = { readonly id: string; readonly number: number } & (
   | { readonly kind: "text"; readonly content: readonly Inline[] }
   | {
       readonly kind: "source";
+      readonly content?: readonly Inline[];
       readonly label: string;
       readonly path: string;
       readonly lines?: string;
@@ -72,6 +73,7 @@ export type ResolvedNote = { readonly id: string; readonly number: number } & (
     }
   | {
       readonly kind: "compare";
+      readonly content?: readonly Inline[];
       readonly title: string;
       readonly explanation: string;
       readonly outputs: readonly [CompareOutput, CompareOutput];

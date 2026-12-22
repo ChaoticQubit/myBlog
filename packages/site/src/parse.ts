@@ -282,15 +282,18 @@ const note = tagged<ArticleNote>("kind", {
   text: object({ key: noteKey, kind: oneOf(["text"]), content: inlineRun }),
   source: object(
     { key: noteKey, kind: oneOf(["source"]), sourceKey: key },
-    { excerpt: prose(2_000) },
+    { content: inlineRun, excerpt: prose(2_000) },
   ),
-  compare: object({
-    key: noteKey,
-    kind: oneOf(["compare"]),
-    title: line(200),
-    explanation: prose(1_000),
-    outputs,
-  }),
+  compare: object(
+    {
+      key: noteKey,
+      kind: oneOf(["compare"]),
+      title: line(200),
+      explanation: prose(1_000),
+      outputs,
+    },
+    { content: inlineRun },
+  ),
 });
 
 const sourceLines = check(

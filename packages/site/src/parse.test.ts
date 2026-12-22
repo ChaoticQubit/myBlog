@@ -30,10 +30,17 @@ const article: Extract<ItemData["article"], { state: "published" }> = {
   ),
   notes: [
     { key: "why", kind: "text", content: [{ type: "text", text: "Because." }] },
-    { key: "code", kind: "source", sourceKey: "main", excerpt: "SELECT 1;" },
+    {
+      key: "code",
+      kind: "source",
+      sourceKey: "main",
+      content: [{ type: "text", text: "Compare the two reads." }],
+      excerpt: "SELECT 1;",
+    },
     {
       key: "both",
       kind: "compare",
+      content: [{ type: "text", text: "Read them side by side." }],
       title: "Two runs",
       explanation: "They differ.",
       outputs: [
