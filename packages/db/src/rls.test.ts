@@ -107,6 +107,18 @@ const APP_TABLES = [
   "settings",
   "chat_budget",
   "audit_events",
+  "articles",
+  "article_sources",
+  "article_notes",
+  "article_updates",
+  "article_revisions",
+  "notes_unfinished",
+  "profile",
+  "resume_entries",
+  "pages",
+  "blobs",
+  "media_assets",
+  "media_variants",
   "schema_migrations",
 ];
 const PUBLIC_VIEWS = [
