@@ -14,6 +14,7 @@ import {
   smallint,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
   vector,
@@ -454,6 +455,74 @@ export const auditEvents = pgTable(
   (t) => [index("audit_events_occurred_idx").on(t.occurredAt.desc())],
 );
 
+export const snapshots = pgTable(
+  "snapshots",
+  {
+    hash: text("hash").primaryKey(),
+    kind: text("kind").notNull(),
+    itemId: text("item_id").notNull(),
+    data: jsonb("data").notNull(),
+    blobs: words("blobs"),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("snapshots_hash_item_key").on(t.hash, t.kind, t.itemId)],
+);
+
+export const releases = pgTable("releases", {
+  id: id(),
+  state: text("state").notNull().default("scheduled"),
+  runAt: stamp("run_at").notNull().defaultNow(),
+  appliedAt: stamp("applied_at"),
+  createdAt: createdAt(),
+  failure: text("failure"),
+});
+
+export const liveItems = pgTable(
+  "live_items",
+  {
+    kind: text("kind").notNull(),
+    itemId: text("item_id").notNull(),
+    hash: text("hash").notNull(),
+    releaseId: bigint("release_id", { mode: "number" })
+      .notNull()
+      .references(() => releases.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.itemId] }),
+    foreignKey({
+      name: "live_items_snapshot_fkey",
+      columns: [t.hash, t.kind, t.itemId],
+      foreignColumns: [snapshots.hash, snapshots.kind, snapshots.itemId],
+    }),
+  ],
+);
+
+export const releaseItems = pgTable(
+  "release_items",
+  {
+    releaseId: bigint("release_id", { mode: "number" })
+      .notNull()
+      .references(() => releases.id),
+    kind: text("kind").notNull(),
+    itemId: text("item_id").notNull(),
+    beforeHash: text("before_hash"),
+    afterHash: text("after_hash"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.releaseId, t.kind, t.itemId] }),
+    foreignKey({
+      name: "release_items_before_fkey",
+      columns: [t.beforeHash, t.kind, t.itemId],
+      foreignColumns: [snapshots.hash, snapshots.kind, snapshots.itemId],
+    }),
+    foreignKey({
+      name: "release_items_after_fkey",
+      columns: [t.afterHash, t.kind, t.itemId],
+      foreignColumns: [snapshots.hash, snapshots.kind, snapshots.itemId],
+    }),
+  ],
+);
+
 export const tables = {
   contactLinks,
   syncBatches,
@@ -480,6 +549,10 @@ export const tables = {
   blobs,
   mediaAssets,
   mediaVariants,
+  snapshots,
+  releases,
+  liveItems,
+  releaseItems,
 };
 
 const bigintNumber = (name: string) => bigint(name, { mode: "number" });
@@ -571,6 +644,19 @@ export const publicSettings = pgView("public_settings", {
   value: jsonb("value").notNull(),
 }).existing();
 
+export const publicItems = pgView("public_items", {
+  kind: text("kind").notNull(),
+  itemId: text("item_id").notNull(),
+  hash: text("hash").notNull(),
+  data: jsonb("data").notNull(),
+}).existing();
+
+export const publicBlobs = pgView("public_blobs", {
+  hash: text("hash").notNull(),
+  mime: text("mime").notNull(),
+  bytes: bytea("bytes").notNull(),
+}).existing();
+
 export const views = {
   publicContactLinks,
   publicProjects,
@@ -581,4 +667,6 @@ export const views = {
   publicPersonaFacts,
   publicSearchPassages,
   publicSettings,
+  publicItems,
+  publicBlobs,
 };
