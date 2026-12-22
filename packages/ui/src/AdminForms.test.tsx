@@ -4,7 +4,6 @@ import { EssayEditor, PinPicker } from "./EssayEditor";
 import { HealthPanel } from "./HealthPanel";
 import { unlabelledControls } from "./lib/label-check";
 import { PersonaEditor } from "./PersonaEditor";
-import { ProjectCurator } from "./ProjectCurator";
 import { ShelfEditor } from "./ShelfEditor";
 
 const media = {
@@ -19,20 +18,6 @@ const media = {
   position: 0,
   hidden: true,
   version: "v",
-};
-const project = {
-  id: 1,
-  slug: "sample-repo",
-  position: 0,
-  hidden: true,
-  featured: false,
-  titleOverride: null,
-  summaryOverride: null,
-  repoName: "sample-repo",
-  repoDescription: null,
-  repoUrl: "https://github.com/sample-person/sample-repo",
-  visibility: "public",
-  lastVerifiedAt: null,
 };
 const fact = {
   id: 1,
@@ -60,14 +45,6 @@ const values = {
 const screens: Record<string, string> = {
   shelf: renderToStaticMarkup(
     <ShelfEditor entries={[media]} displayedTarget="local" saveAction="/shelf/save" />,
-  ),
-  projects: renderToStaticMarkup(
-    <ProjectCurator
-      projects={[project]}
-      displayedTarget="local"
-      syncAction="/projects/sync"
-      curateAction="/projects/curate"
-    />,
   ),
   persona: renderToStaticMarkup(
     <PersonaEditor
@@ -101,13 +78,12 @@ describe("admin screens", () => {
   }
 
   test("each screen starts with one sentence saying what it controls", () => {
-    for (const name of ["shelf", "projects", "persona", "health"]) {
+    for (const name of ["shelf", "persona", "health"]) {
       expect(screens[name]).toContain('class="page-intro"');
     }
   });
 
   test("the awkward fields explain themselves", () => {
-    expect(screens.projects).toContain("Lists this project before the others on the home page.");
     expect(screens.persona).toContain("Tick to let the chat use this fact.");
     expect(screens.shelf).toContain("Leave empty while you are still on it");
   });

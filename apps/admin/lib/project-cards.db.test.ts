@@ -224,6 +224,12 @@ describe.skipIf(skipReason !== "")("the projects screen against the database", (
   const readable = async () =>
     (await readWorking(owner)).snapshots.filter((item) => item.kind === "project");
 
+  const audited = async () =>
+    (
+      await superSql<{ detail: object }[]>`
+        select detail from audit_events where action = 'project.curate' order by id`
+    ).map((row) => row.detail);
+
   async function publish(): Promise<void> {
     const working = await readWorking(owner);
     const picked = diff([...base, ...(await readable())], await readLive(owner), working.problems);
@@ -321,6 +327,7 @@ describe.skipIf(skipReason !== "")("the projects screen against the database", (
         reason: "Another project already uses this address. Choose a different one.",
       },
     ]);
+    expect(await audited()).toEqual([]);
   });
 
   test("details are saved, stay readable and reach the release", async () => {
@@ -356,6 +363,7 @@ describe.skipIf(skipReason !== "")("the projects screen against the database", (
       demoUrl: "https://example.com/demo",
       links: [{ label: "Docs", url: "https://example.com/docs" }],
     });
+    expect(await audited()).toEqual([{ slug: "alpha", featured: true }]);
   });
 
   test("an older version is a conflict, also when two saves race", async () => {
@@ -411,6 +419,7 @@ describe.skipIf(skipReason !== "")("the projects screen against the database", (
       ["d", 4],
     ]);
     expect((await send("move", { id: "999", by: 1 })).status).toBe("not_found");
+    expect(await audited()).toEqual([{ moved: -1 }]);
   });
 
   test("gaps and ties are closed, also when two moves arrive at once", async () => {
