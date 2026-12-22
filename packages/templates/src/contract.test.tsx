@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseDoc } from "@myblog/blocks/parse";
 import { PAGE_NAMES, type PageData, type PageName } from "@myblog/site/pages";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { documentProblems, importProblems } from "./contract";
@@ -26,9 +27,11 @@ function render<P extends PageName>(template: Template, name: P, sample: Sample)
   const Page = template.pages[name] as (data: PageData[P]) => ReactNode;
   const { Frame } = template;
   return renderToStaticMarkup(
-    <Frame site={sample.site}>
-      <Page {...(sample.pages[name] as PageData[P] & object)} />
-    </Frame>,
+    <AppRouterContext.Provider value={{} as never}>
+      <Frame site={sample.site}>
+        <Page {...(sample.pages[name] as PageData[P] & object)} />
+      </Frame>
+    </AppRouterContext.Provider>,
   );
 }
 
