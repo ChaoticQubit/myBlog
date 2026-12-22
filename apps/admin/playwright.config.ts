@@ -31,7 +31,11 @@ export default defineConfig({
   reporter: [["list"]],
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
-    { name: "webkit", use: { browserName: "webkit" }, testMatch: "**/cookie-scope.e2e.ts" },
+    {
+      name: "webkit",
+      use: { browserName: "webkit" },
+      testMatch: "**/{cookie-scope,projects-screen}.e2e.ts",
+    },
   ],
   use: {
     baseURL: "http://admin.localhost:4100",
@@ -68,6 +72,7 @@ export default defineConfig({
       ADMIN_DEPLOY_ALLOW_LOOPBACK: "1",
       ADMIN_GITHUB_API_BASE: `http://127.0.0.1:${GITHUB_PORT}`,
       ADMIN_DEPLOY_DEBOUNCE_MS: "400",
+      GITHUB_LOGIN: "",
     },
   },
 });
