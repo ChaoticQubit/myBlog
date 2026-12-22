@@ -1,7 +1,7 @@
-import type { AdminState } from "./AdminFrame";
 import { CheckField, Field } from "./Field";
 import { SHELF_KINDS, type ShelfKind } from "./lib/shelf";
 import { AdminNotice, PageIntro } from "./PageIntro";
+import type { AdminState } from "./TargetForm";
 import { TargetForm } from "./TargetForm";
 
 export type EditableMedia = {

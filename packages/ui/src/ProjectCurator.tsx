@@ -1,6 +1,6 @@
-import type { AdminState } from "./AdminFrame";
 import { CheckField, Field } from "./Field";
 import { AdminNotice, PageIntro } from "./PageIntro";
+import type { AdminState } from "./TargetForm";
 import { TargetForm } from "./TargetForm";
 
 export type CuratedProject = {

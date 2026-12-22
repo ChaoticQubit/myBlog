@@ -12,18 +12,9 @@ import {
   HOOK_PORT,
   LOCAL_DB_URL,
   PIN_PORT,
-  PROD_DB_URL,
   TARGET_FILE,
   WRITING_ROOT,
 } from "../playwright.config.ts";
-
-test.beforeEach(() => {
-  writeFileSync(TARGET_FILE, "local\n");
-});
-
-test.afterAll(() => {
-  rmSync(TARGET_FILE, { force: true });
-});
 
 function rawRequest(
   host: string,
@@ -110,29 +101,127 @@ test("the index links every section and a built one opens", async ({ page }) => 
   expect((await page.request.get("/nope")).status()).toBe(404);
 });
 
-test("the PRODUCTION banner shows only in prod mode", async ({ page }) => {
-  await page.goto("/writing");
-  await expect(page.getByRole("status")).toHaveCount(0);
+test.describe("the menu", () => {
+  const owner = () => connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
+  let kept: { value: unknown } | undefined;
 
-  await page.getByRole("button", { name: "Switch to prod" }).click();
-  await expect(page.getByRole("status")).toContainText("PRODUCTION");
-  await page.goto("/health");
-  await expect(page.getByRole("status")).toContainText("PRODUCTION");
-
-  for (const theme of ["dark", "light"]) {
-    await page.evaluate((t) => {
-      document.documentElement.dataset.theme = t;
-    }, theme);
-    await expect(page.getByRole("status")).toBeInViewport();
-    const colors = await page.getByRole("status").evaluate((el) => ({
-      bg: getComputedStyle(el).backgroundColor,
-      fg: getComputedStyle(el).color,
-    }));
-    expect(colors).toEqual({ bg: "rgb(176, 0, 32)", fg: "rgb(255, 255, 255)" });
+  async function storeFeatures(value: unknown): Promise<void> {
+    const connection = owner();
+    await connection.sql`delete from settings where key = 'site_features'`;
+    if (value !== undefined) {
+      await connection.sql`insert into settings (key, value)
+        values ('site_features', ${JSON.stringify(value)}::jsonb)`;
+    }
+    await connection.close();
   }
 
-  await page.getByRole("button", { name: "Switch to local" }).click();
-  await expect(page.getByRole("status")).toHaveCount(0);
+  test.beforeAll(async () => {
+    const connection = owner();
+    const rows = await connection.sql<{ value: unknown }[]>`
+      select value from settings where key = 'site_features'`;
+    kept = rows[0];
+    await connection.close();
+  });
+
+  test.afterAll(async () => {
+    await storeFeatures(kept?.value);
+  });
+
+  test("marks the current page and the areas that are off, and reports the database", async ({
+    page,
+  }) => {
+    await storeFeatures({ writing: true, shelf: false });
+    await page.goto("/writing/new");
+    const menu = page.getByRole("navigation", { name: "Admin sections" });
+    await expect(menu.locator('[aria-current="page"]')).toHaveText("Writing");
+    await expect(menu.getByRole("link", { name: "Shelf Off" })).toHaveAttribute("href", "/shelf");
+    await expect(menu.getByRole("link", { name: "Writing", exact: true })).toBeVisible();
+    await expect(page.getByText("Database connected")).toBeVisible();
+    await expect(page.locator(".adm-top")).toContainText("Content / Writing");
+  });
+
+  test("a broken settings row leaves the menu unmarked and says so", async ({ page }) => {
+    await storeFeatures("on");
+    await page.goto("/shelf");
+    await expect(page.getByRole("alert").filter({ hasText: "could not be read" })).toBeVisible();
+    await expect(page.getByRole("navigation").locator("em")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Shelf", level: 1 })).toBeVisible();
+  });
+
+  test("the skip link is the first stop and moves focus to the page", async ({ page }) => {
+    await page.goto("/shelf");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
+  });
+
+  test("on a phone a button opens the menu, focus moves in and Escape returns it", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/shelf");
+    const button = page.getByRole("button", { name: "Menu" });
+    const menu = page.getByRole("navigation", { name: "Admin sections" });
+    await expect(menu).toBeHidden();
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await button.press("Enter");
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(menu.getByRole("link", { name: "Shelf" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(menu.getByRole("link", { name: "Unfinished" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+    await button.click();
+    await button.click();
+    await expect(menu).toBeHidden();
+  });
+
+  test("on a phone without JavaScript the menu is simply there", async ({ browser }) => {
+    const context = await browser.newContext({
+      javaScriptEnabled: false,
+      viewport: { width: 390, height: 844 },
+      storageState: await (await browser.newContext()).storageState(),
+    });
+    await context.addCookies([
+      { name: "admin_key", value: ADMIN_KEY, domain: "admin.localhost", path: "/" },
+    ]);
+    const page = await context.newPage();
+    await page.goto("/shelf");
+    await expect(page.getByRole("navigation", { name: "Admin sections" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Menu" })).toBeHidden();
+    await context.close();
+  });
+});
+
+test.describe("a target file left over from before", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test.beforeAll(() => {
+    writeFileSync(TARGET_FILE, "prod\n");
+  });
+
+  test.afterAll(async () => {
+    rmSync(TARGET_FILE, { force: true });
+    const connection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
+    await connection.sql`delete from media_entries where title = 'e2e leftover book'`;
+    await connection.close();
+  });
+
+  test("changes nothing: a plain form save lands in the local database", async ({ page }) => {
+    await page.goto("/shelf");
+    const add = page.locator("form.shelf-add");
+    await add.getByLabel("Title").fill("e2e leftover book");
+    await add.getByRole("button", { name: "Add entry" }).click();
+    await expect(page.getByRole("status")).toContainText("Saved to the local database");
+    await expect(page.getByText("PRODUCTION")).toHaveCount(0);
+    const connection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
+    const rows = await connection.sql<{ n: number }[]>`
+      select count(*)::int as n from media_entries where title = 'e2e leftover book'`;
+    await connection.close();
+    expect(rows[0]?.n).toBe(1);
+  });
 });
 
 test("the app answers 403 on a non-loopback address, which is where compose binds it", async () => {
@@ -205,80 +294,9 @@ test("a request with two Host headers gets 400", async () => {
 });
 
 test("an Origin of null is refused", async () => {
-  expect(await rawRequest("admin.localhost:4100", "POST", "/connection", { Origin: "null" })).toBe(
+  expect(await rawRequest("admin.localhost:4100", "POST", "/shelf/save", { Origin: "null" })).toBe(
     403,
   );
-});
-
-test.describe("a plain form POST without JavaScript", () => {
-  test.use({ javaScriptEnabled: false });
-  for (const origin of ["http://admin.localhost:4100"]) {
-    test(`switches the target from ${origin}`, async ({ page }) => {
-      await page.goto(`${origin}/writing`);
-      await page.getByRole("button", { name: "Switch to prod" }).click();
-      await expect(page.getByRole("status")).toContainText("PRODUCTION");
-      expect(page.url()).toBe(`${origin}/writing`);
-      expect(readFileSync(TARGET_FILE, "utf8").trim()).toBe("prod");
-      await page.getByRole("button", { name: "Switch to local" }).click();
-      await expect(page.getByRole("status")).toHaveCount(0);
-      expect(readFileSync(TARGET_FILE, "utf8").trim()).toBe("local");
-    });
-  }
-});
-
-test("a tab opened on local shows the banner after the target flips and it navigates client-side", async ({
-  context,
-}) => {
-  const tabA = await context.newPage();
-  const tabB = await context.newPage();
-  await tabA.goto("/");
-  await expect(tabA.getByRole("status")).toHaveCount(0);
-  await tabA.evaluate(() => {
-    (window as unknown as { marker: number }).marker = 1;
-  });
-
-  await tabB.goto("/");
-  await tabB.getByRole("button", { name: "Switch to prod" }).click();
-  await expect(tabB.getByRole("status")).toContainText("PRODUCTION");
-
-  await tabA.getByRole("main").getByRole("link", { name: "Writing" }).click();
-  await expect(tabA.getByRole("heading", { name: "Writing" })).toBeVisible();
-  expect(await tabA.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1);
-  await expect(tabA.getByRole("status")).toContainText("PRODUCTION");
-  await expect(tabA.getByText("Target: prod")).toBeVisible();
-  await expect(tabA.getByRole("button", { name: "Switch to local" })).toBeVisible();
-});
-
-test("a stale tab's write is refused with 409 and the target stays put", async ({
-  context,
-  request,
-}) => {
-  const tabA = await context.newPage();
-  const tabB = await context.newPage();
-  await tabA.goto("/");
-  await tabB.goto("/");
-  await tabB.getByRole("button", { name: "Switch to prod" }).click();
-  await expect(tabB.getByRole("status")).toContainText("PRODUCTION");
-
-  const stale = await request.post("/connection", {
-    headers: { Origin: "http://admin.localhost:4100" },
-    form: { target: "local", displayedTarget: "local" },
-  });
-  expect(stale.status()).toBe(409);
-  expect(readFileSync(TARGET_FILE, "utf8").trim()).toBe("prod");
-
-  const missing = await request.post("/connection", {
-    headers: { Origin: "http://admin.localhost:4100" },
-    form: { target: "local" },
-  });
-  expect(missing.status()).toBe(400);
-
-  const [response] = await Promise.all([
-    tabA.waitForResponse((r) => r.url().endsWith("/connection")),
-    tabA.getByRole("button", { name: "Switch to prod" }).click(),
-  ]);
-  expect(response.status()).toBe(409);
-  expect(readFileSync(TARGET_FILE, "utf8").trim()).toBe("prod");
 });
 
 test.describe("the access key", () => {
@@ -287,8 +305,7 @@ test.describe("the access key", () => {
 
   test("a request with forged Host and Origin but no cookie is refused", async () => {
     expect(await rawRequest(host, "GET", "/", forged, false)).toBe(403);
-    expect(await rawRequest(host, "POST", "/connection", forged, false)).toBe(403);
-    expect(readFileSync(TARGET_FILE, "utf8").trim()).toBe("local");
+    expect(await rawRequest(host, "POST", "/shelf/save", forged, false)).toBe(403);
   });
 
   test("a wrong cookie is refused", async () => {
@@ -296,7 +313,7 @@ test.describe("the access key", () => {
       await rawRequest(
         host,
         "POST",
-        "/connection",
+        "/shelf/save",
         { ...forged, Cookie: "admin_key=wrong" },
         false,
       ),
@@ -359,31 +376,6 @@ async function fetchNoFollow(path: string, authed = false): Promise<Response> {
     headers: authed ? { Cookie: `admin_key=${ADMIN_KEY}` } : {},
   });
 }
-
-test.describe("an invalid target", () => {
-  for (const bad of ["staging\n", "PROD\n", "local\nprod\n"]) {
-    test(`${JSON.stringify(bad)} shows the error and a reset form instead of a 500`, async ({
-      page,
-      request,
-    }) => {
-      writeFileSync(TARGET_FILE, bad);
-      const res = await page.goto("/writing");
-      expect(res?.status()).toBe(200);
-      await expect(page.getByRole("alert").filter({ hasText: "every write" })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Writing" })).toHaveCount(0);
-      const refused = await request.post("/connection", {
-        headers: { Origin: "http://admin.localhost:4100" },
-        form: { target: "prod", displayedTarget: "invalid" },
-      });
-      expect(refused.status()).toBe(400);
-      expect(readFileSync(TARGET_FILE, "utf8")).toBe(bad);
-      await page.getByRole("button", { name: "Reset to local" }).click();
-      await expect(page.getByRole("alert").filter({ hasText: "every write" })).toHaveCount(0);
-      await expect(page.getByRole("heading", { name: "Writing" })).toBeVisible();
-      expect(readFileSync(TARGET_FILE, "utf8").trim()).toBe("local");
-    });
-  }
-});
 
 const ORIGIN = { Origin: "http://admin.localhost:4100" };
 const PIN_SHA = "b".repeat(40);
@@ -641,7 +633,6 @@ test.describe("the projects screen", () => {
 });
 
 test.describe("health and the deploy trigger", () => {
-  test.skip(PROD_DB_URL === "", "needs the local stack and E2E_PROD_ADMIN_URL");
   const origin = { Origin: "http://admin.localhost:4100" };
   let hook: Server;
   let hookCalls = 0;
@@ -709,28 +700,6 @@ test.describe("health and the deploy trigger", () => {
     expect(await lastDeploy()).toBeUndefined();
   });
 
-  test("a burst of saves on prod makes one call and records it", async ({ request }) => {
-    writeFileSync(TARGET_FILE, "prod\n");
-    for (const position of [2, 3, 4]) {
-      expect((await save(request, "prod", position)).status()).toBe(303);
-    }
-    await expect.poll(() => hookCalls, { timeout: 5000 }).toBe(1);
-    await new Promise((done) => setTimeout(done, 1200));
-    expect(hookCalls).toBe(1);
-    await expect.poll(lastDeploy, { timeout: 5000 }).toMatchObject({ ok: true });
-  });
-
-  test("a failing hook is recorded and shown on the health page", async ({ request, page }) => {
-    writeFileSync(TARGET_FILE, "prod\n");
-    hookStatus = 500;
-    expect((await save(request, "prod", 5)).status()).toBe(303);
-    await expect.poll(lastDeploy, { timeout: 5000 }).toMatchObject({ ok: false });
-    await page.goto("/health");
-    const row = page.locator('[data-key="deploy"]');
-    await expect(row).toHaveAttribute("data-status", "error");
-    await expect(row).toContainText("the hook answered 500");
-  });
-
   test("the health page shows every signal and never the hook address", async ({ page }) => {
     await page.goto("/health");
     await expect(page.getByRole("heading", { name: "Health", level: 1 })).toBeVisible();
@@ -745,7 +714,6 @@ test.describe("health and the deploy trigger", () => {
   test.describe("a GitHub sync", () => {
     const FIXTURE_LOGIN = "sync-fixture-owner";
     let github: Server;
-    let prodConnection: Connection;
 
     test.beforeAll(async () => {
       github = createServer((req, res) => {
@@ -775,16 +743,13 @@ test.describe("health and the deploy trigger", () => {
         res.end("{}");
       });
       await new Promise<void>((done) => github.listen(GITHUB_PORT, "127.0.0.1", done));
-      prodConnection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: PROD_DB_URL });
     });
 
     test.afterAll(async () => {
-      for (const sql of [connection.sql, prodConnection.sql]) {
-        await sql`delete from projects where repository_id in
-          (select id from repositories where full_name like ${`${FIXTURE_LOGIN}/%`})`;
-        await sql`delete from repositories where full_name like ${`${FIXTURE_LOGIN}/%`}`;
-      }
-      await prodConnection.close();
+      const { sql } = connection;
+      await sql`delete from projects where repository_id in
+        (select id from repositories where full_name like ${`${FIXTURE_LOGIN}/%`})`;
+      await sql`delete from repositories where full_name like ${`${FIXTURE_LOGIN}/%`}`;
       await new Promise((done) => github.close(done));
     });
 
@@ -797,27 +762,10 @@ test.describe("health and the deploy trigger", () => {
 
     const settle = () => new Promise((done) => setTimeout(done, 1500));
 
-    test("a complete sync on prod makes one call and a failed one makes none", async ({
-      request,
-    }) => {
-      writeFileSync(TARGET_FILE, "prod\n");
-      const failed = await sync(request, "prod", "sync-missing-owner");
-      expect(failed.status()).toBe(303);
-      expect(failed.headers().location).toContain("Sync%20failed");
-      await settle();
-      expect(hookCalls).toBe(0);
-      const done = await sync(request, "prod", FIXTURE_LOGIN);
-      expect(done.status()).toBe(303);
-      expect(done.headers().location).toContain("Synced%201%20repositories");
-      await expect.poll(() => hookCalls, { timeout: 5000 }).toBe(1);
-      await settle();
-      expect(hookCalls).toBe(1);
-    });
-
     test("a complete sync on the local target never calls the hook", async ({ request }) => {
       const done = await sync(request, "local", FIXTURE_LOGIN);
       expect(done.status()).toBe(303);
-      expect(done.headers().location).toContain("Synced%201%20repositories");
+      expect(done.headers().location).toContain("Synced+1+repositories");
       await settle();
       expect(hookCalls).toBe(0);
     });
