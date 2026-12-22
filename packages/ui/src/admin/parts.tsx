@@ -411,8 +411,8 @@ export function Drawer({
         event.preventDefault();
         onClose();
       }}
-      onClose={() => {
-        if (open) onClose();
+      onClose={(event) => {
+        if (open && !event.currentTarget.open) onClose();
       }}
     >
       <div>

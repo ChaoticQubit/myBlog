@@ -1,3 +1,7 @@
+.admin .adm-actions a.adm-btn {
+  transition: transform 0.08s;
+}
+
 .admin .adm-uncounted {
   font-weight: 400;
 }
