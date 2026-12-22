@@ -61,6 +61,13 @@
         "@types/react-dom": "19.3.0",
       },
     },
+    "packages/blocks": {
+      "name": "@myblog/blocks",
+      "devDependencies": {
+        "@myblog/content": "workspace:*",
+        "@types/bun": "1.4.5",
+      },
+    },
     "packages/content": {
       "name": "@myblog/content",
       "devDependencies": {
@@ -255,6 +262,8 @@
     "@img/sharp-win32-x64": ["@img/sharp-win32-x64@0.35.6", "", { "os": "win32", "cpu": "x64" }, "sha512-EUgDbmorr4LYwGXHxhioVad3HkCu3kFVuuDzIQqEKrk6XwOCxXEIgqQchMdZpzfb1rnWLa/jDlC2ZLU5hz6zNQ=="],
 
     "@myblog/admin": ["@myblog/admin@workspace:apps/admin"],
+
+    "@myblog/blocks": ["@myblog/blocks@workspace:packages/blocks"],
 
     "@myblog/content": ["@myblog/content@workspace:packages/content"],
 
