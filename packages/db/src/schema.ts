@@ -473,6 +473,7 @@ export const releases = pgTable("releases", {
   state: text("state").notNull().default("scheduled"),
   runAt: stamp("run_at").notNull().defaultNow(),
   appliedAt: stamp("applied_at"),
+  appliedOrder: bigint("applied_order", { mode: "number" }).unique("releases_applied_order_key"),
   createdAt: createdAt(),
   failure: text("failure"),
 });

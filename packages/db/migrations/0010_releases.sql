@@ -34,10 +34,12 @@ CREATE TABLE public.releases (
   state text NOT NULL DEFAULT 'scheduled',
   run_at timestamptz NOT NULL DEFAULT now(),
   applied_at timestamptz,
+  applied_order bigint UNIQUE,
   created_at timestamptz NOT NULL DEFAULT now(),
   failure text,
   CONSTRAINT releases_state_check CHECK (state IN ('scheduled', 'applied', 'cancelled', 'failed')),
   CONSTRAINT releases_applied_check CHECK ((state = 'applied') = (applied_at IS NOT NULL)),
+  CONSTRAINT releases_applied_order_check CHECK ((state = 'applied') = (applied_order IS NOT NULL)),
   CONSTRAINT releases_failure_check CHECK (
     (state = 'failed') = (failure IS NOT NULL) AND length(failure) <= 2000
   )
@@ -137,7 +139,11 @@ BEGIN
     WHERE i.release_id = p_id AND l.hash IS DISTINCT FROM i.after_hash
   ), 'live_items does not match the applied release';
 
-  UPDATE public.releases SET state = 'applied', applied_at = now() WHERE id = p_id;
+  UPDATE public.releases
+  SET state = 'applied',
+    applied_at = now(),
+    applied_order = (SELECT coalesce(max(r.applied_order), 0) + 1 FROM public.releases r)
+  WHERE id = p_id;
 END
 $$;
 
