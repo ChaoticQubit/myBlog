@@ -14,6 +14,7 @@
     "@myblog/db": "workspace:*",
     "@myblog/persona": "workspace:*",
     "@myblog/search": "workspace:*",
+    "@myblog/site": "workspace:*",
     "@myblog/templates": "workspace:*",
     "@myblog/ui": "workspace:*",
     "next": "16.5.3",
