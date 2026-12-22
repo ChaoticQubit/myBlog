@@ -10,6 +10,7 @@ import type {
 import { FocusToggle } from "@myblog/ui/FocusToggle";
 import { FootnoteLayer, type NoteView } from "@myblog/ui/Footnote";
 import Link from "next/link";
+import { Comments } from "./parts";
 
 const ARTICLE_ID = "essay";
 const SESSION_ID = "session";
@@ -253,6 +254,7 @@ export function Article({ data }: { data: PageData["article"] }) {
         {session ? <Aside session={session} /> : null}
       </div>
       {history ? <Changes history={history} /> : null}
+      <Comments open={data.comments} />
     </article>
   );
 }
