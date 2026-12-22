@@ -1,0 +1,174 @@
+.shelf-log {
+  margin-top: var(--space-6);
+}
+
+.shelf-log-heading {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-sans);
+  font-size: var(--text-nav);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.shelf-log-list {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shelf-log-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+}
+
+.shelf-log-title {
+  font-size: 1.125rem;
+}
+
+.shelf-log-creator,
+.shelf-log-when {
+  font-family: var(--font-sans);
+  font-size: var(--text-nav);
+  color: var(--muted);
+}
+
+.shelf-log-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.unfinished-intro {
+  margin: var(--space-3) 0 var(--space-6);
+  font-family: var(--font-serif);
+  font-size: var(--text-summary);
+  color: var(--muted);
+}
+
+.unfinished-entry {
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--rule, currentColor);
+}
+
+.unfinished-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-date);
+  color: var(--muted);
+}
+
+.unfinished-status {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.unfinished-title {
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.unfinished-question {
+  margin: var(--space-2) 0 var(--space-3);
+  font-family: var(--font-serif);
+  font-size: var(--text-summary);
+  font-style: italic;
+  color: var(--muted);
+}
+
+.unfinished-next {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-serif);
+  line-height: var(--leading-prose);
+}
+
+.unfinished-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-sans);
+  font-size: var(--text-date);
+}
+
+.unfinished-project {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-date);
+}
+
+.resume-download {
+  margin-top: 0.75rem;
+}
+
+.resume-section {
+  margin-top: 2rem;
+}
+
+.resume-list,
+.resume-evidence {
+  list-style: none;
+  padding: 0;
+}
+
+.resume-entry {
+  margin-top: 1rem;
+}
+
+.resume-org,
+.resume-span {
+  color: var(--muted, inherit);
+  margin: 0;
+}
+
+.resume-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@media print {
+  .resume-download {
+    display: none;
+  }
+}
+
+.search-page {
+  max-width: 43rem;
+}
+
+.prose.unfinished-body {
+  margin: var(--space-3) 0 0;
+  font-size: 1rem;
+}
+
+.prose.unfinished-body > :not(h2, h3, h4) {
+  margin: var(--space-3) 0 0;
+}
+
+.prose.unfinished-body > :first-child {
+  margin-top: 0;
+}
+
+.prose.prose-plain {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.prose.prose-plain :is(p, ul, ol, h2, h3, h4) {
+  margin: revert;
+  font-size: revert;
+  font-weight: revert;
+  line-height: revert;
+}

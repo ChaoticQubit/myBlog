@@ -28,7 +28,7 @@ export const TEMPLATES: readonly TemplateInfo[] = [
     id: "margin-notes",
     title: "Margin Notes",
     description: "A serif notebook with projects, sources and notes kept in the margin.",
-    pickable: false,
+    pickable: true,
     accents: [
       { name: "Terracotta", dark: "#f19a7e", light: "#a33923" },
       { name: "Ochre", dark: "#dcb063", light: "#7a560a" },
