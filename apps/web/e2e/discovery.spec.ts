@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 
 const EMPTY = process.env.E2E_PROFILE === "empty";
-const ORIGIN = "https://armansinghal.com";
+const ORIGIN = EMPTY ? "http://localhost:3000" : "https://armansinghal.com";
 const LIVE = "where-does-an-agent-wake-up";
 const HIDDEN = ["a-sample-draft-never-published", "a-withdrawn-sample-essay"];
 
@@ -72,45 +72,54 @@ test.describe("A16 discovery routes", () => {
     });
   }
 
-  test("privacy page renders and never carries invented policy", async ({ page }) => {
-    const response = await page.goto("/privacy");
-    expect(response?.status()).toBe(200);
-    await expect(page.getByRole("heading", { level: 1, name: "Privacy" })).toBeVisible();
-    const body = await page.locator("main").innerText();
-    if (EMPTY) expect(body).not.toMatch(/sample/i);
-    else expect(body).toMatch(/Sample privacy statement/);
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-      "href",
-      `${ORIGIN}/privacy`,
-    );
-  });
+  if (EMPTY) {
+    test("every page but the home page is a 404 while nothing is released", async ({ page }) => {
+      for (const path of ["/privacy", "/writing", "/projects", "/search", "/no-such-page"]) {
+        const response = await page.goto(path);
+        expect(response?.status(), path).toBe(404);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+        await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+      }
+      await expect(page.locator("main").getByRole("link")).toHaveCount(1);
+    });
+  } else {
+    test("privacy page renders and never carries invented policy", async ({ page }) => {
+      const response = await page.goto("/privacy");
+      expect(response?.status()).toBe(200);
+      await expect(page.getByRole("heading", { level: 1, name: "Privacy" })).toBeVisible();
+      await expect(page.locator("main")).toContainText("Sample privacy statement");
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+        "href",
+        `${ORIGIN}/privacy`,
+      );
+    });
 
-  test("an unknown route is a 404 that links to the writing and is not indexed", async ({
-    page,
-  }) => {
-    const response = await page.goto("/no-such-page");
-    expect(response?.status()).toBe(404);
-    await expect(page.locator("main").getByRole("link", { name: "writing" })).toHaveAttribute(
-      "href",
-      "/writing",
-    );
-    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
-  });
+    test("an unknown route is a 404 that links to the writing and is not indexed", async ({
+      page,
+    }) => {
+      const response = await page.goto("/no-such-page");
+      expect(response?.status()).toBe(404);
+      await expect(page.locator("main").getByRole("link", { name: "writing" })).toHaveAttribute(
+        "href",
+        "/writing",
+      );
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+    });
 
-  test("a page has the canonical apex URL", async ({ page }) => {
-    await page.goto("/writing");
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-      "href",
-      `${ORIGIN}/writing`,
-    );
-    await expect(page.locator('link[rel="alternate"][type="application/rss+xml"]')).toHaveAttribute(
-      "href",
-      `${ORIGIN}/feed.xml`,
-    );
-  });
+    test("a page has the canonical apex URL", async ({ page }) => {
+      await page.goto("/writing");
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+        "href",
+        `${ORIGIN}/writing`,
+      );
+      await expect(
+        page.locator('link[rel="alternate"][type="application/rss+xml"]'),
+      ).toHaveAttribute("href", `${ORIGIN}/feed.xml`);
+    });
+  }
 
   test("pages declare an absolute social card that serves a PNG", async ({ page, request }) => {
-    for (const path of EMPTY ? ["/writing"] : ["/writing", `/writing/${LIVE}`]) {
+    for (const path of EMPTY ? ["/"] : ["/writing", `/writing/${LIVE}`]) {
       await page.goto(path);
       const href = await page.locator('meta[property="og:image"]').getAttribute("content");
       expect(href, path).toMatch(new RegExp(`^${ORIGIN}/`));

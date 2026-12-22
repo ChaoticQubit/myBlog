@@ -20,6 +20,15 @@ const unreleased = (activePath: string): SiteFrame => ({
   widgets: { search: false, newsletter: false, stats: false },
 });
 
+export const UNRELEASED_HOME: PageData["home"] = {
+  name: DEFAULT_SITE_IDENTITY.name,
+  bio: "Nothing has been published here yet.",
+  links: {},
+  articles: [],
+  projects: [],
+  now: {},
+};
+
 /**
  * One page of the live release in the active template, or a 404 when `build` has nothing.
  * `fallback` is the data shown before the first release. `activePath` is "" for a page that

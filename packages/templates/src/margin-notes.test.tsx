@@ -39,6 +39,11 @@ describe("Frame", () => {
     expect(out).toContain('<a href="/">Home</a>');
   });
 
+  test("presses the dark switch only on a site that opens dark", () => {
+    expect(frame({ ...site, colorMode: "dark" })).toContain('aria-pressed="true"');
+    expect(frame({ ...site, colorMode: "light" })).toContain('aria-pressed="false"');
+  });
+
   test("leaves out search and chat when they are off", () => {
     const out = frame(site);
     expect(out).not.toContain("search-dialog");

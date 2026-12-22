@@ -29,11 +29,11 @@ function searchReaderUrl(): string {
 /**
  * Runs every spec against the production build in Chromium and WebKit at
  * 390 and 1440 px. The build is the package build script, because the CSP
- * hashes are only written after the build. `MYBLOG_SITE=fixtures` builds from a release
- * made of `fixtures/`, and `MYBLOG_CONTENT=fixtures` does the same for the pages that still
- * read files. `E2E_PROFILE=empty` is the second invocation: it builds with nothing released,
- * drops `MYBLOG_CONTENT`, and runs only the profile and discovery specs. `DATABASE_URL_WEB_READER`
- * is blanked in both so contact links never depend on a database.
+ * hashes are only written after the build. `MYBLOG_SITE=fixtures` builds the pages from a release
+ * made of `fixtures/`, and `MYBLOG_CONTENT=fixtures` does the same for search and chat, which
+ * still read files. `E2E_PROFILE=empty` is the second invocation: it builds with nothing released
+ * and runs only the profile and discovery specs. `DATABASE_URL_WEB_READER` is blanked in both, so
+ * no page server depends on a database.
  * The default server binds 0.0.0.0 like the compose `web` service, so `request.url` carries that address
  * and the chat origin check has to use the Host header. It also sets `MYBLOG_E2E_FAKE_CHAT=1`, so `/api/chat` answers from in-memory
  * samples for `persona.spec.ts`. `search.spec.ts` is the exception: it runs against a second server on its own port, started
