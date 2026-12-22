@@ -1,3 +1,4 @@
+import type { Highlights } from "@myblog/blocks/highlight";
 import type { Doc, Inline } from "@myblog/blocks/model";
 import type { Outline } from "@myblog/blocks/outline";
 import type { NavLink } from "./features";
@@ -56,7 +57,13 @@ export type ResolvedImage = {
  */
 export type Images = Readonly<Record<string, ResolvedImage>>;
 
-export type Body = { readonly doc: Doc; readonly outline: Outline; readonly images: Images };
+export type Body = {
+  readonly doc: Doc;
+  readonly outline: Outline;
+  readonly images: Images;
+  /** The coloured code of the document, for DocView. */
+  readonly highlights?: Highlights;
+};
 
 export type ResolvedNote = { readonly id: string; readonly number: number } & (
   | { readonly kind: "text"; readonly content: readonly Inline[] }

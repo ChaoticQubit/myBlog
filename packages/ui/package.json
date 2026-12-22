@@ -5,6 +5,7 @@
   "exports": {
     "./styles/*": "./styles/*",
     "./lib/*": "./src/lib/*.ts",
+    "./admin/useSave": "./src/admin/useSave.ts",
     "./*": "./src/*.tsx"
   },
   "scripts": {
