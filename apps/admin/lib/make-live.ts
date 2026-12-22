@@ -41,7 +41,7 @@ const PLACES: Record<ItemKind, { area: string; href: string | null }> = {
   voice: { area: "Persona", href: "/persona" },
   asset: { area: "Images", href: null },
   page: { area: "Pages", href: null },
-  site: { area: "Settings", href: null },
+  site: { area: "Settings", href: "/settings" },
 };
 
 const FIELDS: Readonly<Record<string, string>> = {

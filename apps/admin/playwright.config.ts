@@ -31,7 +31,11 @@ export default defineConfig({
   reporter: [["list"]],
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
-    { name: "webkit", use: { browserName: "webkit" }, testMatch: "**/cookie-scope.e2e.ts" },
+    {
+      name: "webkit",
+      use: { browserName: "webkit" },
+      testMatch: ["**/cookie-scope.e2e.ts", "**/settings.e2e.ts"],
+    },
   ],
   use: {
     baseURL: "http://admin.localhost:4100",

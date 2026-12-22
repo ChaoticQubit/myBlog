@@ -295,7 +295,7 @@ describe.skipIf(skipReason !== "")("make it live against the database", () => {
     await superSql`update settings set value = '"not settings"'::jsonb
       where key = ${SITE_KEYS.identity}`;
     const drawn = await review();
-    expect(drawn.unreadable[0]).toMatchObject({ title: "Site settings", href: null });
+    expect(drawn.unreadable[0]).toMatchObject({ title: "Site settings", href: "/settings" });
     expect(drawn.unreadable[0]?.sentence).not.toContain("site_identity");
     expect(keys(drawn)).not.toContain("site:site");
   });
