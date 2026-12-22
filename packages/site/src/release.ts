@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type postgres from "postgres";
 import { blobsOf, type Change, type ItemProblem, itemKey, titleOf } from "./diff";
 import type { ItemKind, Snapshot } from "./kinds";
-import { liveItems, type ReaderDb, stateAfter } from "./live";
+import { liveItems, stateAfter } from "./live";
 import { parseItem } from "./parse";
 import { validateRelease } from "./validate";
 import type { OwnerDb } from "./working";
@@ -46,16 +46,23 @@ type ItemChange = {
   readonly after: string | null;
 };
 
+/** The row of a statement that always gives exactly one. */
+export function single<T>(rows: readonly T[]): T {
+  const [row] = rows;
+  assert.ok(row !== undefined && rows.length === 1, "expected exactly one row");
+  return row;
+}
+
 const lockReleases = (sql: postgres.ISql) =>
   sql`select pg_advisory_xact_lock(hashtextextended('public.apply_release', 0))`;
 
 async function record(sql: postgres.ISql, items: ItemChange[], at: Date | null) {
-  assert.ok(items.length > 0, "a release holds at least one item");
-  const [created] = await sql<{ id: ReleaseId }[]>`
-    insert into releases (run_at)
-    values (coalesce(${at?.toISOString() ?? null}::text::timestamptz, now()))
-    returning id`;
-  assert.ok(created !== undefined, "the release was not stored");
+  const created = single(
+    await sql<{ id: ReleaseId }[]>`
+      insert into releases (run_at)
+      values (coalesce(${at?.toISOString() ?? null}::text::timestamptz, now()))
+      returning id`,
+  );
   for (const { kind, id, before, after } of items) {
     await sql`insert into release_items (release_id, kind, item_id, before_hash, after_hash)
       values (${created.id}, ${kind}, ${id}, ${before}, ${after})`;
@@ -64,11 +71,30 @@ async function record(sql: postgres.ISql, items: ItemChange[], at: Date | null) 
   return created.id;
 }
 
-function problemsOf(kind: ItemKind, id: string, data: object): ItemProblem[] {
+type Parsed =
+  | { readonly ok: true; readonly item: Snapshot }
+  | { readonly ok: false; readonly problems: ItemProblem[] };
+
+function reparse(kind: ItemKind, id: string, data: object): Parsed {
   const parsed = parseItem(kind, data);
-  if (parsed.ok) return [];
+  if (parsed.ok) return { ok: true, item: { kind, id, data: parsed.data } as Snapshot };
   const title = titleOf(kind, id, data);
-  return parsed.problems.map(({ path, reason }) => ({ kind, id, title, path, reason }));
+  const problems = parsed.problems.map(({ path, reason }) => ({ kind, id, title, path, reason }));
+  return { ok: false, problems };
+}
+
+/** The picks holding what the parser returns, so nothing else a caller sent can be stored. */
+function reparsePicked(picked: readonly Change[]) {
+  const problems: ItemProblem[] = [];
+  const changes = picked.map((change): Change => {
+    if (change.after === null) return change;
+    const { kind, id, data } = change.after;
+    const result = reparse(kind, id, data);
+    if (result.ok) return { ...change, after: result.item };
+    problems.push(...result.problems);
+    return change;
+  });
+  return { changes, problems };
 }
 
 /** A résumé PDF is uploaded to its own table; only one that passed the upload check may move on. */
@@ -101,11 +127,10 @@ async function store(sql: postgres.ISql, item: Snapshot): Promise<string> {
       limit 1
       on conflict (hash) do nothing`;
   }
-  const [row] = await sql<{ hash: string }[]>`
+  const rows = await sql<{ hash: string }[]>`
     select snapshot_put(${item.kind}, ${item.id}, ${JSON.stringify(item.data)}::text::jsonb,
       ${`{${blobs.join(",")}}`}::text::text[]) as hash`;
-  assert.ok(row !== undefined, "snapshot_put returned no hash");
-  return row.hash;
+  return single(rows).hash;
 }
 
 /**
@@ -129,18 +154,16 @@ export async function release(
       const items = stale.map(({ kind, id, title }) => ({ kind, id, title }));
       return { ok: false, reason: "stale", items };
     }
-    const unparsed = picked.flatMap(({ after }) =>
-      after === null ? [] : problemsOf(after.kind, after.id, after.data),
-    );
+    const { changes, problems: unparsed } = reparsePicked(picked);
     if (unparsed.length > 0) return { ok: false, reason: "invalid", problems: unparsed };
-    const after = picked.flatMap((change) => (change.after === null ? [] : [change.after]));
+    const after = changes.flatMap((change) => (change.after === null ? [] : [change.after]));
     const problems = [
-      ...validateRelease(stateAfter(live, picked), live),
+      ...validateRelease(stateAfter(live, changes), live),
       ...(await missingBlobs(sql, after)),
     ];
     if (problems.length > 0) return { ok: false, reason: "invalid", problems };
     const items: ItemChange[] = [];
-    for (const change of picked) {
+    for (const change of changes) {
       const { kind, id } = change;
       const before = change.before?.hash ?? null;
       const next = change.after === null ? null : await store(sql, change.after);
@@ -181,9 +204,10 @@ export async function rollback(db: OwnerDb, to: ReleaseId): Promise<RolledBack> 
       left join snapshots s on s.hash = m.after
       order by m.kind, m.item_id`;
     if (rows.length === 0) return { ok: false, reason: "unchanged" };
-    const problems = rows.flatMap(({ kind, id, data }) =>
-      data === null ? [] : problemsOf(kind, id, data),
-    );
+    const problems = rows.flatMap(({ kind, id, data }) => {
+      const result = data === null ? null : reparse(kind, id, data);
+      return result === null || result.ok ? [] : result.problems;
+    });
     if (problems.length > 0) return { ok: false, reason: "unreadable", problems };
     return { ok: true, id: await record(sql, [...rows], null) };
   }) as Promise<RolledBack>;
@@ -214,7 +238,7 @@ function summaryOf({
  * The newest releases first: applied ones in the order they went live, a waiting or refused one
  * by the time it was made.
  */
-export async function listReleases(db: ReaderDb, limit: number): Promise<ReleaseSummary[]> {
+export async function listReleases(db: OwnerDb, limit: number): Promise<ReleaseSummary[]> {
   assert.ok(
     Number.isInteger(limit) && limit >= 1 && limit <= MAX_LISTED,
     `the limit must be a whole number from 1 to ${MAX_LISTED}`,

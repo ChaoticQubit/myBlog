@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Change, Live } from "./diff";
 import { stateAfter } from "./live";
+import { single } from "./release";
 import { encodeSite, loadSite, SiteDataError } from "./site-data";
 
 const shelf = (id: string, title: string) =>
@@ -36,6 +37,14 @@ describe("stateAfter", () => {
     expect(() => stateAfter(current, [edit, edit])).toThrow("picked twice");
     expect(() => stateAfter(current, [change("c", null, null)])).toThrow("changes nothing");
     expect(() => stateAfter(current, [change("c", null, shelf("d", "D"))])).toThrow("another item");
+  });
+});
+
+describe("single", () => {
+  test("returns the one row a statement gives, and throws on any other number", () => {
+    expect(single(["a"])).toBe("a");
+    expect(() => single([])).toThrow("exactly one row");
+    expect(() => single(["a", "b"])).toThrow("exactly one row");
   });
 });
 

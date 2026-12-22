@@ -313,6 +313,30 @@ describe.skipIf(skipReason !== "")("publishing against the live database", () =>
       ]);
     });
 
+    test("waits for a scheduled release that is being applied, then judges against it", async () => {
+      await publish([...base, project("p", "tool")]);
+      const at = new Date("2999-01-01");
+      const removal = idOf(await release(owner, await changesTo(base), at));
+      const link = await changesTo([...base, project("p", "tool"), pointing("u", "tool")]);
+      let linking: Promise<Released> | undefined;
+      await superSql.begin(async (sql) => {
+        await sql`select apply_release(${removal})`;
+        linking = release(owner, link, null);
+        await waiting(1);
+      });
+      expect(await linking).toMatchObject({ ok: false, reason: "invalid" });
+    });
+
+    test("stores what the parser returns, not what the pick carried", async () => {
+      const features = { ...DEFAULT_FEATURES, private: "do not publish" };
+      const sent = { ...site, data: { ...site.data, features } } as Snapshot;
+      idOf(await release(owner, await changesTo([sent, profile]), null));
+      expect(await liveNow()).toEqual(shown(base));
+      const [stored] = await superSql`select count(*)::int as n from public_items
+        where data -> 'features' ? 'private'`;
+      expect(stored?.n).toBe(0);
+    });
+
     test("keeps a scheduled release out of sight", async () => {
       await publish(base);
       const at = new Date("2999-01-01T10:00:00.000Z");
@@ -497,6 +521,10 @@ describe.skipIf(skipReason !== "")("publishing against the live database", () =>
       await writeSiteData(web, path);
       expect(loadSite(path)).toEqual({ ...data, release: restored });
       expect(readdirSync(folder).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    });
+
+    test("throws when it is given no path", async () => {
+      await expect(writeSiteData(web, "")).rejects.toThrow("path is empty");
     });
 
     test("records no release, and holds nothing, before the first one", async () => {
