@@ -3,13 +3,24 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./render": "./src/render.tsx",
     "./*": "./src/*.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "shiki": "4.6.1"
+  },
+  "peerDependencies": {
+    "react": "19.3.1"
+  },
   "devDependencies": {
     "@myblog/content": "workspace:*",
-    "@types/bun": "1.4.5"
+    "@types/bun": "1.4.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

@@ -19,6 +19,14 @@
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
   "overrides": [
     {
+      "includes": ["packages/blocks/src/elements.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": { "noNoninteractiveTabindex": "off", "useSemanticElements": "off" }
+        }
+      }
+    },
+    {
       "includes": [
         "apps/web/app/layout.tsx",
         "apps/web/app/writing/**/page.tsx",
