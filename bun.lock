@@ -120,8 +120,13 @@
         "@myblog/db": "workspace:*",
       },
       "devDependencies": {
+        "@myblog/content": "workspace:*",
         "@types/bun": "1.4.5",
+        "@types/react": "19.3.4",
+        "@types/react-dom": "19.3.0",
         "postgres": "4.3.0",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
       },
     },
     "packages/ui": {
