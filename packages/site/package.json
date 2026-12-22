@@ -1,0 +1,17 @@
+{
+  "name": "@myblog/site",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@myblog/blocks": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5"
+  }
+}

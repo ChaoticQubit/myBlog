@@ -103,6 +103,15 @@
         "@types/bun": "1.4.5",
       },
     },
+    "packages/site": {
+      "name": "@myblog/site",
+      "dependencies": {
+        "@myblog/blocks": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.5",
+      },
+    },
     "packages/ui": {
       "name": "@myblog/ui",
       "devDependencies": {
@@ -272,6 +281,8 @@
     "@myblog/persona": ["@myblog/persona@workspace:packages/persona"],
 
     "@myblog/search": ["@myblog/search@workspace:packages/search"],
+
+    "@myblog/site": ["@myblog/site@workspace:packages/site"],
 
     "@myblog/ui": ["@myblog/ui@workspace:packages/ui"],
 
