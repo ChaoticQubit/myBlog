@@ -36,12 +36,9 @@ test.afterAll(clear);
  * Ships only this spec's entries, plus what a very first release cannot do without.
  */
 async function keepOwnPicked(drawer: Locator, leftOut: string[] = []): Promise<void> {
-  await expect(drawer.getByRole("list", { name: "Changes waiting" })).toBeVisible();
+  await expect(drawer.locator(".adm-boxed")).toBeVisible();
   const first = await drawer.getByText("This is the first time").isVisible();
-  for (const row of await drawer
-    .getByRole("list", { name: "Changes waiting" })
-    .locator("li")
-    .all()) {
+  for (const row of await drawer.locator(".adm-boxed").locator("li").all()) {
     const text = await row.innerText();
     const mine = text.includes(PREFIX) && !text.includes("Removed") && !text.includes("private");
     const needed = first && /Profile|Site settings/.test(text);
@@ -51,14 +48,14 @@ async function keepOwnPicked(drawer: Locator, leftOut: string[] = []): Promise<v
 }
 
 async function openDrawer(page: Page): Promise<Locator> {
-  await page.locator("a.adm-live").click();
+  await page.locator('.adm-actions a[href="/live"]').click();
   const drawer = page.locator("dialog.adm-drawer[open]");
   await expect(drawer).toBeVisible();
   return drawer;
 }
 
 async function waitingNumber(page: Page): Promise<number> {
-  const shown = page.locator("a.adm-live b");
+  const shown = page.locator('.adm-actions a[href="/live"] b');
   return (await shown.count()) === 0 ? 0 : Number(await shown.innerText());
 }
 
@@ -71,7 +68,7 @@ test("reviews, leaves one out, makes the rest live and goes back", async ({ page
   await expect(drawer.getByText("live now.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
-  await expect(page.locator("a.adm-live")).toBeFocused();
+  await expect(page.locator('.adm-actions a[href="/live"]')).toBeFocused();
 
   await books(SECOND, HELD);
   await page.reload();

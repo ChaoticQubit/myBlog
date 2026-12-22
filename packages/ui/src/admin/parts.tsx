@@ -361,6 +361,21 @@ export function Switch({
   );
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex="0"]';
+
+function keepInside(event: KeyboardEvent<HTMLDialogElement>): void {
+  if (event.key !== "Tab") return;
+  const inside = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  const first = inside[0];
+  const last = inside.at(-1);
+  if (!first || !last) return;
+  const at = inside.indexOf(document.activeElement as HTMLElement);
+  event.preventDefault();
+  const step = event.shiftKey ? -1 : 1;
+  const next = at === -1 ? (event.shiftKey ? last : first) : inside.at((at + step) % inside.length);
+  next?.focus();
+}
+
 /**
  * A panel from the right. The native modal dialog holds focus inside, closes on Escape and
  * gives focus back to what opened it. `onClose` reports a close the parent did not ask for.
@@ -391,6 +406,7 @@ export function Drawer({
       ref={dialog}
       className="adm-drawer"
       aria-labelledby={id}
+      onKeyDown={keepInside}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

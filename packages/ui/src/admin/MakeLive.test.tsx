@@ -60,6 +60,11 @@ describe("the review", () => {
     expect(html).toContain("These 3 changes go to your public site.");
   });
 
+  test("links to the earlier versions only where they are on another page", () => {
+    expect(drawn({ onClose: nothing })).toContain('href="/live#earlier"');
+    expect(drawn()).not.toContain('href="/live#earlier"');
+  });
+
   test("counts only what is still picked and refuses to send nothing", () => {
     expect(drawn({ left: new Set(["shelf:1"]) })).toContain("These 2 changes go");
     const none = drawn({ left: new Set(["shelf:1", "article:2", "fact:3"]) });

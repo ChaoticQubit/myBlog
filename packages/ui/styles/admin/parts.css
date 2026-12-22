@@ -187,7 +187,7 @@
   background: color-mix(in srgb, var(--adm-hue) 15%, transparent);
 }
 
-.admin button.adm-btn {
+.admin :is(button, a).adm-btn {
   display: inline-flex;
   gap: var(--adm-space-2);
   align-items: center;
@@ -199,6 +199,7 @@
   font-weight: 600;
   white-space: nowrap;
   color: var(--adm-ink);
+  text-decoration: none;
   background: var(--adm-card);
   border: 1px solid var(--adm-line);
   border-radius: var(--adm-radius-control);
@@ -209,35 +210,35 @@
     border-color 0.12s;
 }
 
-.admin button.adm-btn:hover {
+.admin :is(button, a).adm-btn:hover {
   background: var(--adm-sunk);
   border-color: var(--adm-prev);
 }
 
-.admin button.adm-btn:active {
+.admin :is(button, a).adm-btn:active {
   transform: scale(0.98);
 }
 
-.admin button.adm-btn[data-kind="primary"] {
+.admin :is(button, a).adm-btn[data-kind="primary"] {
   color: var(--adm-bg);
   background: var(--adm-ink);
   border-color: var(--adm-ink);
 }
 
-.admin button.adm-btn[data-kind="primary"]:hover {
+.admin :is(button, a).adm-btn[data-kind="primary"]:hover {
   opacity: 0.88;
 }
 
-.admin button.adm-btn[data-kind="ghost"] {
+.admin :is(button, a).adm-btn[data-kind="ghost"] {
   background: none;
   border-color: transparent;
 }
 
-.admin button.adm-btn[data-kind="ghost"]:hover {
+.admin :is(button, a).adm-btn[data-kind="ghost"]:hover {
   background: var(--adm-sunk);
 }
 
-.admin button.adm-btn:disabled {
+.admin :is(button, a).adm-btn:disabled {
   cursor: default;
   opacity: 0.42;
   transform: none;
@@ -614,7 +615,7 @@
 }
 
 @media (max-width: 820px) {
-  .admin button.adm-btn,
+  .admin :is(button, a).adm-btn,
   .admin .adm-seg button {
     min-height: 2.75rem;
   }

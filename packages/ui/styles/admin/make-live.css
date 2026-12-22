@@ -1,0 +1,147 @@
+.admin .adm-uncounted {
+  font-weight: 400;
+}
+
+.admin .adm-stack {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+
+.admin .adm-live-page {
+  max-width: 47.5rem;
+}
+
+.admin .adm-live-page > p,
+.admin .adm-live-page > .adm-boxed,
+.admin .adm-live-page > .adm-issues,
+.admin .adm-live-page > .adm-sheet {
+  margin-block: 0 var(--adm-space-4);
+}
+
+.admin .adm-live-page > [id="earlier"] {
+  margin-block-start: var(--adm-space-6);
+}
+
+.admin .adm-live-page .adm-boxed {
+  background: var(--adm-card);
+}
+
+.admin .adm-notice {
+  margin: 0;
+  font-weight: 600;
+}
+
+.admin .adm-notice:empty {
+  position: absolute;
+}
+
+.admin .adm-rows input,
+.admin .adm-confirm input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--adm-ink);
+}
+
+.admin .adm-warning {
+  font-weight: 600;
+  color: var(--adm-warn);
+}
+
+.admin .adm-issues {
+  padding: var(--adm-space-3) var(--adm-space-4);
+  background: var(--adm-warn-bg);
+  border-radius: 0.75rem;
+}
+
+.admin .adm-issues p {
+  margin: 0 0 var(--adm-space-2);
+  font-weight: 600;
+}
+
+.admin .adm-issues ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.admin .adm-issues li + li {
+  margin-block-start: var(--adm-space-2);
+}
+
+.admin .adm-issues li > a,
+.admin .adm-issues li > strong {
+  font-weight: 600;
+  color: inherit;
+}
+
+.admin .adm-issues li > span {
+  display: block;
+  font-size: var(--adm-text-small);
+}
+
+.admin .adm-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin .adm-steps li {
+  display: flex;
+  gap: 0.8125rem;
+  align-items: center;
+  padding: 0.6875rem 0;
+  font-weight: 500;
+  color: var(--adm-muted);
+}
+
+.admin .adm-steps li::before {
+  content: "";
+  box-sizing: content-box;
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid var(--adm-line);
+  border-radius: 50%;
+}
+
+.admin .adm-steps li[data-done] {
+  color: var(--adm-ink);
+}
+
+.admin .adm-steps li[data-done]::before {
+  background: var(--adm-good);
+  border-color: var(--adm-good);
+}
+
+.admin .adm-confirm {
+  display: flex;
+  gap: var(--adm-space-3);
+  align-items: center;
+  margin: var(--adm-space-4) 0 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin .adm-doing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  align-items: center;
+  margin-block-start: var(--adm-space-4);
+}
+
+.admin .adm-drawer .adm-doing {
+  margin-block-start: auto;
+}
+
+@media (max-width: 820px) {
+  .admin a.adm-btn {
+    min-height: 2.75rem;
+  }
+}

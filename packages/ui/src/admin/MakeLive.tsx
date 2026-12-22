@@ -1,16 +1,9 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { invariant } from "../lib/invariant";
+import { Button, Drawer, Empty, PageHead, Row, Rows, Sheet, SheetHead, Tag } from "./parts";
 import { leavesPage, postSave, type SaveRequest } from "./useSave";
 
 export type Happened = "new" | "edited" | "removed" | "switched" | "private";
@@ -107,7 +100,7 @@ export function LiveCount({ count }: { count: number | null }) {
   return (
     <>
       Make it live <b>{count}</b>
-      <span className="adm-sr"> changes waiting</span>
+      <span className="adm-hidden"> changes waiting</span>
     </>
   );
 }
@@ -195,11 +188,10 @@ export function ReviewView({
       <p className="adm-notice" role="status">
         {notice}
       </p>
-      {changes.length === 0 && review.blockers.length > 0 ? null : (
-        <p className="adm-lead">{changes.length === 0 ? nothing : lead(picked)}</p>
-      )}
+      {changes.length > 0 ? <p className="adm-mut">{lead(picked)}</p> : null}
+      {changes.length === 0 && review.blockers.length === 0 ? <Empty>{nothing}</Empty> : null}
       {review.everReleased || changes.length === 0 ? null : (
-        <p className="adm-lead">
+        <p className="adm-mut">
           This is the first time, so what you pick here becomes your public site.
         </p>
       )}
@@ -216,30 +208,46 @@ export function ReviewView({
         />
       )}
       {changes.length === 0 ? null : (
-        <ul className="adm-changes" aria-label="Changes waiting">
-          {changes.map((change) => (
-            <li key={change.key} data-urgent={change.urgent || undefined}>
-              <label>
+        <Rows boxed>
+          {changes.map((change) => {
+            const id = `adm-pick-${change.key}`;
+            return (
+              <Row
+                key={change.key}
+                title={
+                  <>
+                    <label htmlFor={id}>{change.title}</label>
+                    {change.urgent ? (
+                      <>
+                        {" "}
+                        <Tag state="edited">Urgent</Tag>
+                      </>
+                    ) : null}
+                  </>
+                }
+                note={
+                  <>
+                    {HAPPENED[change.happened]} {change.area}
+                    {change.detail ? (
+                      <>
+                        <br />
+                        {change.detail}
+                      </>
+                    ) : null}
+                  </>
+                }
+              >
                 <input
                   type="checkbox"
+                  id={id}
                   checked={!left.has(change.key)}
                   disabled={sending}
                   onChange={() => onToggle(change.key)}
                 />
-                <span>
-                  <span className="adm-what">
-                    {change.title}
-                    {change.urgent ? <em className="adm-tag adm-waiting">Urgent</em> : null}
-                  </span>
-                  <span className="adm-how">
-                    {HAPPENED[change.happened]} {change.area}
-                  </span>
-                  {change.detail ? <span className="adm-how">{change.detail}</span> : null}
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
+              </Row>
+            );
+          })}
+        </Rows>
       )}
       <Issues
         lead="These cannot be read, so your public site keeps what it has for them:"
@@ -247,23 +255,20 @@ export function ReviewView({
       />
       <div className="adm-doing">
         {changes.length === 0 ? null : (
-          <button
-            type="button"
-            className="adm-btn adm-primary"
-            disabled={sending || picked === 0}
-            onClick={onShip}
-          >
+          <Button kind="primary" disabled={sending || picked === 0} onClick={onShip}>
             {sending ? "Making it live" : "Make it live"}
-          </button>
+          </Button>
         )}
         {onClose ? (
-          <button type="button" className="adm-btn adm-quiet" onClick={onClose}>
+          <Button kind="ghost" onClick={onClose}>
             {changes.length === 0 ? "Close" : "Not yet"}
-          </button>
+          </Button>
         ) : null}
-        <a className="adm-btn adm-quiet" href="/live#earlier">
-          Earlier versions
-        </a>
+        {onClose ? (
+          <a className="adm-btn" data-kind="ghost" href="/live#earlier">
+            Earlier versions
+          </a>
+        ) : null}
       </div>
     </>
   );
@@ -295,27 +300,27 @@ export function DoneView({
         {steps.map(([step, done]) => (
           <li key={step} data-done={done || undefined}>
             {step}
-            <span className="adm-sr">{done ? ", done" : ", not done"}</span>
+            <span className="adm-hidden">{done ? ", done" : ", not done"}</span>
           </li>
         ))}
       </ul>
-      <p className="adm-lead">
+      <p className="adm-mut">
         {counted(shipped.count, "change")} {one ? "is" : "are"} live now.
       </p>
-      <p className="adm-lead">{REBUILT[shipped.rebuild]}</p>
+      <p className="adm-mut">{REBUILT[shipped.rebuild]}</p>
       {shipped.search === "behind" ? (
         <div className="adm-issues">
           <p>Search is still catching up, so it may miss the newest words.</p>
-          <button type="button" className="adm-btn" disabled={retrying} onClick={onRetry}>
+          <Button disabled={retrying} onClick={onRetry}>
             {retrying ? "Trying" : "Try search again"}
-          </button>
+          </Button>
         </div>
       ) : null}
       <div className="adm-doing">
         {onClose ? (
-          <button type="button" className="adm-btn adm-primary" onClick={onClose}>
+          <Button kind="primary" onClick={onClose}>
             Done
-          </button>
+          </Button>
         ) : null}
         {previous === null ? null : (
           <a className="adm-btn" href={`/live?back=${previous}`}>
@@ -349,7 +354,7 @@ export function BackView({
       <p className="adm-notice" role="status">
         {notice}
       </p>
-      <p className="adm-lead">
+      <p className="adm-mut">
         Your public site goes back to how it was on <When iso={plan.when} />. What you have here is
         not changed.
       </p>
@@ -364,23 +369,30 @@ export function BackView({
         const lines = plan.lines.filter((line) => line.effect === effect);
         if (lines.length === 0) return null;
         return (
-          <section key={effect}>
-            <h2>{heading}</h2>
-            <ul className="adm-changes">
+          <Sheet key={effect}>
+            <SheetHead title={heading} />
+            <Rows>
               {lines.map((line) => (
-                <li key={line.key}>
-                  <span>
-                    <span className="adm-what">{line.title}</span>
-                    <span className="adm-how">{line.area}</span>
-                    {line.detail ? <span className="adm-how">{line.detail}</span> : null}
-                  </span>
-                  {line.mark === null ? null : (
-                    <span className="adm-tag adm-waiting">{MARKS[line.mark]}</span>
-                  )}
-                </li>
+                <Row
+                  key={line.key}
+                  title={line.title}
+                  note={
+                    <>
+                      {line.area}
+                      {line.detail ? (
+                        <>
+                          <br />
+                          {line.detail}
+                        </>
+                      ) : null}
+                    </>
+                  }
+                >
+                  {line.mark === null ? null : <Tag state="edited">{MARKS[line.mark]}</Tag>}
+                </Row>
               ))}
-            </ul>
-          </section>
+            </Rows>
+          </Sheet>
         );
       })}
       {open ? (
@@ -395,15 +407,10 @@ export function BackView({
             <span>Yes, change my public site back to this version.</span>
           </label>
           <div className="adm-doing">
-            <button
-              type="button"
-              className="adm-btn adm-primary"
-              disabled={!confirmed || sending}
-              onClick={onBack}
-            >
+            <Button kind="primary" disabled={!confirmed || sending} onClick={onBack}>
               {sending ? "Going back" : "Go back to this version"}
-            </button>
-            <a className="adm-btn adm-quiet" href="/live">
+            </Button>
+            <a className="adm-btn" data-kind="ghost" href="/live">
               Not now
             </a>
           </div>
@@ -421,10 +428,10 @@ export function BackView({
 
 export function HistoryView({ releases }: { releases: readonly Past[] }) {
   if (releases.length === 0) {
-    return <p>No versions yet. Each time you make changes live, it is listed here.</p>;
+    return <Empty>No versions yet. Each time you make changes live, it is listed here.</Empty>;
   }
   return (
-    <ol className="adm-changes">
+    <Rows>
       {releases.map((past) => {
         const more = past.changes.length - NAMED_IN_HISTORY;
         const named = past.changes
@@ -432,29 +439,30 @@ export function HistoryView({ releases }: { releases: readonly Past[] }) {
           .map((change) => `${change.title} (${PAST_WORDS[change.happened]})`)
           .join(", ");
         return (
-          <li key={past.id}>
-            <span>
-              <span className="adm-what">
-                <When iso={past.when} />
-              </span>
-              <span className="adm-how">{counted(past.changes.length, "change")}</span>
-              <span className="adm-how">
+          <Row
+            key={past.id}
+            title={<When iso={past.when} />}
+            note={
+              <>
+                {counted(past.changes.length, "change")}
+                <br />
                 {named}
                 {more > 0 ? ` and ${more} more` : ""}
-              </span>
-            </span>
-            {past.state === "live" ? <span className="adm-tag adm-on">Live now</span> : null}
-            {past.state === "waiting" ? <span className="adm-tag adm-waiting">Waiting</span> : null}
-            {past.state === "refused" ? <span className="adm-tag">Did not go live</span> : null}
+              </>
+            }
+          >
+            {past.state === "live" ? <Tag state="live">Live now</Tag> : null}
+            {past.state === "waiting" ? <Tag state="not-live">Waiting</Tag> : null}
+            {past.state === "refused" ? <Tag state="off">Did not go live</Tag> : null}
             {past.state === "earlier" ? (
               <a className="adm-btn" href={`/live?back=${past.id}`}>
                 Go back to this version
               </a>
             ) : null}
-          </li>
+          </Row>
         );
       })}
-    </ol>
+    </Rows>
   );
 }
 
@@ -553,9 +561,7 @@ function CatchUp() {
   return (
     <p role="status">
       Search is still catching up with what is live.{" "}
-      <button
-        type="button"
-        className="adm-btn"
+      <Button
         disabled={search.sending}
         onClick={async () => {
           const outcome = await search.send({});
@@ -563,7 +569,7 @@ function CatchUp() {
         }}
       >
         {search.sending ? "Trying" : "Try search again"}
-      </button>
+      </Button>
     </p>
   );
 }
@@ -698,7 +704,7 @@ export function LiveScreen(screen: Screen) {
   if (screen.view === "back") {
     content = (
       <>
-        <h1>Go back to an earlier version</h1>
+        <PageHead title="Go back to an earlier version" />
         {screen.plan === null ? (
           <p role="alert">
             That version cannot be read or gone back to. <a href="/live">Back to your changes</a>
@@ -711,33 +717,22 @@ export function LiveScreen(screen: Screen) {
   } else {
     content = (
       <>
-        <h1>Make it live</h1>
+        <PageHead title="Make it live" />
         <ReviewFlow initial={screen.review} />
-        <h2 id="earlier">Earlier versions</h2>
-        {screen.releases === null ? (
-          <p role="alert">{UNREAD}</p>
-        ) : (
-          <HistoryView releases={screen.releases} />
-        )}
+        <div id="earlier">
+          <Sheet>
+            <SheetHead title="Earlier versions" />
+            {screen.releases === null ? (
+              <p role="alert">{UNREAD}</p>
+            ) : (
+              <HistoryView releases={screen.releases} />
+            )}
+          </Sheet>
+        </div>
       </>
     );
   }
   return <div className="adm-live-page">{content}</div>;
-}
-
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex="0"]';
-
-function keepInside(event: KeyboardEvent<HTMLDialogElement>): void {
-  if (event.key !== "Tab") return;
-  const inside = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
-  const first = inside[0];
-  const last = inside.at(-1);
-  if (!first || !last) return;
-  const at = inside.indexOf(document.activeElement as HTMLElement);
-  event.preventDefault();
-  const step = event.shiftKey ? -1 : 1;
-  const next = at === -1 ? (event.shiftKey ? last : first) : inside.at((at + step) % inside.length);
-  next?.focus();
 }
 
 /**
@@ -749,21 +744,20 @@ export function LiveButton({ count }: { count: number | null }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("Make it live");
   const link = useRef<HTMLAnchorElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const wasOpen = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    dialog.current?.showModal();
-    heading.current?.focus();
+    if (wasOpen.current && !open) link.current?.focus();
+    wasOpen.current = open;
   }, [open]);
 
-  const close = () => dialog.current?.close();
+  const close = () => setOpen(false);
   return (
     <>
       <a
         ref={link}
-        className="adm-live"
+        className="adm-btn"
+        data-kind="primary"
         href="/live"
         onClick={(event: MouseEvent<HTMLAnchorElement>) => {
           if (pathname === "/live" || !leavesPage(event.nativeEvent)) return;
@@ -774,28 +768,16 @@ export function LiveButton({ count }: { count: number | null }) {
       >
         <LiveCount count={count} />
       </a>
-      {open ? (
-        <dialog
-          ref={dialog}
-          className="adm-drawer"
-          aria-labelledby="adm-drawer-title"
-          onKeyDown={keepInside}
-          onClose={() => {
-            setOpen(false);
-            link.current?.focus();
-          }}
-        >
-          <h2 id="adm-drawer-title" ref={heading} tabIndex={-1}>
-            {title}
-          </h2>
+      <Drawer open={open} title={title} onClose={close}>
+        {open ? (
           <ReviewFlow
             onClose={close}
             onShipped={(rebuild) =>
               setTitle(rebuild === "requested" ? "Your site is updated" : "Your changes are live")
             }
           />
-        </dialog>
-      ) : null}
+        ) : null}
+      </Drawer>
     </>
   );
 }
