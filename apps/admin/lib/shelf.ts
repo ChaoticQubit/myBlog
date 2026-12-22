@@ -12,8 +12,8 @@ import { appendShelfSnapshot } from "./essays.ts";
 import { cleanText, MAX_POSITION } from "./github-sync.ts";
 
 export const MAX_TITLE = 300;
-export const MAX_CREATOR = 200;
-export const MAX_NOTE = 1000;
+export const MAX_CREATOR = 300;
+export const MAX_NOTE = 2000;
 export const MAX_URL = 2000;
 
 export type MediaRow = {
@@ -70,13 +70,15 @@ function validDate(value: unknown): { ok: true; date: string | null } | { ok: fa
   return { ok: true, date: text };
 }
 
-function httpsUrl(value: unknown): { ok: true; url: string | null } | { ok: false } {
+function httpsUrl(value: unknown): { ok: true; url: string | null } | { ok: false; long?: true } {
   if (typeof value !== "string" || value.trim() === "") return { ok: true, url: null };
   const text = value.replace(/^ +| +$/g, "");
-  if (text.length > MAX_URL || FORBIDDEN_LINK_CHARS.test(text)) return { ok: false };
+  if (text.length > MAX_URL) return { ok: false, long: true };
+  if (FORBIDDEN_LINK_CHARS.test(text)) return { ok: false };
   try {
     const parsed = new URL(text);
-    if (parsed.protocol !== "https:" || parsed.href.length > MAX_URL) return { ok: false };
+    if (parsed.protocol !== "https:") return { ok: false };
+    if (parsed.href.length > MAX_URL) return { ok: false, long: true };
     if (FORBIDDEN_LINK_CHARS.test(parsed.href)) return { ok: false };
     return { ok: true, url: parsed.href };
   } catch {
@@ -130,8 +132,17 @@ function parseFields(
   if (typeof kind !== "string" || !(SHELF_KINDS as readonly string[]).includes(kind)) {
     report("kind", "kind must be book, film or game");
   }
-  const title = cleanText(input.title, MAX_TITLE);
+  const flat = (path: string, word: string, value: unknown, max: number): string | null => {
+    const text = cleanText(value, Number.POSITIVE_INFINITY);
+    if (text !== null && text.length > max) {
+      report(path, `the ${word} can be at most ${max} characters`);
+    }
+    return text;
+  };
+  const title = flat("title", "title", input.title, MAX_TITLE);
   if (title === null) report("title", "a title is required");
+  const creator = flat("creator", "maker", input.creator, MAX_CREATOR);
+  const note = flat("note", "note", input.note, MAX_NOTE);
   const position =
     typeof input.position === "string" && POSITION_PATTERN.test(input.position)
       ? Number(input.position)
@@ -140,7 +151,10 @@ function parseFields(
     report("position", `position must be 0 to ${MAX_POSITION}`);
   }
   const url = httpsUrl(input.url);
-  if (!url.ok) report("url", "the link must be a https URL");
+  if (!url.ok) {
+    const tooLong = `the link can be at most ${MAX_URL} characters`;
+    report("url", url.long ? tooLong : "the link must be a https URL");
+  }
   const started = validDate(input.startedOn);
   const finished = validDate(input.finishedOn);
   if (!started.ok) report("startedOn", "dates must be YYYY-MM-DD");
@@ -158,9 +172,9 @@ function parseFields(
     value: {
       kind: kind as ShelfKind,
       title,
-      creator: cleanText(input.creator, MAX_CREATOR),
+      creator,
       url: url.url,
-      note: cleanText(input.note, MAX_NOTE),
+      note,
       startedOn: started.date,
       finishedOn: finished.date,
       position,
@@ -416,7 +430,7 @@ async function store(
       ? await tx<{ id: string; version: string }[]>`insert into media_entries
           (kind, title, creator, url, note, started_on, finished_on, position, private)
           values (${v.kind}, ${v.title}, ${v.creator}, ${v.url}, ${v.note}, ${v.startedOn},
-            ${v.finishedOn}, ${v.position}, true)
+            ${v.finishedOn}, ${v.position}, ${v.hidden})
           returning id::text as id, updated_at::text as version`
       : await tx<{ id: string; version: string }[]>`update media_entries
           set kind = ${v.kind}, title = ${v.title}, creator = ${v.creator}, url = ${v.url},
@@ -433,7 +447,7 @@ async function store(
   await audit(tx, "media.save", Number(written.id), {
     kind: v.kind,
     position: v.position,
-    hidden: request.id === null || v.hidden,
+    hidden: v.hidden,
   });
   return { status: "saved", version: written.version, value: { id: written.id } };
 }

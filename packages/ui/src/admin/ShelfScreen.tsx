@@ -115,12 +115,17 @@ export function visitorsLine({
   state,
   hidden,
   saved,
+  kept,
 }: {
   state: ItemTag | undefined;
   hidden: boolean;
   saved: boolean;
+  kept?: boolean;
 }): string {
-  if (state === undefined) return "Visitors cannot see this. New entries start hidden.";
+  if (kept !== undefined && kept !== hidden) {
+    return `Not saved yet. ${visitorsLine({ state, hidden: kept, saved: true })}`;
+  }
+  if (state === undefined && hidden) return "Visitors cannot see this. New entries start hidden.";
   if (!hidden) {
     return state === "live" && saved
       ? "Visitors can see this."
@@ -182,7 +187,7 @@ function SaveBlock({ saving, unstored }: { saving: Saving; unstored: boolean }) 
 
 type Removal = "no" | "asked" | "going";
 
-function EntryForm({
+export function EntryForm({
   url,
   entry,
   kind,
@@ -322,6 +327,7 @@ function EntryForm({
     state: unstored ? undefined : (entry?.state ?? "unknown"),
     hidden: value.hidden,
     saved: status === "saved",
+    kept: status === "failed" || status === "conflict" ? (entry?.fields.hidden ?? true) : undefined,
   });
   const movable = !unstored && status === "saved" && !moving && removal === "no";
 
@@ -335,9 +341,10 @@ function EntryForm({
         />
       </div>
       <div className="adm-shelf-fields">
-        <TextField label="Title" maxLength={300} required {...field("title")} />
+        <TextField label="Title" required {...field("title")} />
         {problem("title")}
-        <TextField label="Author, director or studio" maxLength={200} {...field("creator")} />
+        <TextField label="Author, director or studio" {...field("creator")} />
+        {problem("creator")}
         <SelectField
           label="Kind"
           options={SHELF_KINDS.map((each) => ({ value: each, label: WORDS[each].one }))}
@@ -358,15 +365,9 @@ function EntryForm({
         {problem("startedOn")}
         <TextField label="Finished on" type="date" {...field("finishedOn")} />
         {problem("finishedOn")}
-        <TextField
-          label="Link"
-          type="url"
-          placeholder="https://"
-          maxLength={2000}
-          {...field("url")}
-        />
+        <TextField label="Link" type="url" placeholder="https://" {...field("url")} />
         {problem("url")}
-        <TextField label="Note" maxLength={1000} {...field("note")} />
+        <TextField label="Note" {...field("note")} />
         {problem("note")}
         <TextField label="Order" type="number" min={0} max={9999} {...field("position")} />
         {problem("position")}
@@ -392,7 +393,6 @@ function EntryForm({
           <Switch
             label="Show to visitors"
             checked={!value.hidden}
-            disabled={unstored}
             onChange={(shown) => edit({ ...value, hidden: !shown })}
           />
           <span>

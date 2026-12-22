@@ -170,9 +170,8 @@ describe("parseMedia", () => {
     expect(reason({ id: "0" })).toContain("unknown");
   });
 
-  test("a long title is cut to the database bound", () => {
-    const result = parseMedia({ ...GOOD, title: "a".repeat(400) });
-    expect(result.ok && result.value.title.length).toBe(300);
+  test("a long title is refused, never cut", () => {
+    expect(reason({ title: "a".repeat(301) })).toBe("the title can be at most 300 characters");
   });
 });
 
@@ -517,6 +516,50 @@ describe("parseShelfRequest", () => {
     expect(parseShelfRequest({ ...SENT, position: "" })).toMatchObject({
       problems: [{ reason: "Order must be 0 to 9999." }],
     });
+  });
+
+  test("keeps text as long as the public site can show", () => {
+    const sent = {
+      ...SENT,
+      title: "t".repeat(300),
+      creator: "c".repeat(300),
+      note: "n".repeat(2000),
+      url: `https://example.com/${"u".repeat(1980)}`,
+    };
+    expect(parseShelfRequest(sent)).toMatchObject({
+      data: {
+        fields: { title: sent.title, creator: sent.creator, note: sent.note, url: sent.url },
+      },
+    });
+  });
+
+  test("refuses a text that is too long at its field, naming the limit", () => {
+    const refused = (over: object) => {
+      const parsed = parseShelfRequest({ ...SENT, ...over });
+      return parsed.ok ? [] : parsed.problems;
+    };
+    for (const [path, value, words] of [
+      ["title", "t".repeat(301), "The title can be at most 300 characters."],
+      ["creator", "c".repeat(301), "The maker can be at most 300 characters."],
+      ["note", "n".repeat(2001), "The note can be at most 2000 characters."],
+      [
+        "url",
+        `https://example.com/${"u".repeat(1981)}`,
+        "The link can be at most 2000 characters.",
+      ],
+      [
+        "url",
+        `https://example.com/${"\u00e9".repeat(400)}`,
+        "The link can be at most 2000 characters.",
+      ],
+    ] as const) {
+      expect(refused({ [path]: value })).toEqual([{ path, reason: words }]);
+    }
+  });
+
+  test("counts length as the public parser does, so an emoji counts twice", () => {
+    expect(problemsOf({ ...SENT, title: "\u{1F600}".repeat(150) })).toEqual([]);
+    expect(problemsOf({ ...SENT, title: "\u{1F600}".repeat(151) })).toEqual(["title"]);
   });
 
   test("accepts only the known operations with real entry ids", () => {
