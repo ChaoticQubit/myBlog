@@ -62,6 +62,20 @@ export const SECTIONS: readonly Section[] = [
       "Upload the PDF résumé and choose which version is public. Shows on the public Résumé page.",
   },
   {
+    slug: "design",
+    group: "Site",
+    icon: "design",
+    label: "Design",
+    description: "The template, its accent colour and whether the site opens dark or light.",
+  },
+  {
+    slug: "settings",
+    group: "Site",
+    icon: "settings",
+    label: "Settings",
+    description: "What the site shows, and its name, address and language.",
+  },
+  {
     slug: "unfinished",
     group: "Content",
     icon: "notes",

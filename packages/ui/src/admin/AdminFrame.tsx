@@ -14,6 +14,9 @@ const ICONS = {
   chat: "M4 5h16v11H10l-5 4v-4H4z",
   cv: "M6 3h12v18H6zM9 8h6M9 12h6M9 16h3",
   stats: "M5 20V11M12 20V4M19 20v-6",
+  design:
+    "M12 3a9 9 0 100 18c2 0 1-3 3-3h3c2 0 3-1 3-4 0-6-4-11-9-11zM7.5 11h.01M11 7.5h.01M15.5 8.5h.01",
+  settings: "M4 7h10M18 7h2M14 5v4M4 17h2M10 17h10M10 15v4",
 } as const;
 
 export type IconName = keyof typeof ICONS;
