@@ -386,7 +386,7 @@ class Run {
   }
 }
 
-function isSafeHref(href: string): boolean {
+export function isSafeHref(href: string): boolean {
   if (/[\p{Cc}\\]/u.test(href)) return false;
   if (href.startsWith("/")) {
     return !href.startsWith("//") && URL.parse(href, SITE_BASE)?.origin === SITE_BASE;
