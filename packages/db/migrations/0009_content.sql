@@ -35,8 +35,8 @@ CREATE TABLE public.articles (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   slug text NOT NULL,
   previous_slugs text[] NOT NULL DEFAULT '{}',
-  title text NOT NULL,
-  summary text NOT NULL,
+  title text NOT NULL DEFAULT '',
+  summary text NOT NULL DEFAULT '',
   tags text[] NOT NULL DEFAULT '{}',
   state text NOT NULL DEFAULT 'draft',
   published_on date,
@@ -69,8 +69,8 @@ CREATE TABLE public.articles (
       AND slug <> ALL (previous_slugs)
     )
   ),
-  CONSTRAINT articles_title_check CHECK (title ~ '\S' AND length(title) <= 200),
-  CONSTRAINT articles_summary_check CHECK (summary ~ '\S' AND length(summary) <= 500),
+  CONSTRAINT articles_title_check CHECK ((state = 'draft' OR title ~ '\S') AND length(title) <= 200),
+  CONSTRAINT articles_summary_check CHECK ((state = 'draft' OR summary ~ '\S') AND length(summary) <= 500),
   CONSTRAINT articles_tags_check CHECK (
     tags = '{}' OR (
       array_ndims(tags) = 1
@@ -233,8 +233,8 @@ CREATE INDEX article_revisions_article_idx ON public.article_revisions (article_
 CREATE TABLE public.notes_unfinished (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   slug text NOT NULL,
-  title text NOT NULL,
-  question text NOT NULL,
+  title text NOT NULL DEFAULT '',
+  question text NOT NULL DEFAULT '',
   status text NOT NULL,
   last_touched date NOT NULL,
   next_experiment text,
@@ -246,8 +246,8 @@ CREATE TABLE public.notes_unfinished (
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT notes_unfinished_slug_key UNIQUE (slug),
   CONSTRAINT notes_unfinished_slug_check CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(slug) <= 80),
-  CONSTRAINT notes_unfinished_title_check CHECK (title ~ '\S' AND length(title) <= 200),
-  CONSTRAINT notes_unfinished_question_check CHECK (question ~ '\S' AND length(question) <= 500),
+  CONSTRAINT notes_unfinished_title_check CHECK ((NOT published OR title ~ '\S') AND length(title) <= 200),
+  CONSTRAINT notes_unfinished_question_check CHECK ((NOT published OR question ~ '\S') AND length(question) <= 500),
   CONSTRAINT notes_unfinished_status_check CHECK (
     status IN ('exploring', 'paused', 'stopped', 'resumed', 'completed')
   ),

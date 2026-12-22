@@ -88,6 +88,7 @@ const open = (url: string) =>
   postgres(url, { max: 1, onnotice: () => {}, types: { jsonb: rawJsonb } });
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const doc = (blocks: unknown[] = []) => JSON.stringify({ version: 1, blocks });
+const READY = { state: "ready", published_on: "2026-01-01" };
 const json = (value: unknown) => JSON.stringify(value);
 const list = (items: (string | null)[]) =>
   `{${items.map((v) => (v === null ? "NULL" : `"${v.replace(/["\\]/g, "\\$&")}"`)).join(",")}}`;
@@ -290,9 +291,9 @@ describe.skipIf(skipReason !== "")("content tables against the live database", (
       });
       await refuses(
         [
-          { title: "  " },
+          { ...READY, title: "  " },
           { title: "t".repeat(201) },
-          { summary: "" },
+          { ...READY, summary: "" },
           { summary: "s".repeat(501) },
           { seo_title: " " },
           { seo_title: "t".repeat(201) },
@@ -303,6 +304,15 @@ describe.skipIf(skipReason !== "")("content tables against the live database", (
           { session_note: "n".repeat(501) },
         ],
         article,
+      );
+    });
+
+    test("a draft may have no title or summary yet, but cannot become ready like that", async () => {
+      const draft = await article({ title: "", summary: "" });
+      await failsWith(
+        "23514",
+        () =>
+          admin`update articles set state = 'ready', published_on = '2026-01-01' where id = ${draft.id}`,
       );
     });
 
@@ -574,13 +584,14 @@ describe.skipIf(skipReason !== "")("content tables against the live database", (
         evidence: json(["https://example.com"]),
       });
       expect(row.published).toBe(false);
+      await unfinished({ title: "", question: "" });
       await refuses(
         [
           { slug: "Bad" },
           { slug: "s".repeat(81) },
-          { title: "" },
+          { published: true, title: "" },
           { title: "t".repeat(201) },
-          { question: " " },
+          { published: true, question: " " },
           { question: "q".repeat(501) },
           { status: "done" },
           { last_touched: "3000-01-01" },
