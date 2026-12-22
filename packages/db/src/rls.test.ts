@@ -119,6 +119,10 @@ const APP_TABLES = [
   "blobs",
   "media_assets",
   "media_variants",
+  "snapshots",
+  "releases",
+  "live_items",
+  "release_items",
   "schema_migrations",
 ];
 const PUBLIC_VIEWS = [
@@ -131,6 +135,8 @@ const PUBLIC_VIEWS = [
   "public_persona_facts",
   "public_search_passages",
   "public_settings",
+  "public_items",
+  "public_blobs",
 ];
 
 async function seed(): Promise<void> {
