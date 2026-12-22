@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,11 +26,6 @@ const skipReason = await probe();
 if (skipReason !== "" && required) throw new Error(`deploy-saves.db.test.ts: ${skipReason}`);
 if (skipReason !== "") console.warn(`deploy-saves.db.test.ts skipped: ${skipReason}`);
 
-const realTarget = { ...(await import("./target.ts")) };
-mock.module("./target.ts", () => ({
-  ...realTarget,
-  connectResolved: () => connect("owner_admin", { DATABASE_URL_OWNER_ADMIN: localUrl }),
-}));
 const shelfRoute = await import("../app/shelf/save/route.ts");
 const profileRoute = await import("../app/profile/save/route.ts");
 const resumeRoute = await import("../app/resume/save/route.ts");
@@ -63,11 +58,9 @@ function install(): void {
   };
 }
 
-function setTarget(target: "local" | "prod"): void {
-  writeFileSync(join(dir, ".admin-target"), `${target}\n`);
+function leftoverProdFile(): void {
+  writeFileSync(join(dir, ".admin-target"), "prod\n");
 }
-
-const plain = (response: Response) => (response.headers.get("location") ?? "").replaceAll("+", " ");
 
 const settle = () => new Promise((done) => setTimeout(done, 120));
 
@@ -178,27 +171,25 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  mock.module("./target.ts", () => realTarget);
   process.env = { ...saved };
   rmSync(dir, { recursive: true, force: true });
   await closeAll();
 });
 
-describe.skipIf(skipReason !== "")("every prod save that changes the public site deploys", () => {
-  test("a prod shelf save calls the deployer once and reports the scheduled deploy", async () => {
-    setTarget("prod");
-    const response = await shelfRoute.POST(
-      formRequest("/shelf/save", shelfFields("prod", "Deploy shelf prod")),
-    );
-    expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toContain("status=saved-database-scheduled");
-    expect(notified).toEqual(["prod"]);
+describe.skipIf(skipReason !== "")("no save calls the deploy hook or leaves the local copy", () => {
+  test("a leftover prod target file changes nothing: the row lands locally", async () => {
+    leftoverProdFile();
+    const title = `Deploy leftover ${Math.random()}`;
+    const response = await shelfRoute.POST(formRequest("/shelf/save", shelfFields("local", title)));
+    expect(response.headers.get("location")).toContain("status=saved-database-local");
+    const rows = await connect("owner_admin")
+      .sql`select count(*)::int as n from media_entries where title = ${title}`;
+    expect(rows[0]?.n).toBe(1);
     await settle();
-    expect(posts.length).toBe(1);
+    expect(posts.length).toBe(0);
   });
 
   test("a local shelf save never reaches the hook", async () => {
-    setTarget("local");
     const response = await shelfRoute.POST(
       formRequest("/shelf/save", shelfFields("local", "Deploy shelf local")),
     );
@@ -207,30 +198,7 @@ describe.skipIf(skipReason !== "")("every prod save that changes the public site
     expect(posts.length).toBe(0);
   });
 
-  test("a prod profile save that replaces the contact links deploys once", async () => {
-    setTarget("prod");
-    const response = await profileRoute.POST(
-      formRequest("/profile/save", profileFields("prod", true, await seenLinks())),
-    );
-    expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toContain("saved-file-prod");
-    expect(plain(response)).toContain("starts automatically");
-    expect(notified).toEqual(["prod"]);
-    await settle();
-    expect(posts.length).toBe(1);
-  });
-
-  test("a prod profile save that sends no contact links does not deploy", async () => {
-    setTarget("prod");
-    const response = await profileRoute.POST(
-      formRequest("/profile/save", profileFields("prod", false, "")),
-    );
-    expect(response.status).toBe(303);
-    expect(notified).toEqual([]);
-  });
-
   test("a local profile save never reaches the hook", async () => {
-    setTarget("local");
     const response = await profileRoute.POST(
       formRequest("/profile/save", profileFields("local", true, await seenLinks())),
     );
@@ -239,31 +207,7 @@ describe.skipIf(skipReason !== "")("every prod save that changes the public site
     expect(posts.length).toBe(0);
   });
 
-  test("a prod résumé activation deploys, an upload and a delete of an inactive version do not", async () => {
-    setTarget("local");
-    const first = await uploadedId();
-    const second = await uploadedId();
-    setTarget("prod");
-    const activated = await resumeIntent("prod", "activate", first);
-    expect(activated.headers.get("location")).toContain("status=activated");
-    expect(plain(activated)).toContain("starts automatically");
-    expect(notified).toEqual(["prod"]);
-    const deleted = await resumeIntent("prod", "delete", second);
-    expect(deleted.headers.get("location")).toContain("status=deleted");
-    expect(notified).toEqual(["prod"]);
-    await settle();
-    expect(posts.length).toBe(1);
-  });
-
-  test("a prod résumé activation that is refused does not deploy", async () => {
-    setTarget("prod");
-    const response = await resumeIntent("prod", "activate", 999_999_999);
-    expect(response.headers.get("location")).toContain("status=missing");
-    expect(notified).toEqual([]);
-  });
-
   test("a local résumé activation never reaches the hook", async () => {
-    setTarget("local");
     const id = await uploadedId();
     const response = await resumeIntent("local", "activate", id);
     expect(response.headers.get("location")).toContain("status=activated");
@@ -271,23 +215,10 @@ describe.skipIf(skipReason !== "")("every prod save that changes the public site
     expect(posts.length).toBe(0);
   });
 
-  test("several prod saves in one burst collapse into one deploy", async () => {
-    setTarget("prod");
-    await shelfRoute.POST(formRequest("/shelf/save", shelfFields("prod", "Burst one")));
-    await shelfRoute.POST(formRequest("/shelf/save", shelfFields("prod", "Burst two")));
-    await profileRoute.POST(
-      formRequest("/profile/save", profileFields("prod", true, await seenLinks())),
-    );
-    expect(notified).toEqual(["prod", "prod", "prod"]);
-    await settle();
-    expect(posts.length).toBe(1);
-  });
-
   test("unfinished entries are files and never reach the deployer", async () => {
-    setTarget("prod");
     const response = await unfinishedRoute.POST(
       formRequest("/unfinished/save", {
-        displayedTarget: "prod",
+        displayedTarget: "local",
         action: "create",
         title: "Deploy sample entry",
         question: "Does it deploy?",
@@ -300,12 +231,11 @@ describe.skipIf(skipReason !== "")("every prod save that changes the public site
   });
 
   test("persona changes are read at request time and never reach the deployer", async () => {
-    setTarget("prod");
     const response = await personaRoute.POST(
-      formRequest("/persona/save", { displayedTarget: "prod", intent: "ai", enabled: "on" }),
+      formRequest("/persona/save", { displayedTarget: "local", intent: "ai", enabled: "on" }),
     );
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toContain("saved-live-prod");
+    expect(response.headers.get("location")).toContain("saved-live-local");
     expect(notified).toEqual([]);
   });
 });

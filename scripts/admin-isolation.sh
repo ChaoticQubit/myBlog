@@ -55,7 +55,7 @@ case "$by_ip" in timeout | EHOSTUNREACH | ENETUNREACH | ECONNREFUSED) ;; *) echo
 
 env_names=$(docker exec "$admin_id" sh -c 'env | cut -d= -f1 | grep -E "URL|PASSWORD|SECRET" | sort | tr "\n" " "')
 echo "admin secret env names: $env_names"
-[ "$env_names" = "DATABASE_URL_OWNER_ADMIN PROD_OWNER_ADMIN_URL " ] || { echo "FAIL: unexpected env" >&2; exit 1; }
+[ "$env_names" = "DATABASE_URL_OWNER_ADMIN " ] || { echo "FAIL: unexpected env" >&2; exit 1; }
 lines=$(docker logs "$admin_id" 2>&1 | grep -c '^admin: open ' || true)
 [ "$lines" = 1 ] || { echo "FAIL: expected exactly one open line in the log, got $lines" >&2; exit 1; }
 key=$(docker logs "$admin_id" 2>&1 | sed -n 's#^admin: open http://admin.localhost:4100/?key=\([0-9a-f]\{64\}\)$#\1#p')

@@ -61,8 +61,6 @@ export function parseDebounceMs(env: Env): number {
   return value;
 }
 
-const CONFIGURED_DEBOUNCE_MS = parseDebounceMs(process.env);
-
 /** Writes the result as an owner_admin audit event in the database the save went to. */
 export const recordAudit: Recorder = async (resolved, outcome) => {
   const connection = connectResolved(resolved);
@@ -140,28 +138,10 @@ export function createDeployer(options: DeployOptions = {}) {
   return { notify };
 }
 
-type Deployer = { notify: (resolved: Resolved) => NotifyResult };
-type Slot = { __adminDeployer?: Deployer };
-type AfterSaveOptions = { deployer?: Deployer; record?: Recorder };
-
 /**
- * Called by a route right after a save that changed public data. Only a prod target deploys.
- * The deployer lives on globalThis so every route bundle shares one debounce window. It never
- * throws: a failure to schedule is recorded as a failed deploy and the save keeps its answer.
+ * Still called by the old save routes after a change to public data. A save only changes the
+ * local working copy, so no deploy hook is ever called from here.
  */
-export function afterPublicSave(resolved: Resolved, options: AfterSaveOptions = {}): NotifyResult {
-  try {
-    const slot = globalThis as Slot;
-    slot.__adminDeployer ??= createDeployer({ debounceMs: CONFIGURED_DEBOUNCE_MS });
-    return (options.deployer ?? slot.__adminDeployer).notify(resolved);
-  } catch {
-    const record = options.record ?? recordAudit;
-    const outcome = { ok: false, reason: "the deploy could not be scheduled" };
-    void Promise.resolve()
-      .then(() => record(resolved, outcome))
-      .catch(() => {
-        console.error("deploy: the failure could not be recorded");
-      });
-    return "failed";
-  }
+export function afterPublicSave(_resolved: Resolved): NotifyResult {
+  return "local";
 }

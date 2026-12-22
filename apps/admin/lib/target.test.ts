@@ -1,13 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,11 +7,7 @@ import {
   checkDisplayedTarget,
   connectResolved,
   currentTarget,
-  parseTarget,
-  readTarget,
   resolveTarget,
-  targetFilePath,
-  writeTarget,
 } from "./target.ts";
 
 const ENV = {
@@ -27,114 +15,53 @@ const ENV = {
   PROD_OWNER_ADMIN_URL: "postgres://owner_admin:b@prod.example:5432/postgres",
 };
 
-let dir = "";
-let file = "";
+describe("a leftover target file", () => {
+  let dir = "";
 
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "admin-target-"));
-  file = join(dir, ".admin-target");
-});
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "admin-target-"));
+  });
 
-afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
-});
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
 
-describe("parseTarget", () => {
-  test("accepts local, prod and empty", () => {
-    expect(parseTarget("local\n")).toBe("local");
-    expect(parseTarget(" prod ")).toBe("prod");
-    expect(parseTarget("")).toBe("local");
+  test("never moves a write off the local database, whatever it says", async () => {
+    const file = join(dir, ".admin-target");
+    for (const content of ["prod\n", "staging\n"]) {
+      writeFileSync(file, content);
+      const env = { ...ENV, ADMIN_TARGET_FILE: file };
+      expect(resolveTarget(env)).toEqual({ target: "local", url: ENV.DATABASE_URL_OWNER_ADMIN });
+      expect(currentTarget(env)).toBe("local");
+    }
   });
-  test("rejects anything else", () => {
-    expect(() => parseTarget("production")).toThrow();
-    expect(() => parseTarget("LOCAL")).toThrow();
-  });
-});
 
-describe("readTarget", () => {
-  test("a missing file is local", () => {
-    expect(readTarget(file)).toBe("local");
-  });
-  test("reads prod", () => {
-    writeFileSync(file, "prod\n");
-    expect(readTarget(file)).toBe("prod");
-  });
-  test("a corrupt file throws instead of guessing", () => {
-    writeFileSync(file, "stage\n");
-    expect(() => readTarget(file)).toThrow();
-  });
-});
-
-describe("writeTarget", () => {
-  test("writes local and prod", () => {
-    writeTarget(file, "prod", ENV);
-    expect(readFileSync(file, "utf8")).toBe("prod\n");
-    writeTarget(file, "local", {});
-    expect(readFileSync(file, "utf8")).toBe("local\n");
-  });
-  test("refuses prod without PROD_OWNER_ADMIN_URL and leaves the file alone", () => {
-    writeFileSync(file, "local\n");
-    expect(() => writeTarget(file, "prod", {})).toThrow("PROD_OWNER_ADMIN_URL");
-    expect(readFileSync(file, "utf8")).toBe("local\n");
-  });
-  test("refuses an unknown target", () => {
-    expect(() => writeTarget(file, "staging" as never, ENV)).toThrow();
-  });
-  test("refuses prod when the prod URL points at a local host", () => {
-    const env = { ...ENV, PROD_OWNER_ADMIN_URL: "postgres://owner_admin:b@db:5432/postgres" };
-    writeFileSync(file, "local\n");
-    expect(() => writeTarget(file, "prod", env)).toThrow("local host");
-    expect(readFileSync(file, "utf8")).toBe("local\n");
-  });
-  test("leaves no staging file behind", () => {
-    writeTarget(file, "prod", ENV);
-    writeTarget(file, "local", ENV);
-    expect(readdirSync(dir)).toEqual([".admin-target"]);
-  });
-  test("never writes through a symlink at the old predictable staging name", () => {
-    const victim = join(dir, "victim");
-    writeFileSync(victim, "keep\n");
-    symlinkSync(victim, `${file}.${process.pid}.tmp`);
-    writeTarget(file, "prod", ENV);
-    expect(readFileSync(victim, "utf8")).toBe("keep\n");
-    expect(readFileSync(file, "utf8")).toBe("prod\n");
-  });
-  test("writes the file with mode 0600", () => {
-    writeTarget(file, "prod", ENV);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+  test("a hand-built prod pair is refused before a pool opens", () => {
+    expect(() => connectResolved({ target: "prod", url: ENV.PROD_OWNER_ADMIN_URL }, ENV)).toThrow(
+      "local working copy",
+    );
   });
 });
 
 describe("host kind", () => {
-  const withUrls = (local: string, prod: string) => ({
-    DATABASE_URL_OWNER_ADMIN: local,
-    PROD_OWNER_ADMIN_URL: prod,
-  });
-  test("a local target must resolve to a local host", () => {
+  const withUrl = (url: string) => ({ DATABASE_URL_OWNER_ADMIN: url });
+  test("the connection must point at a local host", () => {
     for (const host of ["127.0.0.1", "localhost", "db", "[::1]"]) {
       const url = `postgres://owner_admin:a@${host}:5432/postgres`;
-      expect(resolveTarget(withUrls(url, ENV.PROD_OWNER_ADMIN_URL), file).target).toBe("local");
+      expect(resolveTarget(withUrl(url)).url).toBe(url);
     }
   });
-  test("a local target holding a remote host is refused", () => {
-    const env = withUrls("postgres://owner_admin:a@prod.example:5432/postgres", "x");
-    expect(() => resolveTarget(env, file)).toThrow("local host");
-  });
-  test("a prod target holding a local host is refused", () => {
-    writeFileSync(file, "prod\n");
-    for (const host of ["127.0.0.1", "localhost", "db", "[::1]"]) {
-      const url = `postgres://owner_admin:b@${host}:5432/postgres`;
-      expect(() => resolveTarget(withUrls("x", url), file)).toThrow("not be a local host");
-    }
+  test("a remote host is refused", () => {
+    const env = withUrl("postgres://owner_admin:a@prod.example:5432/postgres");
+    expect(() => resolveTarget(env)).toThrow("local host");
   });
   test("a host override in the query string is refused", () => {
-    const url = "postgres://owner_admin:b@prod.example:5432/postgres?host=127.0.0.1";
-    writeFileSync(file, "prod\n");
-    expect(() => resolveTarget(withUrls("x", url), file)).toThrow();
+    const url = "postgres://owner_admin:a@db:5432/postgres?host=prod.example";
+    expect(() => resolveTarget(withUrl(url))).toThrow("override its host");
   });
-  test("an unparsable URL is refused", () => {
-    writeFileSync(file, "prod\n");
-    expect(() => resolveTarget(withUrls("x", "not a url"), file)).toThrow();
+  test("an unparsable URL is refused without being echoed", () => {
+    expect(() => resolveTarget(withUrl("secret-pass word"))).toThrow("not a valid URL");
+    expect(() => resolveTarget(withUrl("secret-pass word"))).not.toThrow("secret-pass");
   });
 });
 
@@ -160,76 +87,22 @@ describe("checkDisplayedTarget", () => {
 });
 
 describe("resolveTarget", () => {
-  test("local uses the local owner_admin URL", () => {
-    expect(resolveTarget(ENV, file)).toEqual({
-      target: "local",
-      url: ENV.DATABASE_URL_OWNER_ADMIN,
-    });
-  });
-  test("prod uses PROD_OWNER_ADMIN_URL", () => {
-    writeFileSync(file, "prod\n");
-    expect(resolveTarget(ENV, file)).toEqual({ target: "prod", url: ENV.PROD_OWNER_ADMIN_URL });
-  });
-  test("prod without the URL throws", () => {
-    writeFileSync(file, "prod\n");
-    expect(() => resolveTarget({ DATABASE_URL_OWNER_ADMIN: "x" }, file)).toThrow();
-  });
-  test("local without its URL throws", () => {
-    expect(() => resolveTarget({}, file)).toThrow();
+  test("without the local URL it throws and the target is invalid", () => {
+    expect(() => resolveTarget({})).toThrow("DATABASE_URL_OWNER_ADMIN is not set");
+    expect(currentTarget({})).toBe("invalid");
   });
 });
 
 describe("assertUrlMatchesTarget", () => {
-  test("trips when the prod target holds the local URL", () => {
-    expect(() => assertUrlMatchesTarget("prod", ENV.DATABASE_URL_OWNER_ADMIN, ENV)).toThrow();
-  });
-  test("trips when the local target holds the prod URL", () => {
+  test("trips when the URL is not the configured one", () => {
     expect(() => assertUrlMatchesTarget("local", ENV.PROD_OWNER_ADMIN_URL, ENV)).toThrow();
   });
 });
 
 describe("connectResolved", () => {
-  test("refuses a mismatched pair before opening a pool", () => {
-    expect(() =>
-      connectResolved({ target: "prod", url: ENV.DATABASE_URL_OWNER_ADMIN }, ENV),
-    ).toThrow();
-  });
-  test("opens an owner_admin pool lazily for a matching pair", async () => {
+  test("opens an owner_admin pool lazily for the local URL", async () => {
     const connection = connectResolved({ target: "local", url: ENV.DATABASE_URL_OWNER_ADMIN }, ENV);
     expect(connection.role).toBe("owner_admin");
     await connection.close();
-  });
-});
-
-describe("targetFilePath", () => {
-  test("honours ADMIN_TARGET_FILE and defaults to the repo root", () => {
-    expect(targetFilePath({ ADMIN_TARGET_FILE: "/x/t" }, "/r/apps/admin")).toBe("/x/t");
-    expect(targetFilePath({}, "/r/apps/admin")).toBe("/r/.admin-target");
-  });
-});
-
-describe("currentTarget", () => {
-  test("is the resolved target", () => {
-    writeFileSync(file, "prod\n");
-    expect(currentTarget(ENV, file)).toBe("prod");
-  });
-  test("is invalid for a corrupt file, a missing prod URL or a bad URL, and never throws", () => {
-    writeFileSync(file, "staging\n");
-    expect(currentTarget(ENV, file)).toBe("invalid");
-    writeFileSync(file, "prod\n");
-    expect(currentTarget({ DATABASE_URL_OWNER_ADMIN: ENV.DATABASE_URL_OWNER_ADMIN }, file)).toBe(
-      "invalid",
-    );
-    expect(currentTarget({ ...ENV, PROD_OWNER_ADMIN_URL: "not a url" }, file)).toBe("invalid");
-  });
-  test("an error from a bad URL never echoes the URL", () => {
-    writeFileSync(file, "prod\n");
-    const env = { ...ENV, PROD_OWNER_ADMIN_URL: "secret-pass word" };
-    expect(() => resolveTarget(env, file)).toThrow("not a valid URL");
-    try {
-      resolveTarget(env, file);
-    } catch (error) {
-      expect(String(error)).not.toContain("secret-pass");
-    }
   });
 });
