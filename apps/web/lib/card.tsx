@@ -1,5 +1,4 @@
 import { ImageResponse } from "next/og";
-import { SITE_NAME } from "./site";
 
 export const CARD_SIZE = { width: 1200, height: 630 } as const;
 export const CARD_TYPE = "image/png";
@@ -9,7 +8,7 @@ const MAX_TITLE = 120;
  * Draws a 1200 by 630 social card from the site name and one title. Uses the
  * font bundled with next/og, so a build fetches nothing.
  */
-export function card(title: string, name: string = SITE_NAME): ImageResponse {
+export function card(title: string, name: string): ImageResponse {
   const shown = title.length > MAX_TITLE ? `${title.slice(0, MAX_TITLE - 1)}…` : title;
   return new ImageResponse(
     <div

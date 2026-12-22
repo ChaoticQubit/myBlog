@@ -8,21 +8,7 @@ import {
   withdrawn,
 } from "../../../packages/site/src/pages/sample";
 import { indexSite } from "../../../packages/site/src/pages/site";
-import { absoluteUrl, buildValues, escapeXml, renderFeed, SITE_ORIGIN } from "./site.ts";
-
-describe("absoluteUrl", () => {
-  test("joins a canonical path to the apex origin", () => {
-    expect(SITE_ORIGIN).toBe("https://armansinghal.com");
-    expect(absoluteUrl("/")).toBe("https://armansinghal.com/");
-    expect(absoluteUrl("/writing/a")).toBe("https://armansinghal.com/writing/a");
-  });
-
-  test("rejects a path that is not canonical", () => {
-    expect(() => absoluteUrl("writing")).toThrow();
-    expect(() => absoluteUrl("//evil.example")).toThrow();
-    expect(() => absoluteUrl("/\\evil.example")).toThrow();
-  });
-});
+import { buildValues, escapeXml, renderFeed } from "./site.ts";
 
 describe("escapeXml", () => {
   test("escapes the five XML characters", () => {

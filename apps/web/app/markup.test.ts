@@ -43,16 +43,6 @@ const routes = (readdirSync(import.meta.dir, { recursive: true }) as string[])
   .filter((file) => ROUTE_FILE.test(file))
   .sort();
 
-const PENDING = new Set([
-  "projects/[slug]/page.tsx",
-  "projects/page.tsx",
-  "shelf/page.tsx",
-  "unfinished/page.tsx",
-  "writing/[slug]/page.tsx",
-  "writing/by/[...filter]/page.tsx",
-  "writing/page.tsx",
-]);
-
 describe("route files hold no markup and read no content", () => {
   test("the rule sees what it must refuse", () => {
     const bad =
@@ -77,10 +67,9 @@ describe("route files hold no markup and read no content", () => {
     expect(routes).toContain("page.tsx");
     expect(routes).toContain("layout.tsx");
     expect(routes).toContain("not-found.tsx");
-    expect(routes.filter((file) => PENDING.has(file)).length).toBe(PENDING.size);
   });
 
-  test.each(routes.filter((file) => !PENDING.has(file)))("%s", (file) => {
+  test.each(routes)("%s", (file) => {
     expect(problemsOf(file, readFileSync(join(import.meta.dir, file), "utf8"))).toEqual([]);
   });
 });

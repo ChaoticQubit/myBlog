@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { type Feed, gonePaths, redirects } from "@myblog/site/pages/discovery";
 import type { SiteIndex } from "@myblog/site/pages/site";
-import { assertCanonical } from "./canonical-path.ts";
-
-export const SITE_ORIGIN = "https://armansinghal.com";
-export const SITE_NAME = "armansinghal.com";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const WRITING_PATH = /^\/writing\/[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -15,15 +11,6 @@ const XML_ESCAPES: Record<string, string> = {
   '"': "&quot;",
   "'": "&apos;",
 };
-
-/**
- * Joins a canonical path such as "/writing/a" to the apex origin. Throws on a
- * path that could be read as another host.
- */
-export function absoluteUrl(path: string): string {
-  assertCanonical(path);
-  return `${SITE_ORIGIN}${path}`;
-}
 
 /**
  * Escapes text for XML element content and drops the control characters XML
