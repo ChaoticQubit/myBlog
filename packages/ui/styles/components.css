@@ -96,6 +96,11 @@
   flex: none;
 }
 
+:root[data-theme="light"] .icon-button .theme-icon-dark,
+:root:not([data-theme="light"]) .icon-button .theme-icon-light {
+  display: none;
+}
+
 .icon-button kbd {
   font-family: var(--font-sans);
   font-size: 0.75rem;

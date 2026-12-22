@@ -1,4 +1,5 @@
 import "./style.css";
+import "./pages.css";
 import type { SiteFrame } from "@myblog/site/pages";
 import { PersonaLauncher } from "@myblog/ui/PersonaLauncher";
 import { SearchDialog } from "@myblog/ui/SearchDialog";
@@ -9,8 +10,10 @@ import { templateInfo } from "../registry";
 import type { Template } from "../template";
 import { Article } from "./article";
 import { Articles } from "./articles";
+import { Project, Projects, Shelf, Unfinished } from "./collections";
 import { Home } from "./home";
-import * as rest from "./rest";
+import { About, Contact, Resume } from "./profile";
+import { NotFound, Privacy, Search } from "./utility";
 
 function isActive(path: string, href: string): boolean {
   return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
@@ -64,15 +67,15 @@ export const template: Template = {
     home: (data) => <Home data={data} />,
     articles: (data) => <Articles data={data} />,
     article: (data) => <Article data={data} />,
-    projects: (data) => <rest.Projects data={data} />,
-    project: (data) => <rest.Project data={data} />,
-    shelf: (data) => <rest.Shelf data={data} />,
-    unfinished: (data) => <rest.Unfinished data={data} />,
-    about: (data) => <rest.About data={data} />,
-    resume: (data) => <rest.Resume data={data} />,
-    contact: (data) => <rest.Contact data={data} />,
-    search: (data) => <rest.Search data={data} />,
-    privacy: (data) => <rest.Privacy data={data} />,
-    notFound: (data) => <rest.NotFound data={data} />,
+    projects: (data) => <Projects data={data} />,
+    project: (data) => <Project data={data} />,
+    shelf: (data) => <Shelf data={data} />,
+    unfinished: (data) => <Unfinished data={data} />,
+    about: (data) => <About data={data} />,
+    resume: (data) => <Resume data={data} />,
+    contact: (data) => <Contact data={data} />,
+    search: () => <Search />,
+    privacy: (data) => <Privacy data={data} />,
+    notFound: (data) => <NotFound data={data} />,
   },
 };
