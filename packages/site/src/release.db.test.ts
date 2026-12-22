@@ -138,6 +138,16 @@ const counts = async () => {
 
 const clear = () => superSql`truncate releases, release_items, live_items restart identity`;
 
+async function waiting(sessions: number): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    const [row] = await superSql`select count(*)::int as n from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'`;
+    if (row?.n === sessions) return;
+    await Bun.sleep(25);
+  }
+  throw new Error(`never saw ${sessions} sessions waiting on a lock`);
+}
+
 async function whileLocked<T>(start: () => Promise<T>[]): Promise<T[]> {
   const holder = await superSql.reserve();
   let running: Promise<T>[] = [];
@@ -145,13 +155,7 @@ async function whileLocked<T>(start: () => Promise<T>[]): Promise<T[]> {
     await holder`begin`;
     await holder`select pg_advisory_xact_lock(hashtextextended('public.apply_release', 0))`;
     running = start();
-    for (let i = 0; ; i++) {
-      const [row] = await superSql`select count(*)::int as n from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`;
-      if (row?.n === running.length) break;
-      if (i === 200) throw new Error("the releases never waited for the lock");
-      await Bun.sleep(25);
-    }
+    await waiting(running.length);
   } finally {
     await holder`commit`;
     holder.release();
@@ -483,13 +487,44 @@ describe.skipIf(skipReason !== "")("publishing against the live database", () =>
       expect(data.items.map((item) => item.hash).every((hash) => hash.length === 64)).toBe(true);
       expect(data.blobs).toEqual([{ hash: blob, mime: "application/pdf" }]);
       expect(written).not.toContain("%PDF");
+      expect(data.release).toBe(first);
+      await writeSiteData(web, path);
+      expect(readFileSync(path, "utf8")).toBe(written);
       await publish([...base, shelf("z", "Z")]);
       await writeSiteData(owner, path);
       expect(readFileSync(path, "utf8")).not.toBe(written);
-      await back(first);
+      const restored = await back(first);
       await writeSiteData(web, path);
-      expect(readFileSync(path, "utf8")).toBe(written);
+      expect(loadSite(path)).toEqual({ ...data, release: restored });
       expect(readdirSync(folder).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    });
+
+    test("records no release, and holds nothing, before the first one", async () => {
+      const path = join(folder, "empty.json");
+      await writeSiteData(web, path);
+      expect(loadSite(path)).toEqual({ release: null, items: [], blobs: [] });
+    });
+
+    test("takes the release and its items from one moment", async () => {
+      const first = await publish([...base, shelf("a", "Before")]);
+      const path = join(folder, "moment.json");
+      let writing: Promise<void> | undefined;
+      await superSql.begin(async (sql) => {
+        await sql`lock table snapshots in access exclusive mode`;
+        writing = writeSiteData(web, path);
+        await waiting(1);
+        const [before] = await sql`select hash from live_items where item_id = 'a'`;
+        const [put] = await sql`select snapshot_put('shelf', 'a',
+          '{"kind":"book","title":"After","order":0}'::jsonb) as hash`;
+        const [row] = await sql`insert into releases default values returning id`;
+        await sql`insert into release_items values (${row?.id}, 'shelf', 'a', ${before?.hash},
+          ${put?.hash})`;
+        await sql`select apply_release(${row?.id})`;
+      });
+      await writing;
+      expect(loadSite(path).release).toBe(first);
+      expect(shown(loadSite(path).items)).toEqual(shown([...base, shelf("a", "Before")]));
+      expect(await liveNow()).toEqual(shown([...base, shelf("a", "After")]));
     });
 
     test("leaves no temporary file when it cannot replace the target", async () => {

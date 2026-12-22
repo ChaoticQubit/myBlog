@@ -5,9 +5,14 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { blobsOf, itemKey, type Live } from "./diff";
 import { ITEM_KINDS } from "./kinds";
 import { liveItems, type ReaderDb, toLive } from "./live";
+import type { ReleaseId } from "./release";
 
 export type SiteBlob = { readonly hash: string; readonly mime: string };
-export type SiteData = { readonly items: readonly Live[]; readonly blobs: readonly SiteBlob[] };
+export type SiteData = {
+  readonly release: ReleaseId | null;
+  readonly items: readonly Live[];
+  readonly blobs: readonly SiteBlob[];
+};
 
 export class SiteDataError extends Error {}
 
@@ -19,8 +24,9 @@ const digestOf = (content: unknown) =>
   createHash("sha256").update(JSON.stringify(content)).digest("hex");
 
 /** The file's text. The same items and blobs give the same bytes, in whatever order they come. */
-export function encodeSite({ items, blobs }: SiteData): string {
+export function encodeSite({ release, items, blobs }: SiteData): string {
   const content = {
+    release,
     items: [...items]
       .sort((a, b) => compare(itemKey(a), itemKey(b)))
       .map(({ kind, id, hash, data }) => ({ kind, id, hash, data })),
@@ -33,14 +39,18 @@ export function encodeSite({ items, blobs }: SiteData): string {
 
 /**
  * Writes what is live to the build data file, read as one moment in time. The file is replaced
- * whole or not at all.
+ * whole or not at all. Before the first release it holds no release and no items.
  */
 export async function writeSiteData(db: ReaderDb, path: string): Promise<void> {
   assert.ok(path !== "", "the site data path is empty");
-  const data = await db.sql.begin("isolation level repeatable read read only", async (sql) => ({
-    items: await liveItems(sql),
-    blobs: [...(await sql<SiteBlob[]>`select hash, mime from public_blobs`)],
-  }));
+  const data = await db.sql.begin("isolation level repeatable read read only", async (sql) => {
+    const [latest] = await sql<{ id: ReleaseId }[]>`select id from public_release`;
+    return {
+      release: latest?.id ?? null,
+      items: await liveItems(sql),
+      blobs: [...(await sql<SiteBlob[]>`select hash, mime from public_blobs`)],
+    };
+  });
   const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     await writeFile(temporary, encodeSite(data), { flag: "wx" });
@@ -78,10 +88,12 @@ export function loadSite(path: string): SiteData {
   if (file.digest !== digestOf(file.content)) {
     throw fail("was changed after it was written. Write it again.");
   }
-  const { items, blobs } = file.content as unknown as SiteData;
+  const { release, items, blobs } = file.content as unknown as SiteData;
+  if (release !== null && typeof release !== "string") throw fail("lacks its release.");
   if (!Array.isArray(items) || !Array.isArray(blobs)) throw fail("lacks its items or blobs.");
   const listed = new Set(blobs.map((blob) => blob.hash));
   return {
+    release,
     items: items.map(({ kind, id, hash, data }) => {
       if (!ITEM_KINDS.includes(kind)) throw fail(`holds an item of unknown kind ${kind}.`);
       let item: Live;

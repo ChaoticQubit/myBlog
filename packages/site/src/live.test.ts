@@ -49,11 +49,12 @@ describe("loadSite", () => {
     return path;
   };
   const items = [live("b", "B"), live("a", "A")];
-  const sound = encodeSite({ items, blobs: [] });
+  const sound = encodeSite({ release: "7", items, blobs: [] });
 
   test("reads back what was encoded, in one order whatever order it came in", () => {
-    expect(encodeSite({ items: [...items].reverse(), blobs: [] })).toBe(sound);
+    expect(encodeSite({ release: "7", items: [...items].reverse(), blobs: [] })).toBe(sound);
     expect(loadSite(file("ok.json", sound))).toEqual({
+      release: "7",
       items: [live("a", "A"), live("b", "B")],
       blobs: [],
     });
@@ -64,13 +65,19 @@ describe("loadSite", () => {
     ["edited by hand", sound.replace('"title":"A"', '"title":"Z"'), "changed after it was written"],
     ["not a data file", "[]", "not a site data file"],
     [
+      "without a release id",
+      encodeSite({ release: 7 as unknown as string, items, blobs: [] }),
+      "lacks its release",
+    ],
+    [
       "holding an item that does not parse",
-      encodeSite({ items: [live("a", "")], blobs: [] }),
+      encodeSite({ release: "7", items: [live("a", "")], blobs: [] }),
       "does not parse",
     ],
     [
       "missing the file an item lists",
       encodeSite({
+        release: "7",
         items: [
           { kind: "resume_pdf", id: "resume_pdf", data: { blob: "0".repeat(64) }, hash: "x" },
         ],
