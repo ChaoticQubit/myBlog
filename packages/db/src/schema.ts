@@ -524,6 +524,38 @@ export const releaseItems = pgTable(
   ],
 );
 
+export const snapshotPassages = pgTable(
+  "snapshot_passages",
+  {
+    id: id(),
+    hash: text("hash").notNull(),
+    kind: text("kind").notNull(),
+    itemId: text("item_id").notNull(),
+    anchor: text("anchor").notNull(),
+    sourceType: text("source_type").notNull(),
+    sourceId: text("source_id").notNull(),
+    url: text("url").notNull(),
+    title: text("title").notNull(),
+    text: text("text").notNull(),
+    tsv: tsvector("tsv").generatedAlwaysAs(
+      sql`setweight(to_tsvector('english', coalesce(title, '')), 'A') || setweight(to_tsvector('english', coalesce(text, '')), 'B')`,
+    ),
+    embedding: vector("embedding", { dimensions: 384 }),
+    embeddingVersion: text("embedding_version"),
+    publishedOn: date("published_on", { mode: "string" }),
+    effectiveFrom: stamp("effective_from"),
+    effectiveTo: stamp("effective_to"),
+  },
+  (t) => [
+    unique("snapshot_passages_anchor_key").on(t.hash, t.anchor),
+    foreignKey({
+      name: "snapshot_passages_snapshot_fkey",
+      columns: [t.hash, t.kind, t.itemId],
+      foreignColumns: [snapshots.hash, snapshots.kind, snapshots.itemId],
+    }),
+  ],
+);
+
 export const tables = {
   contactLinks,
   syncBatches,
@@ -554,6 +586,7 @@ export const tables = {
   releases,
   liveItems,
   releaseItems,
+  snapshotPassages,
 };
 
 const bigintNumber = (name: string) => bigint(name, { mode: "number" });
