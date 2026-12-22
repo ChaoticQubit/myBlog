@@ -433,6 +433,23 @@ describe.skipIf(skipReason !== "")("releases against the live database", () => {
       expect(await visible(id)).toEqual([results[0] === "ok" ? "2" : "3"]);
     });
 
+    test("releases are numbered in the order they went live, not the order they began", async () => {
+      const [first, second] = [next(), next()];
+      const slow = await prepare([change(first, null, await page(first, "1"))]);
+      const fast = await prepare([change(second, null, await page(second, "2"))]);
+      await admin.begin(async (tx) => {
+        await tx`select now()`;
+        await apply(fast, other);
+        await apply(slow, tx);
+      });
+      const order = await admin`select id from releases where id in (${slow}, ${fast})
+        order by applied_order`;
+      expect(order.map((row) => row.id)).toEqual([fast, slow]);
+      const waiting = await prepare([]);
+      const [row] = await admin`select applied_order from releases where id = ${waiting}`;
+      expect(row?.applied_order).toBeNull();
+    });
+
     test("an item cannot slip into a release while it is being applied", async () => {
       const id = next();
       const v1 = await page(id, "one");
