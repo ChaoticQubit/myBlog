@@ -107,9 +107,11 @@
       "name": "@myblog/site",
       "dependencies": {
         "@myblog/blocks": "workspace:*",
+        "@myblog/db": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.5",
+        "postgres": "4.3.0",
       },
     },
     "packages/ui": {
