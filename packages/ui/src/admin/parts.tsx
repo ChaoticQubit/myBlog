@@ -454,7 +454,8 @@ export function Switch({
 
 /**
  * A panel from the right. The native modal dialog holds focus inside, closes on Escape and
- * gives focus back to what opened it. `onClose` reports a close the parent did not ask for.
+ * gives focus back to what opened it. `onClose` reports a close the parent did not ask for,
+ * and the panel comes back if the parent keeps it open.
  */
 export function Drawer({
   open,
@@ -471,6 +472,8 @@ export function Drawer({
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const wanted = useRef(open);
+  wanted.current = open;
   useEffect(() => {
     const panel = dialog.current;
     if (!panel || panel.open === open) return;
@@ -487,7 +490,12 @@ export function Drawer({
         onClose();
       }}
       onClose={() => {
-        if (open) onClose();
+        if (!open) return;
+        onClose();
+        setTimeout(() => {
+          const panel = dialog.current;
+          if (wanted.current && panel && !panel.open) panel.showModal();
+        });
       }}
     >
       <div>
@@ -548,8 +556,51 @@ export function coverOf(title: string): { tone: number; shape: number } {
   return { tone: (hash >>> 7) % SHAPES.length, shape: (hash >>> 19) % SHAPES.length };
 }
 
-export function Cover({ title, by, small }: { title: string; by: string; small?: boolean }) {
-  const { tone, shape } = coverOf(title);
+export type CoverLook = { readonly tone: number; readonly shape: number };
+
+const isPick = (pick: number) => Number.isInteger(pick) && pick >= 0 && pick < SHAPES.length;
+
+/**
+ * The first pick from `own` onwards that is not taken; at most two ever are.
+ */
+const clear = (own: number, taken: readonly (number | undefined)[]): number =>
+  Array.from(SHAPES, (_, step) => (own + step) % SHAPES.length).find(
+    (pick) => !taken.includes(pick),
+  ) as number;
+
+/**
+ * The covers of one row group, in order. Each is the title's own, stepped on only where the
+ * cover before it, or before it among its kind, has the same colour or shape, so showing one
+ * kind alone never puts two alike side by side.
+ */
+export function coversFor(items: readonly { title: string; kind: string }[]): CoverLook[] {
+  const ofKind = new Map<string, CoverLook>();
+  let last: CoverLook | undefined;
+  return items.map(({ title, kind }) => {
+    const own = coverOf(title);
+    const before = ofKind.get(kind);
+    last = {
+      tone: clear(own.tone, [last?.tone, before?.tone]),
+      shape: clear(own.shape, [last?.shape, before?.shape]),
+    };
+    ofKind.set(kind, last);
+    return last;
+  });
+}
+
+export function Cover({
+  title,
+  by,
+  small,
+  look,
+}: {
+  title: string;
+  by: string;
+  small?: boolean;
+  look?: CoverLook;
+}) {
+  const { tone, shape } = look ?? coverOf(title);
+  invariant(isPick(tone) && isPick(shape), "a cover look is outside the eight");
   return (
     <span className="adm-cover" data-tone={tone} data-size={small ? "small" : undefined}>
       <svg viewBox="0 0 100 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">

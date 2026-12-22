@@ -3,13 +3,17 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { type Connection, closeAll, connect, type Env } from "@myblog/db/client";
 import { SESSION_TITLE_MAX, snapshotShelf } from "@myblog/ui/lib/shelf";
+import * as fc from "fast-check";
 import { migrate, realRun } from "../../../scripts/db.ts";
 import { appendShelfSnapshot, assembleSource } from "./essays.ts";
+import { MAX_POSITION } from "./github-sync.ts";
 import {
   listMedia,
   listPublicMedia,
   type MediaInput,
   parseMedia,
+  parseShelfRequest,
+  reorder,
   saveMedia,
   snapshotExtra,
 } from "./shelf.ts";
@@ -452,5 +456,161 @@ describe.skipIf(skipReason !== "")("the media log against the real database", ()
     await expect(
       web.sql`insert into media_entries (kind, title) values ('book', 'x')`,
     ).rejects.toThrow();
+  });
+});
+
+const SENT = {
+  op: "save",
+  id: null,
+  kind: "book",
+  title: "  Sample\nbook ",
+  creator: "",
+  url: "",
+  note: "",
+  startedOn: "2026-01-02",
+  finishedOn: "",
+  position: "0",
+  hidden: true,
+};
+
+const problemsOf = (value: unknown) => {
+  const parsed = parseShelfRequest(value);
+  return parsed.ok ? [] : parsed.problems.map((problem) => problem.path);
+};
+
+describe("parseShelfRequest", () => {
+  test("accepts a save and cleans its text with the form's own rules", () => {
+    expect(parseShelfRequest(SENT)).toEqual({
+      ok: true,
+      data: {
+        op: "save",
+        id: null,
+        fields: {
+          kind: "book",
+          title: "Sample book",
+          creator: null,
+          url: null,
+          note: null,
+          startedOn: "2026-01-02",
+          finishedOn: null,
+          position: 0,
+          hidden: true,
+        },
+      },
+    });
+    expect(parseShelfRequest({ ...SENT, id: "12" })).toMatchObject({ data: { id: 12 } });
+  });
+
+  test("names every field that is wrong", () => {
+    expect(problemsOf({ ...SENT, title: " " })).toEqual(["title"]);
+    expect(problemsOf({ ...SENT, kind: "song" })).toEqual(["kind"]);
+    expect(problemsOf({ ...SENT, position: "10000" })).toEqual(["position"]);
+    expect(problemsOf({ ...SENT, position: "-1" })).toEqual(["position"]);
+    expect(problemsOf({ ...SENT, url: "javascript:alert(1)" })).toEqual(["url"]);
+    expect(problemsOf({ ...SENT, url: "http://example.com" })).toEqual(["url"]);
+    expect(problemsOf({ ...SENT, url: "https://exa mple.com" })).toEqual(["url"]);
+    expect(problemsOf({ ...SENT, startedOn: "2026-02-30" })).toEqual(["startedOn"]);
+    expect(problemsOf({ ...SENT, finishedOn: "soon" })).toEqual(["finishedOn"]);
+    expect(problemsOf({ ...SENT, finishedOn: "2026-01-01" })).toEqual(["finishedOn"]);
+    expect(problemsOf({ ...SENT, hidden: "on" })).toEqual(["hidden"]);
+    expect(problemsOf({ ...SENT, title: "", url: "nope" })).toEqual(["title", "url"]);
+    expect(parseShelfRequest({ ...SENT, position: "" })).toMatchObject({
+      problems: [{ reason: "Order must be 0 to 9999." }],
+    });
+  });
+
+  test("accepts only the known operations with real entry ids", () => {
+    for (const value of [null, "save", [], { op: "drop", id: "1" }, { ...SENT, id: "0" }]) {
+      expect(parseShelfRequest(value).ok).toBe(false);
+    }
+    expect(parseShelfRequest({ ...SENT, id: 3 }).ok).toBe(false);
+    expect(parseShelfRequest({ op: "remove", id: null }).ok).toBe(false);
+    expect(parseShelfRequest({ op: "remove", id: "4" })).toEqual({
+      ok: true,
+      data: { op: "remove", id: 4 },
+    });
+    expect(parseShelfRequest({ op: "move", id: "4", other: "5", where: "before" })).toEqual({
+      ok: true,
+      data: { op: "move", id: 4, other: 5, where: "before" },
+    });
+    expect(parseShelfRequest({ op: "move", id: "4", other: "4", where: "before" }).ok).toBe(false);
+    expect(parseShelfRequest({ op: "move", id: "4", other: "5", where: "on" }).ok).toBe(false);
+  });
+});
+
+type Placed = { id: number; position: number; startedOn: string | null };
+
+const inPublicOrder = (rows: readonly Placed[]) =>
+  [...rows].sort(
+    (a, b) =>
+      a.position - b.position ||
+      (b.startedOn ?? "").localeCompare(a.startedOn ?? "") ||
+      b.id - a.id,
+  );
+const idsOf = (rows: readonly Placed[]) => rows.map((row) => row.id);
+const placed = (id: number, position = 0, startedOn: string | null = null): Placed => ({
+  id,
+  position,
+  startedOn,
+});
+
+describe("reorder", () => {
+  const apply = (rows: readonly Placed[], changes: ReadonlyMap<number, number>) =>
+    inPublicOrder(rows.map((row) => ({ ...row, position: changes.get(row.id) ?? row.position })));
+
+  test("moves one place out of a tie by renumbering one entry", () => {
+    const rows = [placed(3), placed(2), placed(1)];
+    const changes = reorder(rows, 1, 2, "before");
+    expect(idsOf(apply(rows, changes))).toEqual([3, 1, 2]);
+    expect(changes.size).toBe(1);
+  });
+
+  test("changes the moved entry alone when there is room for it", () => {
+    const rows = [placed(1, 0), placed(2, 5), placed(3, 10)];
+    expect([...reorder(rows, 3, 2, "before")]).toEqual([[3, expect.any(Number)]]);
+  });
+
+  test("changes nothing for an entry already there", () => {
+    const rows = [placed(3), placed(2), placed(1, 4)];
+    expect(reorder(rows, 3, 2, "before").size).toBe(0);
+    expect(reorder(rows, 1, 2, "after").size).toBe(0);
+  });
+
+  test("puts any entry beside any other, within the positions the table allows", () => {
+    const entry = fc.record({
+      position: fc.constantFrom(0, 1, 2, 9998, 9999),
+      startedOn: fc.constantFrom(null, "2025-01-01", "2026-01-01"),
+    });
+    fc.assert(
+      fc.property(
+        fc.array(entry, { minLength: 2, maxLength: 12 }),
+        fc.nat(),
+        fc.nat(),
+        fc.constantFrom("before" as const, "after" as const),
+        (entries, a, b, where) => {
+          const rows = inPublicOrder(entries.map((each, index) => ({ ...each, id: index + 1 })));
+          const moved = rows[a % rows.length] as Placed;
+          const others = rows.filter((row) => row !== moved);
+          const other = others[b % others.length] as Placed;
+          const wanted = idsOf(others);
+          wanted.splice(wanted.indexOf(other.id) + (where === "after" ? 1 : 0), 0, moved.id);
+          const changes = reorder(rows, moved.id, other.id, where);
+          expect(idsOf(apply(rows, changes))).toEqual(wanted);
+          for (const position of changes.values()) {
+            expect(position >= 0 && position <= MAX_POSITION).toBe(true);
+          }
+        },
+      ),
+    );
+  });
+
+  test("trips when ties would need more positions than the table has", () => {
+    const rows = Array.from({ length: 10_002 }, (_, index) => placed(index + 1));
+    expect(() => reorder(rows, 1, 2, "after")).toThrow("more entries than positions");
+  });
+
+  test("trips on an entry that is not in the list", () => {
+    expect(() => reorder([placed(1), placed(2)], 9, 1, "before")).toThrow("not in the list");
+    expect(() => reorder([placed(1), placed(2)], 1, 1, "before")).toThrow("beside itself");
   });
 });
