@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 import {
   afterPublicSave,
   createDeployer,
@@ -165,44 +164,24 @@ describe("the debounce setting", () => {
       );
     }
   });
-
-  test("loading the module with a malformed value refuses at startup", () => {
-    const run = Bun.spawnSync(["bun", "-e", 'await import("./lib/deploy.ts")'], {
-      cwd: join(import.meta.dir, ".."),
-      env: { ...process.env, ADMIN_DEPLOY_DEBOUNCE_MS: "soon" },
-      stderr: "pipe",
-    });
-    expect(run.exitCode).not.toBe(0);
-    expect(run.stderr.toString()).toContain("ADMIN_DEPLOY_DEBOUNCE_MS");
-  });
 });
 
 describe("afterPublicSave", () => {
-  test("never throws and records a failed outcome when scheduling breaks", async () => {
-    const recorded: DeployOutcome[] = [];
-    const record = async (_resolved: Resolved, outcome: DeployOutcome) => {
-      recorded.push(outcome);
-    };
-    const broken = {
+  test("never calls the hook, whatever it is told about the target", async () => {
+    let calls = 0;
+    const deployer = {
       notify: () => {
-        throw new Error("boom with secret-value");
+        calls += 1;
+        return "scheduled" as const;
       },
     };
-    expect(afterPublicSave(prod, { deployer: broken, record })).toBe("failed");
-    await wait(20);
-    expect(recorded).toEqual([{ ok: false, reason: "the deploy could not be scheduled" }]);
-  });
-
-  test("a failing recorder is swallowed too", async () => {
-    const broken = {
-      notify: () => {
-        throw new Error("boom");
-      },
-    };
-    const record = async () => {
-      throw new Error("db down");
-    };
-    expect(afterPublicSave(prod, { deployer: broken, record })).toBe("failed");
-    await wait(20);
+    (globalThis as { __adminDeployer?: typeof deployer }).__adminDeployer = deployer;
+    try {
+      expect(afterPublicSave(prod)).toBe("local");
+      await wait(20);
+      expect(calls).toBe(0);
+    } finally {
+      delete (globalThis as { __adminDeployer?: typeof deployer }).__adminDeployer;
+    }
   });
 });

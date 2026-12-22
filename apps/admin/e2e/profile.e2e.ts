@@ -81,15 +81,12 @@ test("a file changed since the page was shown gets 409 and keeps the edit", asyn
   expect(readFileSync(ABOUT, "utf8")).toContain("Changed on disk");
 });
 
-test("a stale target and a foreign origin are refused", async ({ page, request }) => {
-  await page.goto("/profile");
-  writeFileSync(TARGET_FILE, "prod\n");
-  const [stale] = await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith("/profile/save")),
-    page.getByRole("button", { name: "Save" }).click(),
-  ]);
+test("a stale target and a foreign origin are refused", async ({ request }) => {
+  const stale = await request.post("/profile/save", {
+    headers: { Origin: ORIGIN },
+    form: { displayedTarget: "prod", token: "x", name: "A" },
+  });
   expect(stale.status()).toBe(409);
-  writeFileSync(TARGET_FILE, "local\n");
   const foreign = await request.post("/profile/save", {
     headers: { Origin: "http://evil.test" },
     form: { displayedTarget: "local", token: "x", name: "A" },

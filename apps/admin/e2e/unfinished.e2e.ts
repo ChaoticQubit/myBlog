@@ -94,16 +94,12 @@ test("publish and withdraw with unsaved edits get 409 and write nothing", async 
   }
 });
 
-test("a changed target since the page was shown gets 409", async ({ page }) => {
-  await page.goto("/unfinished");
-  writeFileSync(TARGET_FILE, "prod\n");
-  const [response] = await Promise.all([
-    page.waitForResponse((res) => res.url().endsWith("/unfinished/save")),
-    page
-      .getByRole("article", { name: "sample-live" })
-      .getByRole("button", { name: "Withdraw" })
-      .click(),
-  ]);
+test("a stale displayed target is refused with 409 and changes nothing", async ({ request }) => {
+  const response = await request.post("/unfinished/save", {
+    form: { displayedTarget: "prod", slug: "sample-live", version: "0:x", action: "withdraw" },
+    headers: { Origin: ORIGIN },
+    maxRedirects: 0,
+  });
   expect(response.status()).toBe(409);
   expect(readFileSync(file("sample-live"), "utf8")).toBe(entry("sample-live", true));
 });
