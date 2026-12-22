@@ -156,6 +156,20 @@ describe("validateRelease", () => {
     }
   });
 
+  test("lets no two projects or unfinished notes share a slug", () => {
+    const note = unfinished(undefined);
+    for (const [item, slug] of [
+      [project, "tool"],
+      [note, "idea"],
+    ] as const) {
+      const twin = { ...item, id: "z" } as Snapshot;
+      const [line, ...rest] = found([twin, item]);
+      expect(line).toStartWith(`${item.kind}/z slug: claims "${slug}"`);
+      expect(rest).toEqual([]);
+    }
+    expect(found([project, article("tool"), article("idea"), note])).toEqual([]);
+  });
+
   test("allows 50 sources, notes and updates and no more", () => {
     for (const field of ["sources", "notes", "updates"] as const) {
       const many = (count: number) =>

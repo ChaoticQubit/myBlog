@@ -34,23 +34,34 @@ function references(next: readonly Snapshot[], report: Report): void {
   }
 }
 
-function articles(next: readonly Snapshot[], live: readonly Live[], report: Report): void {
-  const wasLive = new Set(live.map(itemKey));
+/**
+ * One address leads to one item. The database keeps this for the working copy, but a release
+ * that takes only some of the changes can still bring two items to the same address.
+ */
+function slugs(next: readonly Snapshot[], report: Report): void {
   const claimed = new Map<string, string>();
-  const sorted = next
-    .flatMap((item) => (item.kind === "article" ? [item] : []))
-    .sort((a, b) => (a.id < b.id ? -1 : 1));
-  for (const item of sorted) {
-    const { data } = item;
-    for (const slug of new Set([data.slug, ...data.previousSlugs])) {
-      const owner = claimed.get(slug);
+  for (const item of [...next].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    if (item.kind !== "article" && item.kind !== "project" && item.kind !== "unfinished") continue;
+    const { slug: current } = item.data;
+    const previous = item.kind === "article" ? item.data.previousSlugs : [];
+    for (const slug of new Set([current, ...previous])) {
+      const claim = `${item.kind}:${slug}`;
+      const owner = claimed.get(claim);
       if (owner === undefined) {
-        claimed.set(slug, titleOf(item.kind, item.id, data));
+        claimed.set(claim, titleOf(item.kind, item.id, item.data));
         continue;
       }
-      const path = slug === data.slug ? "slug" : "previousSlugs";
+      const path = slug === current ? "slug" : "previousSlugs";
       report(item, path, `claims "${slug}", as "${owner}" does. Change the slug on one of them.`);
     }
+  }
+}
+
+function articles(next: readonly Snapshot[], live: readonly Live[], report: Report): void {
+  const wasLive = new Set(live.map(itemKey));
+  for (const item of next) {
+    if (item.kind !== "article") continue;
+    const { data } = item;
     if (data.state === "withdrawn") {
       if (!wasLive.has(itemKey(item))) {
         report(item, "state", "was never live, so it cannot be withdrawn. Set it back to draft.");
@@ -94,6 +105,7 @@ export function validateRelease(next: readonly Snapshot[], live: readonly Live[]
     problems.push({ kind, id, title: titleOf(kind, id, data), path, reason });
   };
   references(next, report);
+  slugs(next, report);
   articles(next, live, report);
   for (const kind of SINGLETONS) {
     const found = next.filter((item) => item.kind === kind);
