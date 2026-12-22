@@ -691,6 +691,10 @@ export const publicBlobs = pgView("public_blobs", {
   bytes: bytea("bytes").notNull(),
 }).existing();
 
+export const publicRelease = pgView("public_release", {
+  id: bigint("id", { mode: "number" }).notNull(),
+}).existing();
+
 export const views = {
   publicContactLinks,
   publicProjects,
@@ -703,4 +707,5 @@ export const views = {
   publicSettings,
   publicItems,
   publicBlobs,
+  publicRelease,
 };

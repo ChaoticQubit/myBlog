@@ -19,6 +19,7 @@ const LEVELS = [2, 3, 4, 5, 6] as const;
 const MARKS: readonly Mark[] = ["bold", "italic", "strike", "code"];
 const ALIGNS: readonly Align[] = ["left", "center", "right", null];
 const SITE_BASE = "https://site.invalid";
+const ANCHOR_HREF = /^#[\p{L}\p{N}-]{1,100}$/u;
 const MAX_KEY_IN_PATH = 40;
 
 type Fields = Record<string, unknown>;
@@ -120,7 +121,10 @@ class Run {
   private href(value: unknown, path: string): string {
     const href = this.string(value, path);
     if (!isSafeHref(href)) {
-      this.report(path, "must be an http, https or mailto URL or a site path, without credentials");
+      this.report(
+        path,
+        "must be an http, https or mailto URL, a site path or a #anchor, without credentials",
+      );
     }
     return href;
   }
@@ -386,8 +390,10 @@ class Run {
   }
 }
 
+/** Whether a document may link there: a web or mail address, a site path or a heading here. */
 export function isSafeHref(href: string): boolean {
   if (/[\p{Cc}\\]/u.test(href)) return false;
+  if (href.startsWith("#")) return ANCHOR_HREF.test(href);
   if (href.startsWith("/")) {
     return !href.startsWith("//") && URL.parse(href, SITE_BASE)?.origin === SITE_BASE;
   }

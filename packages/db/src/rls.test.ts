@@ -138,6 +138,7 @@ const PUBLIC_VIEWS = [
   "public_settings",
   "public_items",
   "public_blobs",
+  "public_release",
 ];
 
 async function seed(): Promise<void> {
