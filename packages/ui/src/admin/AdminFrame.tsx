@@ -15,12 +15,26 @@ const ICONS = {
   cv: "M6 3h12v18H6zM9 8h6M9 12h6M9 16h3",
   stats: "M5 20V11M12 20V4M19 20v-6",
   design:
-    "M12 3a9 9 0 100 18c2 0 1-3 3-3h3c2 0 3-1 3-4 0-6-4-11-9-11zM7.5 11h.01M11 7.5h.01M15.5 8.5h.01",
-  settings: "M4 7h10M18 7h2M14 5v4M4 17h2M10 17h10M10 15v4",
+    "M12 3a9 9 0 100 18c2 0 2-2 1-3s0-3 2-3h3c2 0 3-1 3-3 0-5-4-9-9-9zM7.5 11h.01M11 7.5h.01M15.5 8.5h.01",
+  settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  search: "M11 18a7 7 0 100-14 7 7 0 000 14zM16 16l4 4",
+  mail: "M4 6h16v12H4zM4 7l8 6 8-6",
+  rss: "M5 19h.01M5 12a7 7 0 017 7M5 5a14 14 0 0114 14",
+  eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z",
+  plus: "M12 5v14M5 12h14",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
 } as const;
 
 export type IconName = keyof typeof ICONS;
-export type MenuItem = { href: string; label: string; icon: IconName; off?: boolean };
+export type MenuItem = {
+  href: string;
+  label: string;
+  icon: IconName;
+  off?: boolean;
+  count?: number;
+};
+export type Brand = { name: string; address: string };
 export type MenuGroup = { label?: string; items: readonly MenuItem[] };
 export type DatabaseState = "up" | "down";
 
@@ -29,6 +43,7 @@ type Props = {
   database: DatabaseState;
   settingsUnread?: boolean;
   refusal?: string;
+  brand?: Brand;
   actions?: ReactNode;
   children: ReactNode;
 };
@@ -38,10 +53,12 @@ const DATABASE_WORDS: Record<DatabaseState, string> = {
   down: "Database not answering",
 };
 
+const UNNAMED: Brand = { name: "Admin", address: "On this computer only" };
+
 const holds = (href: string, pathname: string) =>
   href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
-function Icon({ name }: { name: IconName }) {
+export function Icon({ name }: { name: IconName }) {
   return (
     <svg className="adm-icon" viewBox="0 0 24 24" aria-hidden="true">
       <path d={ICONS[name]} />
@@ -59,6 +76,7 @@ export function FrameView({
   database,
   settingsUnread,
   refusal,
+  brand = UNNAMED,
   actions,
   children,
 }: Props & { pathname: string }) {
@@ -70,8 +88,7 @@ export function FrameView({
     new Set(items.map((item) => item.href)).size === items.length,
     "two menu entries share one address",
   );
-  const group = groups.find((each) => each.items.some((item) => holds(item.href, pathname)));
-  const current = group?.items.find((item) => holds(item.href, pathname));
+  const current = items.find((item) => holds(item.href, pathname));
 
   useEffect(() => {
     if (!open) return;
@@ -94,14 +111,14 @@ export function FrameView({
       <a className="skip-link" href="#admin-content">
         Skip to content
       </a>
-      <div className="adm-side">
+      <aside className="adm-side" aria-label="Site and menu">
         <div className="adm-brand">
           <span className="adm-mark" aria-hidden="true">
-            A
+            {[...brand.name][0]?.toUpperCase()}
           </span>
           <span>
-            <strong>Admin</strong>
-            <span>On this computer only</span>
+            <strong>{brand.name}</strong>
+            <span>{brand.address}</span>
           </span>
         </div>
         <button
@@ -126,6 +143,12 @@ export function FrameView({
                         <Icon name={item.icon} />
                         {item.label}
                         {item.off ? <em>Off</em> : null}
+                        {item.count ? (
+                          <em data-count="">
+                            {item.count}
+                            <span className="adm-hidden"> not live</span>
+                          </em>
+                        ) : null}
                       </a>
                     </li>
                   ))}
@@ -137,13 +160,9 @@ export function FrameView({
             {DATABASE_WORDS[database]}
           </p>
         </div>
-      </div>
+      </aside>
       <div className="adm-body">
         <header className="adm-top">
-          <p className="adm-title">
-            {group?.label ? <span className="adm-crumb">{group.label} / </span> : null}
-            {current?.label ?? "Admin"}
-          </p>
           <div className="adm-actions">{actions}</div>
         </header>
         <main id="admin-content" className="admin-main" tabIndex={-1}>

@@ -1,85 +1,71 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { assertPrerendered, type PrerenderManifest } from "./csp-routes.ts";
+import {
+  assertNoAdapter,
+  assertOnlyCopy,
+  assertPrerendered,
+  type Hashes,
+  inlineScriptHashes,
+  type PrerenderManifest,
+  type RoutesManifest,
+  routeOf,
+  verifyCsp,
+  writeCsp,
+} from "./csp-routes.ts";
 
-type Hashes = Record<string, string[]>;
+const nextDir = join(process.cwd(), ".next");
+const appDir = join(nextDir, "server", "app");
+const routesFile = join(nextDir, "routes-manifest.json");
 
-const root = process.cwd();
-const appDir = join(root, ".next", "server", "app");
-const hashFile = join(root, ".next", "cache", "csp-hashes.json");
-const buildIdFile = join(root, ".next", "cache", "build-id");
-const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/g;
-const SAFE_ROUTE = /^\/(?:[a-z0-9_-]+(?:\/[a-z0-9_-]+)*)?$/;
+function json<T>(name: string): T {
+  return JSON.parse(readFileSync(join(nextDir, name), "utf8")) as T;
+}
 
-function htmlFiles(dir: string, prefix = ""): string[] {
+function filesEndingIn(suffix: string, dir: string, skip: string, prefix = ""): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const rel = `${prefix}/${entry.name}`;
-    if (entry.isDirectory()) return htmlFiles(join(dir, entry.name), rel);
-    return entry.name.endsWith(".html") ? [rel] : [];
+    if (entry.isDirectory()) {
+      return rel === skip ? [] : filesEndingIn(suffix, join(dir, entry.name), skip, rel);
+    }
+    return entry.name.endsWith(suffix) ? [rel] : [];
   });
 }
 
 /**
- * Maps a prerendered file such as "/writing/a.html" to its URL path.
+ * Hashes the inline scripts of every page in the finished build, the files
+ * that ship, after checking that no page is left to be rendered at run time.
  */
-function routeOf(file: string): string {
-  const route = file.slice(0, -".html".length).replace(/\/index$/, "") || "/";
-  assert.match(route, SAFE_ROUTE, `unsupported route name ${route}`);
-  return route;
-}
-
-/**
- * Returns the sha256 CSP source of every inline script in a page.
- * Fails on inline styles, style attributes and event handler attributes,
- * because the policy permits none of them.
- */
-function inlineScriptHashes(file: string, html: string): string[] {
-  assert.ok(!/<style\b/i.test(html), `${file}: inline <style> is blocked by style-src`);
-  assert.ok(!/\sstyle="/i.test(html), `${file}: style attribute is blocked by style-src`);
-  assert.ok(!/<[a-z][^>]*\son[a-z]+=/i.test(html), `${file}: event handler attribute found`);
-  const hashes = new Set<string>();
-  for (const match of html.matchAll(SCRIPT)) {
-    if (/\ssrc=/.test(match[1] ?? "")) continue;
-    const body = match[2] ?? "";
-    hashes.add(`'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`);
-  }
-  return [...hashes].sort();
-}
-
 function collect(): Hashes {
-  const routes = readFileSync(join(root, ".next", "app-path-routes-manifest.json"), "utf8");
-  const pages = Object.keys(JSON.parse(routes) as Record<string, string>)
+  const pages = Object.keys(json<Record<string, string>>("app-path-routes-manifest.json"))
     .filter((key) => key.endsWith("/page"))
     .map((key) => key.slice(0, -"/page".length) || "/");
-  const files = htmlFiles(appDir).filter((file) => file !== "/_global-error.html");
+  const files = filesEndingIn(".html", appDir, "").filter((file) => file !== "/_global-error.html");
   const found: Hashes = {};
   for (const file of files) {
     found[routeOf(file)] = inlineScriptHashes(file, readFileSync(join(appDir, file), "utf8"));
   }
-  const manifest = JSON.parse(
-    readFileSync(join(root, ".next", "prerender-manifest.json"), "utf8"),
-  ) as PrerenderManifest;
-  assertPrerendered(pages, Object.keys(found), manifest);
+  assertPrerendered(pages, Object.keys(found), json<PrerenderManifest>("prerender-manifest.json"));
   return Object.fromEntries(Object.entries(found).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 const mode = process.argv[2];
 assert.ok(mode === "write" || mode === "verify", "usage: csp-hashes.ts write|verify");
-const current = collect();
-const serialized = `${JSON.stringify(current, null, 2)}\n`;
+const hashes = collect();
 if (mode === "write") {
-  mkdirSync(join(root, ".next", "cache"), { recursive: true });
-  writeFileSync(hashFile, serialized);
-  copyFileSync(join(root, ".next", "BUILD_ID"), buildIdFile);
-  console.log(`csp-hashes: wrote ${Object.keys(current).length} routes`);
+  const server = json<{ config: { adapterPath?: string } }>("required-server-files.json");
+  assertNoAdapter(process.env, server.config.adapterPath);
+  const manifest = writeCsp(json<RoutesManifest>("routes-manifest.json"), hashes);
+  writeFileSync(`${routesFile}.tmp`, JSON.stringify(manifest));
+  renameSync(`${routesFile}.tmp`, routesFile);
+  console.log(`csp-hashes: wrote ${Object.keys(hashes).length} routes`);
 } else {
-  assert.equal(
-    readFileSync(hashFile, "utf8"),
-    serialized,
-    "inline script hashes changed between builds",
+  verifyCsp(json<RoutesManifest>("routes-manifest.json"), hashes);
+  assertOnlyCopy(
+    filesEndingIn(".json", nextDir, "/cache").map((file) => [
+      file,
+      readFileSync(join(nextDir, file), "utf8"),
+    ]),
   );
-  rmSync(buildIdFile, { force: true });
-  console.log(`csp-hashes: ${Object.keys(current).length} routes verified`);
+  console.log(`csp-hashes: ${Object.keys(hashes).length} routes verified`);
 }

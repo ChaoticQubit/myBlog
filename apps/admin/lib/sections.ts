@@ -1,7 +1,7 @@
 import { type FeatureId, type Features, isOn } from "@myblog/site/features";
-import { parseSiteFeatures, SITE_KEYS } from "@myblog/site/settings";
+import { parseSiteFeatures, parseSiteIdentity, SITE_KEYS } from "@myblog/site/settings";
 import type { OwnerDb } from "@myblog/site/working";
-import type { IconName, MenuGroup } from "@myblog/ui/admin/AdminFrame";
+import type { Brand, IconName, MenuGroup } from "@myblog/ui/admin/AdminFrame";
 
 const GROUPS = ["Content", "Site"] as const;
 
@@ -147,5 +147,21 @@ export async function readFrameState(open: () => OwnerDb, timeoutMs = 3000): Pro
     return { database: "down", features: null };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * The site's name and address from the working settings, for the block above the menu.
+ * Null when they cannot be read, and the frame then names itself.
+ */
+export async function readBrand(open: () => OwnerDb): Promise<Brand | null> {
+  try {
+    const rows = await open().sql<{ value: unknown }[]>`
+      select value from settings where key = ${SITE_KEYS.identity}`;
+    const parsed = parseSiteIdentity(rows[0]?.value);
+    if (!parsed.ok) return null;
+    return { name: parsed.data.name, address: new URL(parsed.data.origin).host };
+  } catch {
+    return null;
   }
 }
