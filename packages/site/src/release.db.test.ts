@@ -163,6 +163,12 @@ async function whileLocked<T>(start: () => Promise<T>[]): Promise<T[]> {
   return Promise.all(running);
 }
 
+const foundBy = async (query: string) =>
+  (
+    await web.sql`select distinct title from search_live_passages(${query})
+      where method = 'fulltext' order by title`
+  ).map((row) => row.title);
+
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 async function uploadPdf(sanitized: boolean): Promise<string> {
@@ -216,6 +222,20 @@ describe.skipIf(skipReason !== "")("publishing against the live database", () =>
   });
 
   describe("release", () => {
+    test("search answers from a release, and from an earlier one gone back to, at once", async () => {
+      await clear();
+      const first = await publish([...base, shelf("s", "Lighthouse")]);
+      expect(await foundBy("lighthouse")).toEqual(["Lighthouse"]);
+      await publish([...base, shelf("s", "Windmill")]);
+      expect([await foundBy("lighthouse"), await foundBy("windmill")]).toEqual([[], ["Windmill"]]);
+      await superSql`delete from snapshot_passages`;
+      await back(first);
+      expect([await foundBy("lighthouse"), await foundBy("windmill")]).toEqual([
+        ["Lighthouse"],
+        [],
+      ]);
+    });
+
     test("publishes only the changes picked", async () => {
       await publish([...base, shelf("a", "A"), shelf("b", "B")]);
       const working = [...base, shelf("a", "A2"), shelf("c", "C")];
