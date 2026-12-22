@@ -18,6 +18,13 @@ export type TemplateInfo = {
 
 export const TEMPLATES: readonly TemplateInfo[] = [
   {
+    id: "margin-notes",
+    title: "Margin Notes",
+    description: "A serif notebook with projects, sources and notes kept in the margin.",
+    pickable: false,
+    accents: ["#f19a7e"],
+  },
+  {
     id: "fixture",
     title: "Fixture",
     description: "Bare markup that holds the template contract in tests and build checks.",
@@ -25,7 +32,7 @@ export const TEMPLATES: readonly TemplateInfo[] = [
   },
 ];
 
-export const DEFAULT_TEMPLATE_ID = "fixture";
+export const DEFAULT_TEMPLATE_ID = "margin-notes";
 
 export function templateInfo(id: string): TemplateInfo {
   const found = TEMPLATES.find((entry) => entry.id === id);
