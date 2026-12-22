@@ -123,6 +123,7 @@ const APP_TABLES = [
   "releases",
   "live_items",
   "release_items",
+  "snapshot_passages",
   "schema_migrations",
 ];
 const PUBLIC_VIEWS = [
@@ -487,7 +488,7 @@ describe.skipIf(skipReason !== "")("row level security against the live database
   });
 
   describe("indexer", () => {
-    test("writes only search_passages", async () => {
+    test("writes search_passages, and of live passages only the vectors", async () => {
       await indexer.sql`insert into search_passages (source_type, source_id, url, title, text, audience, embedding, embedding_version)
         values ('page', 'idx', '/idx', 'Indexed', 'indexed text', 'public', ${vec(5)}::extensions.vector, 'gte-small')`;
       await indexer.sql`update search_passages set valid = false where source_id = 'idx'`;
@@ -496,7 +497,16 @@ describe.skipIf(skipReason !== "")("row level security against the live database
       expect(rows[0]?.n).toBe(1);
       await indexer.sql`delete from search_passages where source_id = 'idx'`;
       const writable = await writableColumns();
-      for (const t of APP_TABLES.filter((n) => n !== "search_passages")) {
+      await indexer.sql`update snapshot_passages set embedding = null, embedding_version = null`;
+      for (const run of [
+        "update snapshot_passages set text = text",
+        "insert into snapshot_passages default values",
+        "delete from snapshot_passages",
+      ]) {
+        await failsWith("42501", () => indexer.sql.unsafe(run));
+      }
+      const others = ["search_passages", "snapshot_passages"];
+      for (const t of APP_TABLES.filter((n) => !others.includes(n))) {
         const col = writable.get(t) ?? "";
         await failsWith("42501", () => indexer.sql.unsafe(`select * from public.${t}`));
         await failsWith("42501", () =>
