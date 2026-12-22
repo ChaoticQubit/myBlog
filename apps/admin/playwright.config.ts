@@ -34,7 +34,7 @@ export default defineConfig({
     {
       name: "webkit",
       use: { browserName: "webkit" },
-      testMatch: ["**/cookie-scope.e2e.ts", "**/settings.e2e.ts"],
+      testMatch: ["cookie-scope", "live", "settings", "shelf"].map((name) => `**/${name}.e2e.ts`),
     },
   ],
   use: {

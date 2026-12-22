@@ -5,21 +5,7 @@ import { HealthPanel } from "./HealthPanel";
 import { unlabelledControls } from "./lib/label-check";
 import { PersonaEditor } from "./PersonaEditor";
 import { ProjectCurator } from "./ProjectCurator";
-import { ShelfEditor } from "./ShelfEditor";
 
-const media = {
-  id: 1,
-  kind: "book" as const,
-  title: "Sample book",
-  creator: null,
-  url: null,
-  note: null,
-  startedOn: null,
-  finishedOn: null,
-  position: 0,
-  hidden: true,
-  version: "v",
-};
 const project = {
   id: 1,
   slug: "sample-repo",
@@ -58,9 +44,6 @@ const values = {
 };
 
 const screens: Record<string, string> = {
-  shelf: renderToStaticMarkup(
-    <ShelfEditor entries={[media]} displayedTarget="local" saveAction="/shelf/save" />,
-  ),
   projects: renderToStaticMarkup(
     <ProjectCurator
       projects={[project]}
@@ -101,7 +84,7 @@ describe("admin screens", () => {
   }
 
   test("each screen starts with one sentence saying what it controls", () => {
-    for (const name of ["shelf", "projects", "persona", "health"]) {
+    for (const name of ["projects", "persona", "health"]) {
       expect(screens[name]).toContain('class="page-intro"');
     }
   });
@@ -109,6 +92,5 @@ describe("admin screens", () => {
   test("the awkward fields explain themselves", () => {
     expect(screens.projects).toContain("Lists this project before the others on the home page.");
     expect(screens.persona).toContain("Tick to let the chat use this fact.");
-    expect(screens.shelf).toContain("Leave empty while you are still on it");
   });
 });

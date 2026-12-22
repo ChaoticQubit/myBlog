@@ -134,17 +134,16 @@ for (const path of PAGES) {
 }
 
 test.describe("after a save", () => {
-  test("the shelf says where the change went and when the public site shows it", async ({
-    page,
-  }) => {
+  test("the shelf says the change is saved and when visitors see it", async ({ page }) => {
     await page.goto("/shelf");
-    const add = page.locator("form.shelf-add");
-    await add.getByLabel("Title").fill(`${PREFIX} notice book`);
-    await add.getByRole("button", { name: "Add entry" }).click();
-    const notice = page.getByRole("status");
-    await expect(notice).toContainText("Saved to the local database");
-    await expect(notice).toContainText("public site shows this after its next build");
-    await expect(notice).toContainText("scripts/preview.sh --real");
+    await page.getByRole("button", { name: "Add to shelf" }).click();
+    const drawer = page.getByRole("dialog");
+    await drawer.getByLabel("Title", { exact: true }).fill(`${PREFIX} notice book`);
+    await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
+    await expect(drawer).toContainText("Visitors cannot see this.");
+    await drawer.getByRole("switch", { name: "Show to visitors" }).click();
+    await expect(drawer).toContainText("Visitors see this after the next Make it live.");
+    await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
   });
 
   test("the profile says the file was saved and how to publish it", async ({ page }) => {
