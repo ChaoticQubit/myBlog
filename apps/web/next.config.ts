@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadEssays } from "@myblog/content/load";
 import { loadUnfinished } from "@myblog/content/unfinished";
+import { activeTemplateId } from "@myblog/templates/registry";
 import { THEME_BOOTSTRAP_CSP_SOURCE } from "@myblog/ui/lib/theme-bootstrap";
 import type { NextConfig } from "next";
 
@@ -84,6 +85,8 @@ const root = join(process.cwd(), "..", "..");
 const content = loadEssays({ root, env: process.env });
 const unfinished = loadUnfinished({ root, env: process.env });
 
+const template = activeTemplateId(undefined, process.env);
+
 const config: NextConfig = {
   env: {
     MYBLOG_WITHDRAWN: JSON.stringify(content.withdrawn),
@@ -93,7 +96,10 @@ const config: NextConfig = {
     }),
   },
   reactStrictMode: true,
-  transpilePackages: ["@myblog/db", "@myblog/persona", "@myblog/search"],
+  transpilePackages: ["@myblog/db", "@myblog/persona", "@myblog/search", "@myblog/templates"],
+  turbopack: {
+    resolveAlias: { "@myblog/active-template": `@myblog/templates/${template}` },
+  },
   generateBuildId: pinnedBuildId,
   experimental: { caseSensitiveRoutes: true },
   async redirects() {

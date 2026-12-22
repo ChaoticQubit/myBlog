@@ -22,6 +22,7 @@ services:
     volumes: *work-volumes
     environment:
       BEND_NO_TELEMETRY: "1"
+      MYBLOG_TEMPLATE: ${MYBLOG_TEMPLATE:-}
       DATABASE_URL_LOCAL: postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres
       EMBED_URL: http://functions:9000
       EMBED_SECRET: ${EMBED_SECRET:-}
@@ -72,6 +73,7 @@ services:
     volumes: *work-volumes
     environment:
       MYBLOG_CONTENT: ${MYBLOG_CONTENT:-}
+      MYBLOG_TEMPLATE: ${MYBLOG_TEMPLATE:-}
       DATABASE_URL_WEB_READER: postgres://web_reader:${WEB_READER_PASSWORD:-}@db:5432/postgres
       EMBED_URL: http://functions:9000
       EMBED_SECRET: ${EMBED_SECRET:-}
