@@ -109,10 +109,7 @@
 }
 
 .shelf-editor input[type="text"],
-.shelf-editor input[type="url"],
-.shelf-editor input[type="number"],
 .shelf-editor input[type="date"],
-.shelf-editor select,
 .shelf-editor textarea {
   display: block;
   width: 100%;

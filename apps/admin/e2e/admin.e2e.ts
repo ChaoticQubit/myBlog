@@ -266,7 +266,7 @@ test.describe("the look", () => {
       entry,
       `import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Button, Drawer, Switch, Tabs } from ${JSON.stringify(parts)};
+import { Button, Drawer, SelectField, Switch, Tabs, TextArea, TextField } from ${JSON.stringify(parts)};
 
 function Harness() {
   const [open, setOpen] = useState(false);
@@ -279,6 +279,9 @@ function Harness() {
       <Drawer open={open} title="Panel" onClose={() => setOpen(false)}
         foot={<Button onClick={() => setOpen(false)}>Done</Button>}>
         <Button>Inside</Button>
+        <TextField label="Name" />
+        <SelectField label="Kind" options={[{ value: "book", label: "Book" }]} />
+        <TextArea label="Note" />
       </Drawer>
       <Tabs label="Pick" tabs={tabs} value={tab} onChange={setTab}><p>panel {tab}</p></Tabs>
       <Switch label="Show" checked={on} onChange={setOn} />
@@ -301,9 +304,20 @@ createRoot(document.getElementById("root")).render(<Harness />);
     await page.keyboard.press("Enter");
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Inside" })).toBeFocused();
-    for (let step = 0; step < 4; step += 1) {
+    const stops = [
+      dialog.getByRole("textbox", { name: "Name" }),
+      dialog.getByRole("combobox", { name: "Kind" }),
+      dialog.getByRole("textbox", { name: "Note" }),
+      dialog.getByRole("button", { name: "Done" }),
+      dialog.getByRole("button", { name: "Inside" }),
+    ];
+    for (const stop of stops) {
       await page.keyboard.press("Tab");
-      await expect(opener).not.toBeFocused();
+      await expect(stop).toBeFocused();
+    }
+    for (const stop of stops.slice(0, -1).reverse()) {
+      await page.keyboard.press("Shift+Tab");
+      await expect(stop).toBeFocused();
     }
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
@@ -332,8 +346,6 @@ createRoot(document.getElementById("root")).render(<Harness />);
 });
 
 test.describe("a target file left over from before", () => {
-  test.use({ javaScriptEnabled: false });
-
   test.beforeAll(() => {
     writeFileSync(TARGET_FILE, "prod\n");
   });
@@ -345,12 +357,12 @@ test.describe("a target file left over from before", () => {
     await connection.close();
   });
 
-  test("changes nothing: a plain form save lands in the local database", async ({ page }) => {
+  test("changes nothing: a save on the shelf lands in the local database", async ({ page }) => {
     await page.goto("/shelf");
-    const add = page.locator("form.shelf-add");
-    await add.getByLabel("Title").fill("e2e leftover book");
-    await add.getByRole("button", { name: "Add entry" }).click();
-    await expect(page.getByRole("status")).toContainText("Saved to the local database");
+    await page.getByRole("button", { name: "Add to shelf" }).click();
+    const drawer = page.getByRole("dialog");
+    await drawer.getByLabel("Title", { exact: true }).fill("e2e leftover book");
+    await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
     await expect(page.getByText("PRODUCTION")).toHaveCount(0);
     const connection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
     const rows = await connection.sql<{ n: number }[]>`

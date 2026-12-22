@@ -4,21 +4,7 @@ import { EssayEditor, PinPicker } from "./EssayEditor";
 import { HealthPanel } from "./HealthPanel";
 import { unlabelledControls } from "./lib/label-check";
 import { PersonaEditor } from "./PersonaEditor";
-import { ShelfEditor } from "./ShelfEditor";
 
-const media = {
-  id: 1,
-  kind: "book" as const,
-  title: "Sample book",
-  creator: null,
-  url: null,
-  note: null,
-  startedOn: null,
-  finishedOn: null,
-  position: 0,
-  hidden: true,
-  version: "v",
-};
 const fact = {
   id: 1,
   label: "Sample fact",
@@ -43,9 +29,6 @@ const values = {
 };
 
 const screens: Record<string, string> = {
-  shelf: renderToStaticMarkup(
-    <ShelfEditor entries={[media]} displayedTarget="local" saveAction="/shelf/save" />,
-  ),
   persona: renderToStaticMarkup(
     <PersonaEditor
       draft={{ id: 1, voice: "v", styleExamples: [], boundaries: "", version: "v" }}
@@ -78,13 +61,12 @@ describe("admin screens", () => {
   }
 
   test("each screen starts with one sentence saying what it controls", () => {
-    for (const name of ["shelf", "persona", "health"]) {
+    for (const name of ["persona", "health"]) {
       expect(screens[name]).toContain('class="page-intro"');
     }
   });
 
   test("the awkward fields explain themselves", () => {
     expect(screens.persona).toContain("Tick to let the chat use this fact.");
-    expect(screens.shelf).toContain("Leave empty while you are still on it");
   });
 });
