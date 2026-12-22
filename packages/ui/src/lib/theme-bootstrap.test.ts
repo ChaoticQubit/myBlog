@@ -5,8 +5,12 @@ import { THEME_BOOTSTRAP_CSP_SOURCE, THEME_BOOTSTRAP_SCRIPT } from "./theme-boot
 
 type Root = { dataset: Record<string, string>; style: Record<string, string> };
 
-function run(storage: "absent" | "throws" | { getItem: () => unknown }): Root {
-  const root: Root = { dataset: {}, style: {} };
+function run(
+  storage: "absent" | "throws" | { getItem: () => unknown },
+  siteDefault?: string,
+): Root {
+  const dataset: Record<string, string> = siteDefault ? { defaultTheme: siteDefault } : {};
+  const root: Root = { dataset, style: {} };
   const sandbox: Record<string, unknown> = { document: { documentElement: root } };
   if (storage === "throws") {
     Object.defineProperty(sandbox, "localStorage", {
@@ -77,6 +81,39 @@ describe("theme bootstrap script", () => {
       },
     } as { getItem: () => unknown });
     expect(keys).toEqual(["arman.theme"]);
+  });
+});
+
+describe("theme bootstrap with a site default", () => {
+  test.each([
+    ["nothing is stored", stored(null)],
+    ["the stored value is garbage", stored("LIGHT")],
+    ["localStorage access throws", "throws" as const],
+    ["localStorage is absent", "absent" as const],
+    [
+      "getItem throws",
+      {
+        getItem: () => {
+          throw new Error("denied");
+        },
+      },
+    ],
+  ])("opens light on a light site when %s", (_, storage) => {
+    const root = run(storage, "light");
+    expect(root.dataset.theme).toBe("light");
+    expect(root.style.colorScheme).toBe("light");
+  });
+
+  test("lets a stored dark choice beat a light default", () => {
+    expect(run(stored("dark"), "light").dataset.theme).toBe("dark");
+  });
+
+  test("lets a stored light choice beat a dark default", () => {
+    expect(run(stored("light"), "dark").dataset.theme).toBe("light");
+  });
+
+  test.each(["dark", "LIGHT", "sepia"])("opens dark for the default %p", (siteDefault) => {
+    expect(run(stored(null), siteDefault).dataset.theme).toBe("dark");
   });
 });
 

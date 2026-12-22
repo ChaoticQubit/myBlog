@@ -66,6 +66,58 @@ test.each([
   }
 });
 
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const channel = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(one: string, other: string): number {
+  const [low, high] = [luminance(one), luminance(other)].sort((a, b) => a - b) as [number, number];
+  return (high + 0.05) / (low + 0.05);
+}
+
+function paper(css: string, mode: "dark" | "light", name: string): string {
+  const selector = `:root[data-theme="${mode}"] {`;
+  const block = css.split(selector)[1]?.split("}")[0] ?? "";
+  const value = new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(block)?.[1];
+  if (!value) throw new Error(`no --${name} under ${selector}`);
+  return value;
+}
+
+test("contrast follows the WCAG formula", () => {
+  expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 5);
+  expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
+  expect(() => paper("", "dark", "paper")).toThrow("no --paper");
+});
+
+describe.each(
+  TEMPLATES.flatMap((entry) => (entry.accents ? [[entry.id, entry.accents] as const] : [])),
+)("accents of %s", (id, accents) => {
+  const css = readFileSync(join(import.meta.dir, id, "style.css"), "utf8");
+
+  test.each(accents.map((accent) => [accent.name, accent] as const))(
+    "%s reads as text on every paper in both modes",
+    (_, accent) => {
+      for (const mode of ["dark", "light"] as const) {
+        for (const name of ["paper", "raised"]) {
+          expect(contrast(accent[mode], paper(css, mode, name))).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    },
+  );
+
+  test("are read by the style sheet, the first pair standing in", () => {
+    const [{ dark, light }] = accents;
+    const inDark = `var(--accent-dark, ${dark})`;
+    const inLight = `var(--accent-light, ${light})`;
+    const declared = [...css.matchAll(/--accent: ([^;]+);/g)].map((match) => match[1]);
+    expect(declared).toEqual([inDark, inDark, inLight, inLight, "LinkText"]);
+  });
+});
+
 describe.each(TEMPLATES.map((entry) => [entry.id, entry] as const))("template %s", (id, info) => {
   const load = async () => ((await import(`./${id}/index.tsx`)) as { template: Template }).template;
 
