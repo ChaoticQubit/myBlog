@@ -15,46 +15,62 @@ function locs(xml: string): string[] {
 }
 
 test.describe("A16 discovery routes", () => {
-  test("feed.xml is RSS with canonical apex links", async ({ request }) => {
-    const { response, body } = await textOf(request, "/feed.xml");
-    expect(response.status()).toBe(200);
-    expect(response.headers()["content-type"]).toContain("application/rss+xml");
-    expect(body).toContain('<rss version="2.0"');
-    const links = [...body.matchAll(/<link>([^<]+)<\/link>/g)].map((match) => match[1] ?? "");
-    for (const link of links) expect(link.startsWith(`${ORIGIN}/`)).toBe(true);
-    for (const slug of HIDDEN) expect(body).not.toContain(slug);
-    if (!EMPTY) {
+  if (EMPTY) {
+    test("feed.xml is not found while nothing is released", async ({ request }) => {
+      const { response } = await textOf(request, "/feed.xml");
+      expect(response.status()).toBe(404);
+    });
+
+    test("sitemap.xml is empty while nothing is released", async ({ request }) => {
+      const { response, body } = await textOf(request, "/sitemap.xml");
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toContain("xml");
+      expect(body).toContain("<urlset");
+      expect(locs(body)).toEqual([]);
+    });
+
+    test("robots.txt names no sitemap while nothing is released", async ({ request }) => {
+      const { response, body } = await textOf(request, "/robots.txt");
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toContain("text/plain");
+      expect(body).toContain("Allow: /");
+      expect(body).not.toMatch(/Sitemap:|Host:|Disallow:\s*\/\s*$/m);
+    });
+  } else {
+    test("feed.xml is RSS with canonical apex links", async ({ request }) => {
+      const { response, body } = await textOf(request, "/feed.xml");
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toContain("application/rss+xml");
+      expect(body).toContain('<rss version="2.0"');
+      const links = [...body.matchAll(/<link>([^<]+)<\/link>/g)].map((match) => match[1] ?? "");
+      for (const link of links) expect(link.startsWith(`${ORIGIN}/`)).toBe(true);
+      for (const slug of HIDDEN) expect(body).not.toContain(slug);
       expect(body).toContain(`<guid isPermaLink="true">${ORIGIN}/writing/${LIVE}</guid>`);
-    }
-  });
+    });
 
-  test("sitemap.xml lists public canonical pages only", async ({ request }) => {
-    const { response, body } = await textOf(request, "/sitemap.xml");
-    expect(response.status()).toBe(200);
-    expect(response.headers()["content-type"]).toContain("xml");
-    const urls = locs(body);
-    for (const url of urls) {
-      expect(url.startsWith(`${ORIGIN}/`)).toBe(true);
-      expect(url).not.toMatch(/localhost|\?|#|\/admin|\/search/);
-    }
-    expect(urls).toContain(`${ORIGIN}/privacy`);
-    expect(urls).toContain(`${ORIGIN}/writing`);
-    for (const slug of HIDDEN) expect(body).not.toContain(slug);
-    if (EMPTY) {
-      expect(urls).not.toContain(`${ORIGIN}/projects`);
-      expect(urls).not.toContain(`${ORIGIN}/shelf`);
-    } else {
+    test("sitemap.xml lists public canonical pages only", async ({ request }) => {
+      const { response, body } = await textOf(request, "/sitemap.xml");
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toContain("xml");
+      const urls = locs(body);
+      for (const url of urls) {
+        expect(url.startsWith(`${ORIGIN}/`)).toBe(true);
+        expect(url).not.toMatch(/localhost|\?|#|\/admin|\/search/);
+      }
+      expect(urls).toContain(`${ORIGIN}/privacy`);
+      expect(urls).toContain(`${ORIGIN}/writing`);
+      for (const slug of HIDDEN) expect(body).not.toContain(slug);
       expect(urls).toContain(`${ORIGIN}/writing/${LIVE}`);
-    }
-  });
+    });
 
-  test("robots.txt allows crawling and names the sitemap", async ({ request }) => {
-    const { response, body } = await textOf(request, "/robots.txt");
-    expect(response.status()).toBe(200);
-    expect(response.headers()["content-type"]).toContain("text/plain");
-    expect(body).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
-    expect(body).not.toMatch(/Disallow:\s*\/\s*$/m);
-  });
+    test("robots.txt allows crawling and names the sitemap", async ({ request }) => {
+      const { response, body } = await textOf(request, "/robots.txt");
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toContain("text/plain");
+      expect(body).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+      expect(body).not.toMatch(/Disallow:\s*\/\s*$/m);
+    });
+  }
 
   test("privacy page renders and never carries invented policy", async ({ page }) => {
     const response = await page.goto("/privacy");
