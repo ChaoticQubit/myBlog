@@ -4,6 +4,7 @@ import {
   AUTOSAVE_PAUSE_MS,
   createSaver,
   initialState,
+  leaveGuard,
   leavesPage,
   nextSend,
   postSave,
@@ -245,6 +246,16 @@ function harness(post: (request: SaveRequest<Doc>) => Promise<Reply<Doc>>) {
 const flushMicrotasks = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe("saver", () => {
+  test("a new item cannot be saved without a way to learn its id", () => {
+    const post = async (): Promise<Reply<Doc>> => ({
+      kind: "answer",
+      answer: { status: "not_found" },
+    });
+    const create = { value: { text: "" }, version: null, post };
+    expect(() => createSaver<Doc>(create)).toThrow("a new item needs adopt");
+    expect(() => createSaver<Doc>({ ...create, adopt: (draft) => draft })).not.toThrow();
+  });
+
   test("keeps one timer and tells listeners", async () => {
     const sent: SaveRequest<Doc>[] = [];
     const { saver, tick, timers } = harness(async (request) => {
@@ -421,5 +432,55 @@ describe("leavesPage", () => {
     expect(leavesPage(click(link("/shelf"), { metaKey: true }))).toBe(false);
     expect(leavesPage(click(link("/shelf"), { button: 1 }))).toBe(false);
     expect(leavesPage(click(link("/shelf"), { defaultPrevented: true }))).toBe(false);
+  });
+
+  test("leaving with unsaved edits asks once, and asks again if the page stays", () => {
+    let unsaved = true;
+    let agrees = false;
+    let asked = 0;
+    let now = 10_000;
+    const guard = leaveGuard(
+      () => unsaved,
+      () => {
+        asked += 1;
+        return agrees;
+      },
+      () => now,
+    );
+    const event = (over: object = {}) => {
+      const seen = { prevented: false };
+      const preventDefault = () => {
+        seen.prevented = true;
+      };
+      return {
+        seen,
+        event: click(link("/shelf"), { preventDefault, stopPropagation: () => {}, ...over }),
+      };
+    };
+    const refused = event();
+    guard.click(refused.event);
+    expect(refused.seen.prevented).toBe(true);
+    const direct = event();
+    guard.beforeUnload(direct.event);
+    expect(direct.seen.prevented).toBe(true);
+
+    agrees = true;
+    const agreed = event();
+    guard.click(agreed.event);
+    guard.beforeUnload(agreed.event);
+    expect(agreed.seen.prevented).toBe(false);
+    expect(asked).toBe(2);
+
+    now += 5_000;
+    const later = event();
+    guard.beforeUnload(later.event);
+    expect(later.seen.prevented).toBe(true);
+
+    unsaved = false;
+    const clean = event();
+    guard.click(clean.event);
+    guard.beforeUnload(clean.event);
+    expect(clean.seen.prevented).toBe(false);
+    expect(asked).toBe(2);
   });
 });

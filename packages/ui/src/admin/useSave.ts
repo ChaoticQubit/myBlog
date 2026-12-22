@@ -45,6 +45,7 @@ export type Adopt<T, V> = (draft: T, stored: V) => T;
 export const AUTOSAVE_PAUSE_MS = 1500;
 export const RETRY_WAITS_MS: readonly number[] = [1000, 3000, 8000, 20000];
 const REQUEST_TIMEOUT_MS = 30_000;
+const LEAVING_MS = 2000;
 
 export function initialState<T>(value: T, version: string | null): SaveState<T> {
   return {
@@ -211,6 +212,7 @@ export function createSaver<T, V = T>({
   setTimer = (run, ms) => setTimeout(run, ms),
   clearTimer = (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 }: SaverOptions<T, V>) {
+  invariant(version !== null || adopt !== undefined, "a new item needs adopt to learn its id");
   let state = initialState(value, version);
   let timer: unknown;
   const listeners = new Set<() => void>();
@@ -310,6 +312,32 @@ export function leavesPage(event: MouseEvent): boolean {
 }
 
 /**
+ * Warns once when unsaved changes would be left behind. A plain link raises both a click and a
+ * beforeunload, so a yes to the first also answers the second when it follows at once.
+ */
+export function leaveGuard(
+  unsaved: () => boolean,
+  confirm: (question: string) => boolean,
+  now: () => number = Date.now,
+) {
+  let agreedAt = Number.NEGATIVE_INFINITY;
+  return {
+    beforeUnload: (event: Event) => {
+      if (unsaved() && now() - agreedAt > LEAVING_MS) event.preventDefault();
+    },
+    click: (event: MouseEvent) => {
+      if (!unsaved() || !leavesPage(event)) return;
+      if (confirm("You have unsaved changes. Leave this page anyway?")) {
+        agreedAt = now();
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  };
+}
+
+/**
  * The one way an admin screen saves. It autosaves after a pause, warns before the page is left
  * with unsaved changes, and reports problems by field path.
  * The url, value, version and adopt given on first render are the ones kept.
@@ -331,16 +359,10 @@ export function useSave<T, V = T>({
   const state = useSyncExternalStore(saver.subscribe, saver.get, saver.get);
 
   useEffect(() => {
-    const unsaved = () => saveStatus(saver.get()) !== "saved";
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (unsaved()) event.preventDefault();
-    };
-    const click = (event: MouseEvent) => {
-      if (!unsaved() || !leavesPage(event)) return;
-      if (window.confirm("You have unsaved changes. Leave this page anyway?")) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
+    const { beforeUnload, click } = leaveGuard(
+      () => saveStatus(saver.get()) !== "saved",
+      (question) => window.confirm(question),
+    );
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", click, true);
     return () => {
