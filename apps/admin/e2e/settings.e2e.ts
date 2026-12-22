@@ -89,7 +89,7 @@ test("features, site and design are saved from the menu", async ({ page }) => {
   await menu.getByRole("link", { name: "Design" }).click();
   await expect(page.getByRole("radio", { name: "Moss" })).toBeEnabled();
   await page.getByRole("radio", { name: "Moss" }).check();
-  await page.getByRole("radio", { name: "Light" }).check();
+  await page.getByRole("button", { name: "Light" }).click();
   await expect(status(page)).toHaveText("Saved");
   await expect
     .poll(() => storedValue("site_design"))
@@ -254,6 +254,6 @@ test("a broken row says which part and waits for the owner", async ({ page }) =>
   await expect(page.getByText("Opening look: Choose dark or light.")).toBeVisible();
   expect(await storedValue("site_design")).toEqual({ colorMode: "sepia" });
   await page.getByRole("button", { name: "Put back the defaults" }).click();
-  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true");
   expect((await storedValue("site_design"))?.colorMode).toBe("dark");
 });

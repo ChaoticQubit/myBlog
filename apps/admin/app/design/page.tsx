@@ -1,6 +1,7 @@
 import "@myblog/ui/styles/admin/settings.css";
 import { TEMPLATES } from "@myblog/templates/registry";
-import { BrokenSettings, DesignForm } from "@myblog/ui/admin/SettingsScreens";
+import { PageHead } from "@myblog/ui/admin/parts";
+import { BrokenSettings, DesignForm, SaveSlot } from "@myblog/ui/admin/SettingsScreens";
 import { designChoices, readStoredSite } from "../../lib/settings.ts";
 import { PageFrame } from "../page-frame.tsx";
 
@@ -23,14 +24,9 @@ async function Choices() {
 
 export default function DesignPage() {
   return (
-    <PageFrame>
-      <div className="adm-page">
-        <div className="adm-head">
-          <h1>Design</h1>
-          <p>Your content stays the same whichever template you pick.</p>
-        </div>
-        <Choices />
-      </div>
+    <PageFrame actions={<SaveSlot />}>
+      <PageHead title="Design" note="Your content stays the same whichever template you pick." />
+      <Choices />
     </PageFrame>
   );
 }

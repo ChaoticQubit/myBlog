@@ -1,5 +1,6 @@
 import "@myblog/ui/styles/admin/settings.css";
-import { BrokenSettings, FeaturesForm, SiteForm } from "@myblog/ui/admin/SettingsScreens";
+import { PageHead, TabLinks } from "@myblog/ui/admin/parts";
+import { BrokenSettings, FeaturesForm, SaveSlot, SiteForm } from "@myblog/ui/admin/SettingsScreens";
 import { notFound } from "next/navigation";
 import { readFeatureRows, readStoredSite, SETTINGS_TABS } from "../../../lib/settings.ts";
 import { PageFrame } from "../../page-frame.tsx";
@@ -50,20 +51,14 @@ export default async function Settings({ params }: { params: Promise<{ tab?: str
   if (!current) notFound();
   const Panel = TABS[current.slug];
   return (
-    <PageFrame>
-      <div className="adm-page">
-        <div className="adm-head">
-          <h1>Settings</h1>
-        </div>
-        <nav className="adm-tabs" aria-label="Settings tabs">
-          {SETTINGS_TABS.map((tab) => (
-            <a key={tab.slug} href={tab.href} aria-current={tab === current ? "page" : undefined}>
-              {tab.label}
-            </a>
-          ))}
-        </nav>
-        <Panel />
-      </div>
+    <PageFrame actions={<SaveSlot />}>
+      <PageHead title="Settings" />
+      <TabLinks
+        label="Settings tabs"
+        tabs={SETTINGS_TABS.map(({ slug, href, label }) => ({ value: slug, href, label }))}
+        value={current.slug}
+      />
+      <Panel />
     </PageFrame>
   );
 }

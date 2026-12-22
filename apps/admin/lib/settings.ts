@@ -124,10 +124,30 @@ const PAGE_CONTENT: Partial<Record<FeatureId, (item: Snapshot) => boolean>> = {
   contact: (item) => item.kind === "contact",
 };
 
+/**
+ * The switches in the order the owner sees them, with the dashboard's own words where they differ
+ * from the registry's.
+ */
+const SWITCHES: Readonly<Record<FeatureId, { title?: string; description?: string }>> = {
+  writing: {},
+  unfinished: { title: "Unfinished notes" },
+  projects: { description: "Picked repositories from GitHub" },
+  shelf: {},
+  resume: {},
+  chat: { title: "Ask me chat" },
+  search: {},
+  contact: { title: "Contact page" },
+  rss: {},
+  stats: {},
+  contact_form: {},
+  comments: {},
+  newsletter: {},
+};
+
 /** The switches of the registry, each marked when its page has nothing to show. */
 export function featureRows(snapshots: readonly Snapshot[]): FeatureRow[] {
-  return FEATURE_IDS.map((id) => {
-    const { title, description, needs, needsAny = [] } = FEATURES[id];
+  return (Object.keys(SWITCHES) as FeatureId[]).map((id) => {
+    const { title, description, needs, needsAny = [] } = { ...FEATURES[id], ...SWITCHES[id] };
     const fills = PAGE_CONTENT[id];
     const empty = fills !== undefined && !snapshots.some(fills);
     return { id, title, description, needs, needsAny, empty };

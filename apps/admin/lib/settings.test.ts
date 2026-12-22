@@ -131,6 +131,24 @@ describe("featureRows", () => {
     });
   });
 
+  test("names and orders the switches as the mockup does, the rest after them", () => {
+    expect(featureRows([]).map((each) => each.title)).toEqual([
+      "Writing",
+      "Unfinished notes",
+      "Projects",
+      "Shelf",
+      "Résumé",
+      "Ask me chat",
+      "Search",
+      "Contact page",
+      "RSS feed",
+      "Visitor stats",
+      "Contact form",
+      "Comments",
+      "Newsletter",
+    ]);
+  });
+
   test("marks the pages with nothing to show", () => {
     const rows = featureRows([
       snapshot("article", { state: "withdrawn" }),

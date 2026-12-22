@@ -1,7 +1,28 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  type FormEvent,
+  type ReactElement,
+  useEffect,
+  useId,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { createPortal } from "react-dom";
 import { invariant } from "../lib/invariant";
+import type { IconName } from "./AdminFrame";
+import {
+  Button,
+  Row,
+  Rows,
+  Segmented,
+  SelectField,
+  Sheet,
+  Switch,
+  Tag,
+  TextArea,
+  TextField,
+} from "./parts";
 import { useSave } from "./useSave";
 
 export type StoredPart<T> =
@@ -46,21 +67,29 @@ const LANGUAGES: readonly (readonly [string, string])[] = [
   ["zh-CN", "Chinese (simplified)"],
 ];
 
-const ICONS: Readonly<Record<string, string>> = {
-  writing: "M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3",
-  unfinished: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h4",
-  projects: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
-  shelf: "M5 4h4v16H5zM10 4h4v16h-4zM16 5l3-1 3 15-3 1z",
-  resume: "M6 3h12v18H6zM9 8h6M9 12h6M9 16h3",
-  chat: "M4 5h16v11H10l-5 4v-4H4z",
-  search: "M11 18a7 7 0 100-14 7 7 0 000 14zM16 16l4 4",
-  contact: "M4 6h16v12H4zM4 7l8 6 8-6",
-  contact_form: "M4 4h16v16H4zM8 9h8M8 13h8M8 17h4",
-  rss: "M5 19h.01M5 12a7 7 0 017 7M5 5a14 14 0 0114 14",
-  stats: "M5 20V11M12 20V4M19 20v-6",
-  comments: "M3 4h13v9H9l-4 3v-3H3zM16 9h5v9h-2v3l-4-3h-4v-2",
-  newsletter: "M21 3L3 10l7 3 3 7zM10 13l5-5",
+const drawn = (path: string) => (
+  <svg className="adm-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d={path} />
+  </svg>
+);
+
+const ICONS: Readonly<Record<string, IconName | ReactElement>> = {
+  writing: "writing",
+  unfinished: "notes",
+  projects: "projects",
+  shelf: "shelf",
+  resume: "cv",
+  chat: "chat",
+  search: "search",
+  contact: "mail",
+  rss: "rss",
+  stats: "stats",
+  contact_form: drawn("M4 4h16v16H4zM8 9h8M8 13h8M8 17h4"),
+  comments: drawn("M3 4h13v9H9l-4 3v-3H3zM16 9h5v9h-2v3l-4-3h-4v-2"),
+  newsletter: drawn("M21 3L3 10l7 3 3 7zM10 13l5-5"),
 };
+
+const EMPTY_NOTE = "Nothing to show yet, so its page will be empty.";
 
 export const languageChoice = (tag: string): string =>
   LANGUAGES.some(([known]) => known === tag) ? tag : "other";
@@ -87,7 +116,7 @@ export function featureNote(
     const lost = values[row.id] ? " Visitors will not get it." : "";
     return `Needs ${names}, ${are}.${lost}`;
   }
-  if (values[row.id] && row.empty) return "Nothing to show yet, so its page will be empty.";
+  if (values[row.id] && row.empty) return EMPTY_NOTE;
   return null;
 }
 
@@ -134,33 +163,66 @@ type Saving = {
   readonly reload: () => void;
 };
 
+const SAVE_SLOT = "adm-save-slot";
+
+/**
+ * Where a settings screen says whether its changes are saved. A page hands it to the frame's
+ * actions.
+ */
+export function SaveSlot() {
+  return <div id={SAVE_SLOT} className="adm-save" />;
+}
+
+export function saveSlot(found: HTMLElement | null): HTMLElement {
+  invariant(found, "the page offers no place for the save state");
+  return found;
+}
+
 function SaveState({ saving }: { saving: Saving }) {
   const { status, message, problems, save, overwrite, reload } = saving;
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(saveSlot(document.getElementById(SAVE_SLOT))), []);
+  const described = useId();
+  const stopped = status === "conflict" || status === "failed";
   const fieldsAreWrong = [...problems.keys()].some((path) => path !== "");
+  const action = (words: string, run: () => void) => (
+    <Button aria-describedby={described} onClick={run}>
+      {words}
+    </Button>
+  );
   return (
-    <div className="adm-save" data-status={status}>
-      <p role="status">{message}</p>
-      {status === "conflict" ? (
-        <p className="adm-save-actions">
-          <button type="button" onClick={reload}>
-            Reload that version
-          </button>
-          <button type="button" onClick={overwrite}>
-            Overwrite with mine
-          </button>
-        </p>
+    <>
+      {slot
+        ? createPortal(
+            <p
+              id={described}
+              role="status"
+              data-status={status}
+              className={stopped ? "adm-hidden" : "adm-sm adm-mut"}
+            >
+              {message}
+            </p>,
+            slot,
+          )
+        : null}
+      {stopped ? (
+        <Sheet pad className="adm-notice">
+          <p aria-hidden="true">{message}</p>
+          {status === "conflict" ? (
+            <div className="adm-notice-actions">
+              {action("Reload that version", reload)}
+              {action("Overwrite with mine", overwrite)}
+            </div>
+          ) : null}
+          {status === "failed" && !fieldsAreWrong ? (
+            <div className="adm-notice-actions">
+              {action("Try again", save)}
+              {action("Discard mine and reload", reload)}
+            </div>
+          ) : null}
+        </Sheet>
       ) : null}
-      {status === "failed" && !fieldsAreWrong ? (
-        <p className="adm-save-actions">
-          <button type="button" onClick={save}>
-            Try again
-          </button>
-          <button type="button" onClick={reload}>
-            Discard mine and reload
-          </button>
-        </p>
-      ) : null}
-    </div>
+    </>
   );
 }
 
@@ -168,10 +230,9 @@ function Hidden<T>({ saving }: { saving: Saving & { value: T; edit: (value: T) =
   const [asked, setAsked] = useState(false);
   if (asked && saving.status === "saved") return null;
   return (
-    <div className="adm-notice">
+    <Sheet pad className="adm-notice">
       <p>These are stored as private, so they cannot go live.</p>
-      <button
-        type="button"
+      <Button
         onClick={() => {
           setAsked(true);
           saving.edit(saving.value);
@@ -179,8 +240,8 @@ function Hidden<T>({ saving }: { saving: Saving & { value: T; edit: (value: T) =
         }}
       >
         Save them as public
-      </button>
-    </div>
+      </Button>
+    </Sheet>
   );
 }
 
@@ -206,95 +267,59 @@ export function FeaturesForm({
     <>
       <SaveState saving={saving} />
       {hidden ? <Hidden saving={saving} /> : null}
-      <div className="adm-sheet">
-        <ul className="adm-switches">
+      <Sheet className="adm-features">
+        <Rows pairs>
           {rows.map((row) => {
             const on = saving.value[row.id] === true;
             const note = featureNote(row, rows, saving.value);
+            const empty = note === EMPTY_NOTE;
             const problem = saving.problems.get(`features.${row.id}`);
             const id = `feature-${row.id}`;
             return (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  aria-labelledby={`${id}-title`}
-                  aria-describedby={`${id}-about${note ? ` ${id}-note` : ""}`}
-                  disabled={!ready}
-                  onClick={() => {
-                    saving.edit({ ...saving.value, [row.id]: !on });
-                    saving.save();
-                  }}
-                >
-                  <span className="adm-tile">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d={ICONS[row.id]} />
-                    </svg>
-                  </span>
-                  <span className="adm-switch-words">
-                    <span id={`${id}-title`} className="adm-switch-title">
-                      {row.title}
-                    </span>
+              <Row
+                key={row.id}
+                icon={ICONS[row.id]}
+                lit={on}
+                title={
+                  <>
+                    {row.title}
+                    {empty ? (
+                      <span aria-hidden="true">
+                        {" "}
+                        <Tag state="off">Empty page</Tag>
+                      </span>
+                    ) : null}
+                  </>
+                }
+                note={
+                  <>
                     <span id={`${id}-about`}>{row.description}</span>
                     {note ? (
-                      <span id={`${id}-note`} className="adm-switch-note">
+                      <span id={`${id}-note`} className={empty ? "adm-hidden" : "adm-need"}>
                         {note}
                       </span>
                     ) : null}
-                    {problem ? <span className="adm-problem">{problem}</span> : null}
-                  </span>
-                  <span className="adm-switch-state" aria-hidden="true">
-                    {on ? "On" : "Off"}
-                  </span>
-                  <span className="adm-track" aria-hidden="true" />
-                </button>
-              </li>
+                    {problem ? <span className="adm-need">{problem}</span> : null}
+                  </>
+                }
+              >
+                <span className="adm-state">{on ? "On" : "Off"}</span>
+                <Switch
+                  label={row.title}
+                  describedBy={`${id}-about${note ? ` ${id}-note` : ""}`}
+                  checked={on}
+                  disabled={!ready}
+                  onChange={(next) => {
+                    saving.edit({ ...saving.value, [row.id]: next });
+                    saving.save();
+                  }}
+                />
+              </Row>
             );
           })}
-        </ul>
-      </div>
+        </Rows>
+      </Sheet>
     </>
-  );
-}
-
-function Field({
-  id,
-  label,
-  hint,
-  problem,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  problem: string | undefined;
-  children: (props: {
-    id: string;
-    "aria-invalid": boolean;
-    "aria-describedby": string | undefined;
-  }) => ReactNode;
-}) {
-  const described = [hint ? `${id}-hint` : "", problem ? `${id}-problem` : ""].join(" ").trim();
-  return (
-    <div className="adm-field">
-      <label htmlFor={id}>{label}</label>
-      {children({
-        id,
-        "aria-invalid": problem !== undefined,
-        "aria-describedby": described || undefined,
-      })}
-      {hint ? (
-        <p id={`${id}-hint`} className="adm-hint">
-          {hint}
-        </p>
-      ) : null}
-      {problem ? (
-        <p id={`${id}-problem`} className="adm-problem">
-          {problem}
-        </p>
-      ) : null}
-    </div>
   );
 }
 
@@ -325,95 +350,78 @@ export function SiteForm({
     <>
       <SaveState saving={saving} />
       {hidden ? <Hidden saving={saving} /> : null}
-      <form className="adm-panel adm-form" onSubmit={submit} noValidate>
-        <Field
-          id="site-origin"
-          label="Site address"
-          hint="Where visitors find the site, such as https://example.com."
-          problem={problems.get("origin")}
-        >
-          {(props) => (
-            <input
-              {...props}
-              type="url"
+      <form onSubmit={submit} noValidate>
+        <Sheet pad className="adm-form">
+          <TextField
+            id="site-origin"
+            aria-invalid={false}
+            label="Site address"
+            hint="Where visitors find the site, such as https://example.com."
+            problem={problems.get("origin")}
+            type="url"
+            disabled={!ready}
+            value={value.origin}
+            onChange={(event) => change({ origin: event.target.value })}
+          />
+          <TextField
+            id="site-name"
+            aria-invalid={false}
+            label="Site name"
+            problem={problems.get("name")}
+            disabled={!ready}
+            value={value.name}
+            onChange={(event) => change({ name: event.target.value })}
+          />
+          <SelectField
+            id="site-language"
+            aria-invalid={false}
+            label="Language"
+            problem={typed ? undefined : problems.get("language")}
+            options={[
+              ...LANGUAGES.map(([tag, name]) => ({ value: tag, label: name })),
+              { value: "other", label: "Another language" },
+            ]}
+            disabled={!ready}
+            value={typed ? "other" : value.language}
+            onChange={(event) => {
+              const chosen = event.target.value;
+              setTyped(chosen === "other");
+              if (chosen !== "other") change({ language: chosen });
+            }}
+          />
+          {typed ? (
+            <TextField
+              id="site-language-tag"
+              aria-invalid={false}
+              label="Language tag"
+              hint="For example nl, sv or en-GB."
+              problem={problems.get("language")}
               disabled={!ready}
-              value={value.origin}
-              onChange={(event) => change({ origin: event.target.value })}
+              value={value.language}
+              onChange={(event) => change({ language: event.target.value })}
             />
-          )}
-        </Field>
-        <Field id="site-name" label="Site name" problem={problems.get("name")}>
-          {(props) => (
-            <input
-              {...props}
-              disabled={!ready}
-              value={value.name}
-              onChange={(event) => change({ name: event.target.value })}
-            />
-          )}
-        </Field>
-        <Field
-          id="site-language"
-          label="Language"
-          problem={typed ? undefined : problems.get("language")}
-        >
-          {(props) => (
-            <select
-              {...props}
-              disabled={!ready}
-              value={typed ? "other" : value.language}
-              onChange={(event) => {
-                const chosen = event.target.value;
-                setTyped(chosen === "other");
-                if (chosen !== "other") change({ language: chosen });
-              }}
-            >
-              {LANGUAGES.map(([tag, name]) => (
-                <option key={tag} value={tag}>
-                  {name}
-                </option>
-              ))}
-              <option value="other">Another language</option>
-            </select>
-          )}
-        </Field>
-        {typed ? (
-          <Field
-            id="site-language-tag"
-            label="Language tag"
-            hint="For example nl, sv or en-GB."
-            problem={problems.get("language")}
-          >
-            {(props) => (
-              <input
-                {...props}
-                disabled={!ready}
-                value={value.language}
-                onChange={(event) => change({ language: event.target.value })}
-              />
-            )}
-          </Field>
-        ) : null}
-        <Field
-          id="site-opener"
-          label="First line of the chat"
-          hint="What the chat says before a visitor types."
-          problem={problems.get("chatOpener")}
-        >
-          {(props) => (
-            <textarea
-              {...props}
-              rows={3}
-              disabled={!ready}
-              value={value.chatOpener}
-              onChange={(event) => change({ chatOpener: event.target.value })}
-            />
-          )}
-        </Field>
+          ) : null}
+          <TextArea
+            id="site-opener"
+            aria-invalid={false}
+            label="First line of the chat"
+            hint="What the chat says before a visitor types."
+            problem={problems.get("chatOpener")}
+            rows={3}
+            disabled={!ready}
+            value={value.chatOpener}
+            onChange={(event) => change({ chatOpener: event.target.value })}
+          />
+        </Sheet>
       </form>
     </>
   );
 }
+
+const LOOKS = [
+  { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
+] as const;
 
 export function DesignForm({
   choices,
@@ -446,7 +454,6 @@ export function DesignForm({
   );
   const { value, problems } = saving;
   const template = choices.find((each) => each.id === value.templateId);
-  const chosen = template?.accents.find((each) => each.dark === value.accent.toLowerCase());
   const choose = (design: Design) => {
     saving.edit(design);
     saving.save();
@@ -456,7 +463,7 @@ export function DesignForm({
       <SaveState saving={saving} />
       {hidden ? <Hidden saving={saving} /> : null}
       <div className="adm-design">
-        <div className="adm-panel">
+        <Sheet pad className="adm-controls">
           <fieldset disabled={!ready}>
             <legend>Template</legend>
             <div className="adm-choices">
@@ -485,7 +492,9 @@ export function DesignForm({
               ))}
             </div>
             {problems.has("templateId") ? (
-              <p className="adm-problem">{problems.get("templateId")}</p>
+              <p className="adm-note" data-problem>
+                {problems.get("templateId")}
+              </p>
             ) : null}
           </fieldset>
           <fieldset disabled={!ready}>
@@ -496,9 +505,7 @@ export function DesignForm({
                   key={accent.dark}
                   className="adm-swatch"
                   title={accent.name}
-                  style={{
-                    background: `linear-gradient(90deg, ${accent.dark} 50%, ${accent.light} 50%)`,
-                  }}
+                  style={{ background: accent.light }}
                 >
                   <input
                     type="radio"
@@ -513,34 +520,28 @@ export function DesignForm({
                 </label>
               ))}
             </div>
-            {chosen ? (
-              <p className="adm-hint">{chosen.name}. Left half in dark, right half in light.</p>
-            ) : null}
-            <p className="adm-hint" aria-live="polite">
+            <p className="adm-note" aria-live="polite">
               {note}
             </p>
             {problems.has("accent") ? (
-              <p className="adm-problem">{problems.get("accent")}</p>
+              <p className="adm-note" data-problem>
+                {problems.get("accent")}
+              </p>
             ) : null}
           </fieldset>
           <fieldset disabled={!ready}>
             <legend>First look</legend>
-            <div className="adm-modes">
-              {(["dark", "light"] as const).map((mode) => (
-                <label key={mode}>
-                  <input
-                    type="radio"
-                    name="mode"
-                    checked={value.colorMode === mode}
-                    onChange={() => choose({ ...value, colorMode: mode })}
-                  />
-                  {mode === "dark" ? "Dark" : "Light"}
-                </label>
-              ))}
+            <div className="adm-look">
+              <Segmented
+                label="First look"
+                options={LOOKS}
+                value={value.colorMode}
+                onChange={(colorMode) => choose({ ...value, colorMode })}
+              />
             </div>
-            <p className="adm-hint">Visitors can still switch.</p>
+            <p className="adm-note">Visitors can still switch.</p>
           </fieldset>
-        </div>
+        </Sheet>
       </div>
     </>
   );
@@ -575,7 +576,7 @@ export function BrokenSettings({
 
   return (
     <>
-      <div className="adm-notice" data-broken>
+      <Sheet pad className="adm-notice">
         <p>
           <strong>{what} cannot be read.</strong>
         </p>
@@ -585,8 +586,7 @@ export function BrokenSettings({
           ))}
         </ul>
         <p>Nothing changes until you choose. The defaults replace what is stored for this part.</p>
-        <button
-          type="button"
+        <Button
           disabled={!ready}
           onClick={() => {
             setAsked(true);
@@ -595,8 +595,8 @@ export function BrokenSettings({
           }}
         >
           Put back the defaults
-        </button>
-      </div>
+        </Button>
+      </Sheet>
       {asked ? <SaveState saving={saving} /> : null}
     </>
   );
