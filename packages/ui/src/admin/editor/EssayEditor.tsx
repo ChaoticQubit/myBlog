@@ -82,12 +82,16 @@ export function EssayEditor({
   onChange,
   listUrl = "/pictures/list",
   uploadUrl = "/pictures/upload",
+  titled = true,
+  label = "Essay",
 }: {
   title: string;
   content: JSONContent;
   onChange: (essay: Essay) => void;
   listUrl?: string;
   uploadUrl?: string;
+  titled?: boolean;
+  label?: string;
 }) {
   const [title, setTitle] = useState(startTitle);
   const [asked, setAsked] = useState<Panel | null>(null);
@@ -128,7 +132,7 @@ export function EssayEditor({
         class: "ed-text",
         role: "textbox",
         "aria-multiline": "true",
-        "aria-label": "Essay",
+        "aria-label": label,
       },
       handleKeyDown: (_, event) => keys.current(event),
       handlePaste: (view, event) => handlers.current?.paste(view, event) ?? false,
@@ -252,26 +256,28 @@ export function EssayEditor({
   return (
     <Pictures value={library.pictures}>
       <div className="ed-sheet" ref={sheet}>
-        <textarea
-          className="ed-title"
-          ref={titleBox}
-          rows={1}
-          aria-label="Title"
-          placeholder="Title"
-          value={title}
-          onChange={(event) => {
-            const next = event.target.value.replace(/\s*\n\s*/g, " ");
-            setTitle(next);
-            report.title.current = next;
-            if (editor) report.changed(editor);
-          }}
-          onBlur={report.flush}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            editor?.commands.focus("start");
-          }}
-        />
+        {titled ? (
+          <textarea
+            className="ed-title"
+            ref={titleBox}
+            rows={1}
+            aria-label="Title"
+            placeholder="Title"
+            value={title}
+            onChange={(event) => {
+              const next = event.target.value.replace(/\s*\n\s*/g, " ");
+              setTitle(next);
+              report.title.current = next;
+              if (editor) report.changed(editor);
+            }}
+            onBlur={report.flush}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              editor?.commands.focus("start");
+            }}
+          />
+        ) : null}
         <Toolbar
           editor={editor}
           context={context}
