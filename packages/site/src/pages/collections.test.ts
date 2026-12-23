@@ -19,6 +19,11 @@ const contact = (id: string, order: number, url: string) =>
 const owned = (slug: string, order: number, featured = false) => project(slug, { order, featured });
 
 describe("home", () => {
+  test("the profile's name and short bio are what it opens with", async () => {
+    const shown = pages.home(await open(profile({ name: "Sam Sample", shortBio: "Builds." })));
+    expect([shown.name, shown.bio]).toEqual(["Sam Sample", "Builds."]);
+  });
+
   test("GitHub and LinkedIn handles are found by exact host, others are not guessed", async () => {
     const handles = [
       "https://gist.github.com/sam",
