@@ -14,8 +14,7 @@ process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --require ${dnsPre
 process.env.PW_ADMIN_KEY ??= generateKey();
 export const ADMIN_KEY = process.env.PW_ADMIN_KEY;
 export const TARGET_FILE = join(tmpdir(), "myblog-admin-e2e-target");
-export const WRITING_ROOT = join(tmpdir(), "myblog-admin-e2e-root");
-export const PIN_PORT = 4198;
+const EMPTY_ROOT = join(tmpdir(), "myblog-admin-e2e-root");
 export const CONTENT_ROOT = join(tmpdir(), "myblog-admin-e2e-content");
 export const HOOK_PORT = 4199;
 export const GITHUB_PORT = 4197;
@@ -64,8 +63,7 @@ export default defineConfig({
     env: {
       ADMIN_KEY,
       ADMIN_TARGET_FILE: TARGET_FILE,
-      MYBLOG_ROOT: WRITING_ROOT,
-      PIN_API_BASE_URL: `http://127.0.0.1:${PIN_PORT}`,
+      MYBLOG_ROOT: EMPTY_ROOT,
       ADMIN_CONTENT_ROOT: CONTENT_ROOT,
       DATABASE_URL_OWNER_ADMIN: localUrl,
       PROD_OWNER_ADMIN_URL: PROD_DB_URL || prodUrl,
@@ -74,7 +72,6 @@ export default defineConfig({
       ADMIN_GITHUB_API_BASE: `http://127.0.0.1:${GITHUB_PORT}`,
       ADMIN_DEPLOY_DEBOUNCE_MS: "400",
       GITHUB_LOGIN: "",
-      ADMIN_EDITOR_SAMPLE: "1",
     },
   },
 });
