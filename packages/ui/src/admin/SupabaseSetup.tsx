@@ -162,6 +162,7 @@ export function SupabaseDrawer({
             Go back to this computer
           </Button>
           <Button onClick={close}>Close</Button>
+          {action("Update the online tables", "setup", false)}
         </>
       )
     ) : (
@@ -182,7 +183,7 @@ export function SupabaseDrawer({
     <Drawer open={open} title="Set up Supabase" onClose={close} foot={foot}>
       <p className="adm-mut">
         {leaving
-          ? "Changes made online stay online. This computer's copy is as it was when you switched."
+          ? "Changes made online stay online, and this computer's copy is as it was when you switched. If anything is changed online, you cannot switch to it again yet."
           : lead(view)}
       </p>
       {view.copy ? <p className="adm-note">{copied(view)}</p> : null}

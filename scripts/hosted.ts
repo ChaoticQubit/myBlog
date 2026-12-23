@@ -101,7 +101,11 @@ export function backUpInUse(deps: HostedDeps): void {
   const hosted = readState(deps.dir)?.use === "hosted";
   const target = hosted ? "prod" : "local";
   freeName(deps, target);
-  withRoot(deps, () => backup(dbDeps(deps, hosted ? readProject(deps) : null), target));
+  try {
+    withRoot(deps, () => backup(dbDeps(deps, hosted ? readProject(deps) : null), target));
+  } catch (error) {
+    throw new Refused(sentence(error));
+  }
 }
 
 function withRoot<T>(deps: HostedDeps, work: () => T): T {
@@ -209,6 +213,13 @@ function reach({ deps, project }: Work): void {
   }
 }
 
+function notNewer(deps: HostedDeps, names: readonly string[]): void {
+  const files = new Set(migrationFiles(deps.root));
+  if (names.some((name) => !files.has(name))) {
+    throw new Refused("The project's tables are newer than this code. Update the code first.");
+  }
+}
+
 /** True when the project holds nothing at all, so what follows is all ours. */
 function inspect({ deps, project }: Work): boolean {
   const found = sql(deps, project.url, RELATIONS);
@@ -217,10 +228,7 @@ function inspect({ deps, project }: Work): boolean {
     if (found.length === 0) return true;
     throw new Refused("The project already holds tables that are not this site's.");
   }
-  const files = new Set(migrationFiles(deps.root));
-  if (names.some((name) => !files.has(name))) {
-    throw new Refused("The project's tables are newer than this code. Update the code first.");
-  }
+  notNewer(deps, names);
   const ours = new Set(sql(deps, deps.localUrl, RELATIONS));
   if (found.some((name) => !ours.has(name) && name !== "schema_migrations")) {
     throw new Refused("The project already holds tables that are not this site's.");
@@ -263,7 +271,11 @@ function setUp(work: Work): Plan {
     [
       "Look at what the project holds",
       () => {
-        empty = inspect(work);
+        if (work.state.use === "hosted") {
+          notNewer(work.deps, applied(work.deps, work.project.url) ?? []);
+        } else {
+          empty = inspect(work);
+        }
       },
     ],
     [
@@ -458,6 +470,11 @@ function switchOver(work: Work): Plan {
         if (!work.state.copy?.equal) throw new Refused("Copy the content and compare it first.");
         const here = hashes(deps, deps.localUrl);
         const there = hashes(deps, project.url);
+        if (differing(there, work.state.baseline ?? {}, notOurData).length > 0) {
+          throw new Refused(
+            "The online database has changes this computer does not have. It cannot be switched to or copied over from here yet.",
+          );
+        }
         const different = differing(here, there, (name) => name === SITE_WRITES);
         if (different.length > 0) {
           throw new Refused(
@@ -478,7 +495,7 @@ function switchOver(work: Work): Plan {
 function plan(verb: Exclude<Verb, "back">, work: Work): Plan {
   const { state } = work;
   if (verb === "check") return [["Connect and check the server version", () => reach(work)]];
-  if (state.use === "hosted") {
+  if (state.use === "hosted" && verb !== "setup") {
     throw new Refused(
       "The dashboard is using the online database. Go back to this computer first.",
     );
@@ -534,6 +551,16 @@ export function runJob(deps: HostedDeps, verb: Verb): HostedState {
     state.job = { verb, state: "failed", words: sentence(error), steps: [] };
     writeState(deps.dir, state);
     return state;
+  }
+  if (kept?.use === "hosted" && kept.ref !== project.address.ref) {
+    kept.job = {
+      verb,
+      state: "failed",
+      words: "The saved address is for another project. Go back to this computer first.",
+      steps: [],
+    };
+    writeState(deps.dir, kept);
+    return kept;
   }
   const state = kept?.ref === project.address.ref ? kept : freshState(project.address.ref);
   const job: Job = { verb, state: "running", words: "", steps: [] };

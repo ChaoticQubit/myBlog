@@ -4,12 +4,21 @@
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { readState } from "../packages/db/src/hosted-state";
+import { readState, writeState } from "../packages/db/src/hosted-state";
 import { realRun } from "./db";
-import { type HostedDeps, loadOrder, prodValues, readProject, runJob } from "./hosted";
+import { backUpInUse, type HostedDeps, loadOrder, prodValues, readProject, runJob } from "./hosted";
 import { createScratchDatabase, type Scratch, seedFixtureSite } from "./scratch-db";
 
 setDefaultTimeout(180_000);
@@ -18,6 +27,26 @@ const HOST = "aws-0-test.pooler.myblog.test";
 const ADMIN_PASSWORD = "standin-password-for-tests";
 const CA = "/work/node_modules/.standin/ca.crt";
 const PID = process.pid;
+const DEFAULT_GRANTS = ["TABLES", "SEQUENCES", "FUNCTIONS"]
+  .map(
+    (kind) =>
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ${kind} TO anon, authenticated, service_role;`,
+  )
+  .join("\n");
+
+const reachable = realRun(
+  "psql",
+  ["-X", "-w", "-h", "standin", "-U", "postgres", "-c", "select 1"],
+  { env: { PGPASSWORD: ADMIN_PASSWORD, PGCONNECT_TIMEOUT: "3" } },
+);
+const skipReason =
+  reachable.status === 0 && existsSync(CA)
+    ? ""
+    : "the stand-in is not running: docker compose --profile standin up -d --wait";
+if (skipReason !== "" && process.env.REQUIRE_DB === "1") {
+  throw new Error(`REQUIRE_DB=1 but ${skipReason}`);
+}
+const needsStandin = describe.skipIf(skipReason !== "");
 
 let folder: string;
 let local: Scratch;
@@ -79,6 +108,7 @@ type Made = { deps: HostedDeps; ref: string };
 function project(tag: string, password = ADMIN_PASSWORD): Made {
   const ref = `standin${tag}${PID}`;
   standin("postgres", `DROP DATABASE IF EXISTS ${ref} WITH (FORCE);\nCREATE DATABASE ${ref};`);
+  standin(ref, DEFAULT_GRANTS);
   const dir = join(folder, ref);
   const connections = join(folder, `${ref}.json`);
   const made = () => randomBytes(32).toString("base64url");
@@ -108,6 +138,7 @@ function project(tag: string, password = ADMIN_PASSWORD): Made {
 }
 
 beforeAll(async () => {
+  if (skipReason !== "") return;
   folder = mkdtempSync(join(tmpdir(), "hosted-jobs-"));
   const link = join(folder, "packages");
   realRun("ln", ["-s", resolve(import.meta.dir, "../packages"), link], { env: {} });
@@ -117,7 +148,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   local?.drop();
-  rmSync(folder, { recursive: true, force: true });
+  if (folder) rmSync(folder, { recursive: true, force: true });
 });
 
 describe("the load order", () => {
@@ -143,7 +174,7 @@ describe("the load order", () => {
   });
 });
 
-describe("set up, copy, compare, switch and back", () => {
+needsStandin("set up, copy, compare, switch and back", () => {
   let made: Made;
   const url = () => readProject(made.deps).url;
   const job = (verb: Parameters<typeof runJob>[1]) => runJob(made.deps, verb).job;
@@ -214,6 +245,31 @@ describe("set up, copy, compare, switch and back", () => {
     expect(readFileSync(join(made.deps.dir, "state.json"), "utf8")).not.toContain(ADMIN_PASSWORD);
   });
 
+  test("the database in use is backed up through the pooler, and can still be migrated", () => {
+    const state = readState(made.deps.dir) as NonNullable<ReturnType<typeof readState>>;
+    writeState(made.deps.dir, { ...state, use: "hosted" });
+    mkdirSync(join(folder, "backups"), { recursive: true });
+    const before = readdirSync(join(folder, "backups"));
+    backUpInUse(made.deps);
+    const added = readdirSync(join(folder, "backups")).filter((name) => !before.includes(name));
+    expect(added).toHaveLength(1);
+    expect(added[0]).toStartWith("prod-");
+    expect(readFileSync(join(folder, "backups", added[0] ?? ""), "utf8")).toContain(
+      "CREATE TABLE public.articles",
+    );
+    expect(job("setup")).toMatchObject({ state: "done" });
+    expect(readState(made.deps.dir)?.use).toBe("hosted");
+    job("back");
+  });
+
+  test("an address for another project never flips a hosted dashboard back by itself", () => {
+    const state = readState(made.deps.dir) as NonNullable<ReturnType<typeof readState>>;
+    writeState(made.deps.dir, { ...state, use: "hosted", ref: "anotherproject" });
+    expect(job("setup")?.words).toContain("another project");
+    expect(readState(made.deps.dir)?.use).toBe("hosted");
+    writeState(made.deps.dir, state);
+  });
+
   test("copy can be run again", () => {
     expect(job("copy")).toMatchObject({ state: "done" });
   });
@@ -235,13 +291,14 @@ describe("set up, copy, compare, switch and back", () => {
     expect(readState(made.deps.dir)?.use).toBe("local");
     standin(made.ref, "UPDATE public.settings SET updated_at = now() + interval '1 day';");
     const before = standin(made.ref, "select max(updated_at) from public.settings;");
+    expect(job("switch")?.words).toContain("changes this computer does not have");
     expect(job("copy")?.words).toContain("did not come from here");
     expect(standin(made.ref, "select max(updated_at) from public.settings;")).toBe(before);
     expect(url()).toContain(`postgres.${made.ref}`);
   });
 });
 
-describe("a copy that does not come out equal", () => {
+needsStandin("a copy that does not come out equal", () => {
   test("is said, with the table named, and the switch stays shut", () => {
     const made = project("unequal");
     expect(runJob(made.deps, "setup").job?.state).toBe("done");
@@ -257,7 +314,7 @@ describe("a copy that does not come out equal", () => {
   });
 });
 
-describe("what set up will not touch", () => {
+needsStandin("what set up will not touch", () => {
   test("a project with tables of its own", () => {
     const made = project("foreign");
     standin(made.ref, "CREATE TABLE public.theirs (id int);");

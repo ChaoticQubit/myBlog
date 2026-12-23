@@ -118,7 +118,7 @@ test("offers the switch only after an equal copy, and a way back with its cost",
   await expect(card(page)).toContainText("Your content is online.");
   await page.getByRole("button", { name: "Set up Supabase" }).click();
   await dialog.getByRole("button", { name: "Go back to this computer" }).press("Enter");
-  await expect(dialog).toContainText("Changes made online stay online.");
+  await expect(dialog).toContainText("Changes made online stay online,");
   expect(await violations(page)).toEqual([]);
   await dialog.getByRole("button", { name: "Stay online" }).press("Enter");
   await expect(dialog.getByRole("button", { name: "Go back to this computer" })).toBeVisible();

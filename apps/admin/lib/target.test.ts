@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshState } from "@myblog/db/hosted-state";
@@ -182,5 +182,17 @@ describe("a switch to the hosted database", () => {
     state({ use: "hosted" });
     rmSync(join(root, "connections.json"));
     expect(currentTarget(env)).toBe("invalid");
+  });
+});
+
+describe("the one door to the database", () => {
+  test("no other admin file opens a connection, so none can miss a switch", () => {
+    const root = join(import.meta.dir, "..");
+    const opening = [...new Bun.Glob("{app,lib}/**/*.{ts,tsx}").scanSync(root)].filter(
+      (file) =>
+        !/\.test\.tsx?$/.test(file) &&
+        /\b(connect|postgres)\(/.test(readFileSync(join(root, file), "utf8")),
+    );
+    expect(opening).toEqual(["lib/target.ts"]);
   });
 });

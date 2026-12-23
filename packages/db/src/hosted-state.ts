@@ -67,7 +67,8 @@ export function readState(dir: string): HostedState | null {
     state.version === 1 &&
       typeof state.ref === "string" &&
       (state.use === "local" || state.use === "hosted") &&
-      typeof state.setUp === "boolean",
+      typeof state.setUp === "boolean" &&
+      (state.job === null || Array.isArray(state.job?.steps)),
     "the database state file is damaged",
   );
   return state;

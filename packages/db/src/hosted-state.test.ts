@@ -38,6 +38,8 @@ describe("the state file", () => {
     expect(readState(dir)).toBeNull();
     writeFileSync(join(dir, "state.json"), "{ half");
     expect(() => readState(dir)).toThrow();
+    writeState(dir, { ...freshState("abcdefgh"), job: { verb: "copy" } as never });
+    expect(() => readState(dir)).toThrow("damaged");
   });
 
   test("says a job left running has failed", () => {
