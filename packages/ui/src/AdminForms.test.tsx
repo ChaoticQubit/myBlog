@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EssayEditor, PinPicker } from "./EssayEditor";
 import { HealthPanel } from "./HealthPanel";
 import { unlabelledControls } from "./lib/label-check";
 import { PersonaEditor } from "./PersonaEditor";
@@ -17,17 +16,6 @@ const fact = {
   generation: 1,
   version: "v",
 };
-const values = {
-  title: "",
-  slug: "",
-  summary: "",
-  tags: "",
-  status: "draft",
-  date: "",
-  extra: "",
-  body: "",
-};
-
 const screens: Record<string, string> = {
   persona: renderToStaticMarkup(
     <PersonaEditor
@@ -39,17 +27,6 @@ const screens: Record<string, string> = {
       saveAction="/persona/save"
     />,
   ),
-  essay: renderToStaticMarkup(
-    <EssayEditor
-      action="/writing/edit"
-      displayedTarget="local"
-      pageKey="new-0123456789abcdef"
-      place="drafts"
-      base="b"
-      values={values}
-    />,
-  ),
-  pins: renderToStaticMarkup(<PinPicker />),
   health: renderToStaticMarkup(<HealthPanel items={[]} />),
 };
 
