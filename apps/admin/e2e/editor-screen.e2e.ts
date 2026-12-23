@@ -44,6 +44,11 @@ for (const sample of ["normal", "large"]) {
   });
 }
 
+test("a sample that does not exist answers 404", async ({ page }) => {
+  const answer = await page.goto("/editor-sample?sample=nope");
+  expect(answer?.status()).toBe(404);
+});
+
 const noSideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 

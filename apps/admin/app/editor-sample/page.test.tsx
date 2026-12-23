@@ -13,7 +13,7 @@ describe("the editor sample page", () => {
   test.each([undefined, "", "0", "true"])("answers 404 when the switch is %p", async (value) => {
     if (value === undefined) delete process.env.ADMIN_EDITOR_SAMPLE;
     else process.env.ADMIN_EDITOR_SAMPLE = value;
-    expect(open()).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+    await expect(open()).rejects.toMatchObject({ digest: expect.stringContaining("404") });
   });
 
   test("answers with the editor when the browser tests switch it on", async () => {

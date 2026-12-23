@@ -95,6 +95,7 @@ test("the slash menu filters, moves with arrows and is read by a screen reader",
   await expect(text(page)).toBeFocused();
   await expect(text(page)).toHaveAttribute("aria-controls", "ed-menu");
   await expect(text(page)).toHaveAttribute("aria-activedescendant", "ed-menu-heading2");
+  await expect(page.locator(".ed-menu")).toBeInViewport({ ratio: 1 });
   await axe(page, "slash menu");
   await page.keyboard.press("ArrowUp");
   await expect(text(page)).toHaveAttribute("aria-activedescendant", "ed-menu-sideNote");

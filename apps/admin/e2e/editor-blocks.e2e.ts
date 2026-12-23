@@ -6,6 +6,7 @@ import {
   end,
   menu,
   open,
+  paste,
   picture,
   refused,
   saved,
@@ -152,6 +153,24 @@ test("a table: rows and columns added and removed, one column aligned", async ({
   await text(page).getByText("Count").click();
   await press(page, "Remove table");
   expect(await find(page, "table")).toBeUndefined();
+});
+
+test("the settings of a table are reached and used without a mouse", async ({ page }) => {
+  await open(page, "full");
+  await text(page).getByText("Pears").click();
+  await page.keyboard.press("Alt+F9");
+  await expect(dock(page).getByRole("button", { name: "Row above" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  const table = await find(page, "table");
+  expect(table?.type === "table" && table.rows.length).toBe(2);
+});
+
+test("an address with a password pasted over words never becomes a link", async ({ page }) => {
+  await open(page, "line");
+  await end(page);
+  await page.keyboard.press("Shift+Home");
+  await paste(page, { "text/plain": "https://user:pass@example.com" });
+  expect(JSON.stringify(await blocks(page))).not.toContain('"type":"link"');
 });
 
 test("a link: added by key, refused in plain words, opened, changed and removed", async ({

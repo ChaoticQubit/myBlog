@@ -115,5 +115,5 @@ export const SAMPLES: Readonly<Record<string, () => Sample>> = {
   line: () => doc([paragraph("one", words("One line."))]),
   empty: () => doc([]),
   normal: long(12),
-  large: long(510),
+  large: long(540),
 };
