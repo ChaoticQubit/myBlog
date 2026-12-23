@@ -186,7 +186,7 @@ describe.skipIf(skipReason !== "")("the essay page in the database", () => {
 
   test("a new essay is an empty draft, and removing it takes it away", async () => {
     const { id, version } = await made();
-    const page = await readEssayPage(id, database);
+    const page = (await readEssayPage(id, database))?.page;
     expect(page).toMatchObject({ title: "", slug: "untitled", follows: true, state: "draft" });
     expect(page?.content.type).toBe("doc");
     expect((await send({ op: "remove", id }, "99")).status).toBe("conflict");
@@ -202,9 +202,9 @@ describe.skipIf(skipReason !== "")("the essay page in the database", () => {
     expect((await save(id, { title: "Ça va, l'été!", slug: "a-first-essay" })).value?.slug).toBe(
       "ca-va-lete",
     );
-    expect((await readEssayPage(id, database))?.follows).toBe(true);
+    expect((await readEssayPage(id, database))?.page.follows).toBe(true);
     await save(id, { slug: "mine", follows: false });
-    expect((await readEssayPage(id, database))?.follows).toBe(false);
+    expect((await readEssayPage(id, database))?.page.follows).toBe(false);
     expect((await save(id, { title: "Other", slug: "mine", follows: false })).value?.slug).toBe(
       "mine",
     );
@@ -230,7 +230,7 @@ describe.skipIf(skipReason !== "")("the essay page in the database", () => {
       state: "ready",
     });
     expect(answer.value?.slug).toBe("a-first-essay");
-    const page = await readEssayPage(id, database);
+    const page = (await readEssayPage(id, database))?.page;
     expect(page).toMatchObject({ follows: false, liveSlug: "a-first-essay" });
   });
 
@@ -258,8 +258,8 @@ describe.skipIf(skipReason !== "")("the essay page in the database", () => {
     expect(answer.status).toBe("saved");
     expect(answer.value?.state).toBe("draft");
     expect(answer.value?.held).toEqual([
-      { path: "summary", reason: "Add a summary to make it ready." },
-      { path: "publishedOn", reason: "Add a date to make it ready." },
+      { path: "summary", reason: "Add a summary to make it ready.", unsaved: false },
+      { path: "publishedOn", reason: "Add a date to make it ready.", unsaved: false },
     ]);
     expect((await stored(id)).fields).toMatchObject({ title: "A first essay", state: "draft" });
     expect((await save(id, { state: "ready" })).value).toMatchObject({ state: "ready", held: [] });

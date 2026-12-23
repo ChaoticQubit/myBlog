@@ -1,53 +1,55 @@
-import { PageIntro } from "@myblog/ui/PageIntro";
-import Link from "next/link";
-import { contentRoot, listEssays } from "../../lib/essays.ts";
+import "@myblog/ui/styles/admin/writing.css";
+import { Empty, PageHead, Sheet } from "@myblog/ui/admin/parts";
+import type { WritingRow } from "@myblog/ui/admin/WritingScreen";
+import { listArticles } from "../../lib/articles.ts";
+import { resolveTarget } from "../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
+import { WritingList } from "./WritingList.tsx";
 
 export const dynamic = "force-dynamic";
 
-const PLACE_LABEL = { drafts: "draft file", content: "content/writing" } as const;
+async function rows(): Promise<WritingRow[] | null> {
+  try {
+    return (await listArticles()).map((each) => ({
+      id: each.id,
+      href: `/writing/${each.id}`,
+      title: each.title,
+      date: each.publishedOn,
+      tags: each.tags,
+      ready: each.status === "ready",
+      state: each.state,
+    }));
+  } catch (error) {
+    console.error("the essays could not be read", error instanceof Error && error.name);
+    return null;
+  }
+}
 
-export default function WritingList() {
-  const rows = listEssays(contentRoot());
+/** The essays as the database has them now, or a fixed sentence when it cannot be read. */
+export default async function WritingPage() {
+  try {
+    resolveTarget();
+  } catch {
+    return <PageFrame>{null}</PageFrame>;
+  }
+  const articles = await rows();
   return (
     <PageFrame>
-      <section className="writing-list">
-        <h1>Writing</h1>
-        <PageIntro>
-          Your essays. Drafts are private files; essays in content/writing and marked published show
-          on the public Writing page and the home page after the next publish.
-        </PageIntro>
-        <p>
-          <Link href="/writing/new">New essay</Link>
-        </p>
-        {rows.length === 0 ? (
-          <p>No essays yet.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Title</th>
-                <th scope="col">Status</th>
-                <th scope="col">Date</th>
-                <th scope="col">Stored in</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={`${row.place}:${row.slug}`}>
-                  <th scope="row">
-                    <Link href={`/writing/${row.slug}?place=${row.place}`}>{row.title}</Link>
-                    {row.error ? <p role="alert">{row.error}</p> : null}
-                  </th>
-                  <td>{row.status}</td>
-                  <td>{row.date ?? ""}</td>
-                  <td>{PLACE_LABEL[row.place]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      {articles ? (
+        <WritingList articles={articles} />
+      ) : (
+        <>
+          <PageHead title="Writing" />
+          <Sheet>
+            <Empty>
+              <span role="alert">
+                Your essays could not be read. Start the database with scripts/preview.sh, then
+                reload this page.
+              </span>
+            </Empty>
+          </Sheet>
+        </>
+      )}
     </PageFrame>
   );
 }

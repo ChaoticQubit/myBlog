@@ -37,8 +37,11 @@ export type EssayStored = {
   readonly id: string;
   readonly slug: string;
   readonly state: EssayStatus;
-  readonly held: readonly Problem[];
+  readonly held: readonly Held[];
 };
+
+/** `unsaved` is true when the value the owner sent is not the one stored. */
+export type Held = Problem & { readonly unsaved: boolean };
 
 export type EssayPage = {
   readonly id: string;
@@ -135,7 +138,7 @@ const NEEDED: Partial<Record<Field, string>> = {
   publishedOn: "a date",
 };
 
-type Held = { fields: EssayFields; liveSlug: string | null };
+type Before = { fields: EssayFields; liveSlug: string | null };
 
 /**
  * The fields to try again with after a refusal of `path`, and the sentence for it. What is stored
@@ -144,7 +147,7 @@ type Held = { fields: EssayFields; liveSlug: string | null };
  */
 function without(
   fields: EssayFields,
-  held: Held,
+  held: Before,
   field: Field,
   problem: Problem,
   asked: EssayStatus,
@@ -154,7 +157,7 @@ function without(
   if (missing && !kept) {
     return {
       fields: { ...fields, state: "draft" as const },
-      problem: { path: field, reason: `Add ${NEEDED[field]} to make it ready.` },
+      problem: { path: field, reason: `Add ${NEEDED[field]} to make it ready.`, unsaved: false },
     };
   }
   const reason = missing
@@ -164,7 +167,7 @@ function without(
       : `${problem.reason} The earlier one is kept.`;
   return {
     fields: { ...fields, [field]: held.fields[field] },
-    problem: { path: field, reason },
+    problem: { path: field, reason, unsaved: true },
   };
 }
 
@@ -182,7 +185,7 @@ async function freeAddress(tx: Tx, id: string, wanted: string): Promise<string> 
   return address;
 }
 
-async function heldFields(tx: Tx, id: string): Promise<Held | null> {
+async function heldFields(tx: Tx, id: string): Promise<Before | null> {
   const [row] = await tx<(Record<string, unknown> & { live: string | null })[]>`
     select a.slug, a.title, a.summary, a.tags, a.state, a.published_on::text as "publishedOn",
       a.updated_on::text as "updatedOn", a.session_book as book, a.session_film as film,
@@ -228,7 +231,7 @@ async function saveEssay(
     publishedOn: sent.date || null,
     state: sent.state,
   };
-  const reported = new Map<Field, Problem>();
+  const reported = new Map<Field, Held>();
   for (;;) {
     const input: EssayInput = { id: sent.id, fields, doc: read.doc, notes: read.notes };
     const outcome = await saveArticle(tx, input, version);
@@ -264,16 +267,16 @@ export async function saveEssayRequest(
   return { ...outcome, value: { ...gone, id: outcome.value.id } };
 }
 
-/** One essay as its page shows it, or null when there is none. */
+/** One essay as its page shows it beside the saved copy it was read from, or null. */
 export async function readEssayPage(
   id: string,
   database: Database = withDatabase,
-): Promise<EssayPage | null> {
+): Promise<{ page: EssayPage; essay: Essay } | null> {
   const essay: Essay | null = await readArticle(id, database);
   if (!essay) return null;
   const { fields, liveSlug } = essay;
   const { state: standing, reason } = await essayState(essay.id, database);
-  return {
+  const page: EssayPage = {
     id: essay.id,
     version: essay.version,
     title: fields.title,
@@ -288,4 +291,13 @@ export async function readEssayPage(
     standing,
     reason,
   };
+  return { page, essay };
+}
+
+/** Where an essay stands against the live site now, or null when there is no such essay. */
+export async function readEssayStanding(id: string, database: Database = withDatabase) {
+  const essay = await readArticle(id, database);
+  if (!essay) return null;
+  const { state: standing, reason } = await essayState(essay.id, database);
+  return { standing, reason, liveSlug: essay.liveSlug };
 }
