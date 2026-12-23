@@ -52,11 +52,12 @@ describe.skipIf(skipReason !== "")("/api/chat over the live release", () => {
         return { text: "Sample answer.", citations: input.passages.map((p) => p.id) };
       },
     };
-    const { aiEnabled, takeBudget, ...chat } = databaseChat(live.env);
+    const { aiEnabled, contactPage, takeBudget, ...chat } = databaseChat(live.env);
     const deps: ChatApiDeps = {
       killed: false,
       provider,
       aiEnabled,
+      contactPage,
       takeBudget,
       chat,
       host: "x.test",
@@ -336,9 +337,12 @@ describe.skipIf(skipReason !== "")("/api/chat over the live release", () => {
       {
         killed: false,
         provider: { answer: async () => ({ text: "", citations: [] }) },
-        ...(({ aiEnabled, takeBudget, ...chat }) => ({ aiEnabled, takeBudget, chat }))(
-          databaseChat(down),
-        ),
+        ...(({ aiEnabled, contactPage, takeBudget, ...chat }) => ({
+          aiEnabled,
+          contactPage,
+          takeBudget,
+          chat,
+        }))(databaseChat(down)),
         host: "x.test",
       },
     );

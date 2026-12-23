@@ -44,6 +44,7 @@ function setup(over: Partial<ChatApiDeps> = {}, answer?: ChatProvider["answer"])
     killed: false,
     provider,
     aiEnabled: async () => true,
+    contactPage: async () => true,
     takeBudget: async (visitor) => {
       spy.budget.push(visitor);
       return true;
@@ -274,6 +275,7 @@ describe("the end-to-end fake, which is off unless asked for and never on a Verc
     return {
       ...deps,
       aiEnabled: async () => true,
+      contactPage: async () => true,
       chat: { ...deps.chat, ...released, retrieve: async () => [sample] },
     };
   };
