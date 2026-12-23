@@ -528,6 +528,18 @@ async function essayStates(connection: Connection): Promise<(id: string) => Wher
   }
 }
 
+/** Where one essay stands against the live site, and why it cannot be read when it cannot. */
+export function essayState(
+  given: string,
+  database: Database = withDatabase,
+): Promise<Pick<EssayListItem, "state" | "reason">> {
+  return database(async (connection) => {
+    assert(connection.role === "owner_admin", "essays must be read as owner_admin");
+    const where = await essayStates(connection);
+    return where(idOf(given) ?? "");
+  });
+}
+
 /** Every essay, undated drafts first and then the newest date, each with its true state. */
 export function listArticles(database: Database = withDatabase): Promise<EssayListItem[]> {
   return database(async (connection) => {
