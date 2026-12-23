@@ -44,3 +44,7 @@
   height: max(32rem, 75vh);
   overflow: hidden;
 }
+
+.admin .adm-design > .adm-sheet.adm-preview-beside {
+  margin: 0;
+}
