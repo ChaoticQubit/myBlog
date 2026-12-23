@@ -54,6 +54,7 @@ services:
       VERCEL_DEPLOY_HOOK_URL: ${VERCEL_DEPLOY_HOOK_URL:-}
       MYBLOG_CONTENT: ${MYBLOG_CONTENT:-}
       GITHUB_LOGIN: ${GITHUB_LOGIN:-}
+      MYBLOG_HOSTED_DIR: /work/secrets/supabase
       PGSSLROOTCERT: ${DB_CA_FILE:+/run/secrets/db_ca}
     secrets:
       - db_ca
@@ -71,9 +72,13 @@ services:
     volumes:
       - ./scripts:/work/scripts:ro
       - ./packages/db/src:/work/packages/db/src:ro
+      - ./packages/db/migrations:/work/packages/db/migrations:ro
       - ./backups:/work/backups
+      - ./secrets:/work/secrets:ro
+      - ./secrets/supabase:/work/secrets/supabase
     environment:
       DATABASE_URL_LOCAL: postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres
+      MYBLOG_HOSTED_DIR: /work/secrets/supabase
     restart: "no"
 
   web:
@@ -158,6 +163,44 @@ services:
       retries: 20
       start_period: 10s
     restart: unless-stopped
+
+  standin:
+    profiles: ["standin"]
+    image: supabase/postgres:17.12.0.010@sha256:5831b31b5bf0b9f26106b370fd05c3675880eb5278e16776db453ecb8bc99b75
+    command: ["postgres", "-D", "/etc/postgresql"]
+    environment:
+      POSTGRES_PASSWORD: standin-password-for-tests
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+    restart: "no"
+
+  standin-proxy:
+    profiles: ["standin"]
+    image: myblog-dev:local
+    working_dir: /work
+    command: ["node", "scripts/standin-proxy.ts"]
+    volumes:
+      - ./scripts:/work/scripts:ro
+      - node_modules:/work/node_modules
+    networks:
+      default:
+        aliases:
+          - aws-0-test.pooler.myblog.test
+    depends_on:
+      standin:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5432"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: "no"
 
 networks:
   admin:
