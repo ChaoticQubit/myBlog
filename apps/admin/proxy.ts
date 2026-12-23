@@ -6,7 +6,14 @@ import {
   KEY_ENV,
   KEY_PARAM,
 } from "./lib/access-key.ts";
-import { createNonce, judgeRequest, securityHeaders } from "./lib/request-guard.ts";
+import {
+  createNonce,
+  isPreviewPath,
+  judgeRequest,
+  previewHeaders,
+  previewRequestAllowed,
+  securityHeaders,
+} from "./lib/request-guard.ts";
 
 function forbidden(): NextResponse {
   return new NextResponse("Forbidden", { status: 403 });
@@ -31,15 +38,24 @@ export function proxy(request: NextRequest): NextResponse {
     request.headers.get("host"),
     request.headers.get("origin"),
   );
-  const headers = securityHeaders(createNonce(), process.env.NODE_ENV === "development");
+  const preview = isPreviewPath(request.nextUrl.pathname);
+  const framed =
+    !preview ||
+    previewRequestAllowed(
+      request.method,
+      request.headers.get("sec-fetch-dest"),
+      request.headers.get("sec-fetch-site"),
+    );
+  const policed = preview ? previewHeaders : securityHeaders;
+  const headers = policed(createNonce(), process.env.NODE_ENV === "development");
   let response = forbidden();
-  if (verdict.allowed) {
+  if (verdict.allowed && framed) {
     const key = process.env[KEY_ENV] ?? "";
     const queryKey = request.nextUrl.searchParams.get(KEY_PARAM);
     const access = judgeAccess(request.method, request.headers.get("cookie"), queryKey, key);
     if (access === "cookie") {
       response = passOn(request, headers["Content-Security-Policy"] ?? "");
-    } else if (access === "exchange") {
+    } else if (access === "exchange" && !preview) {
       const rest = new URLSearchParams(request.nextUrl.searchParams);
       rest.delete(KEY_PARAM);
       const path = request.nextUrl.pathname.startsWith("//") ? "/" : request.nextUrl.pathname;

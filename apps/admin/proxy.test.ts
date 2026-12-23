@@ -66,3 +66,35 @@ describe("proxy policy", () => {
     expect(policyOf(response)).toStartWith("default-src 'none'; ");
   });
 });
+
+describe("proxy preview", () => {
+  const framed = { "sec-fetch-dest": "iframe", "sec-fetch-site": "same-origin" };
+  const page = "/preview/changes/writing";
+
+  test("its own frame gets the preview policy", () => {
+    const response = ask(framed, page);
+    expect(response.status).toBe(200);
+    expect(policyOf(response)).toContain("frame-ancestors 'self'");
+    expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect(response.headers.get("x-middleware-request-content-security-policy")).toBe(
+      policyOf(response),
+    );
+  });
+
+  test.each([
+    ["no key", { ...framed, cookie: "" }, page],
+    ["the key only in the address", { ...framed, cookie: "" }, `${page}?key=${KEY}`],
+    ["another host", { ...framed, host: "evil.example" }, page],
+    ["a tab of its own", { "sec-fetch-dest": "document" }, page],
+    ["another site's frame", { ...framed, "sec-fetch-site": "cross-site" }, page],
+  ])("refuses %s", (_name, headers, path) => {
+    const response = ask(headers, path);
+    expect(response.status).toBe(403);
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  test("every other address still refuses to be framed", () => {
+    expect(policyOf(ask(framed))).toContain("frame-ancestors 'none'");
+    expect(ask(framed).headers.get("x-frame-options")).toBe("DENY");
+  });
+});
