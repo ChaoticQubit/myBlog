@@ -60,7 +60,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await clear();
-  await owner.sql.end({ timeout: 5 });
+  await owner.close();
 });
 
 async function visit(page: Page, path: string): Promise<void> {
