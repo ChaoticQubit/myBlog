@@ -18,15 +18,22 @@ export type ConnectionsView = {
   readonly problem: string | null;
   readonly keys: Readonly<Record<Service, KeyState>> | null;
   readonly github: { readonly login: string | null; readonly lastSync: string | null };
+  readonly supabase: SupabaseView;
   readonly vercel: VercelView;
 };
+export type SupabaseView = { readonly saved: boolean; readonly lastBackup: string | null };
 
 type Card = { name: string; does: string; field: string; mark: string };
 type Said = { words: string; bad: boolean };
 type Change = "key-save" | "key-test" | "key-remove";
+type Opened = Service | "supabase";
 
-const SUPABASE_MARK =
-  "M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.33 13.427.65 15.455 2.409 15.455h9.579l.113 7.51c.014.985 1.259 1.408 1.873.636l9.262-11.653c1.093-1.375.113-3.403-1.645-3.403h-9.642z";
+const SUPABASE: Card = {
+  name: "Supabase",
+  does: "Holds your content",
+  field: "Database address",
+  mark: "M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.33 13.427.65 15.455 2.409 15.455h9.579l.113 7.51c.014.985 1.259 1.408 1.873.636l9.262-11.653c1.093-1.375.113-3.403-1.645-3.403h-9.642z",
+};
 
 const CARDS: Readonly<Record<Service, Card>> = {
   vercel: {
@@ -138,18 +145,19 @@ function Head({
 export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
   const [keys, setKeys] = useState(view.keys);
   const [ready, setReady] = useState(false);
-  const [open, setOpen] = useState<Service | null>(null);
+  const [open, setOpen] = useState<Opened | null>(null);
+  const [database, setDatabase] = useState(view.supabase);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<{ path: string; words: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const [turn, setTurn] = useState(0);
-  const [busy, setBusy] = useState<Service | null>(null);
-  const [said, setSaid] = useState<Partial<Record<Service, Said>>>({});
+  const [busy, setBusy] = useState<Opened | null>(null);
+  const [said, setSaid] = useState<Partial<Record<Opened, Said>>>({});
   const [site, setSite] = useState(view.vercel);
   const [siteOpen, setSiteOpen] = useState(false);
   const [siteTurn, setSiteTurn] = useState(0);
   const sending = useRef(false);
-  const shown = useRef<Service | null>(null);
+  const shown = useRef<Opened | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
 
@@ -162,7 +170,7 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
     if (open) (asking ? keep : field).current?.focus();
   }, [open, asking]);
 
-  const show = (service: Service | null) => {
+  const show = (service: Opened | null) => {
     if (problem && shown.current) pageSaves.forget(`key-${shown.current}`);
     shown.current = service;
     if (service) setTurn((last) => last + 1);
@@ -216,8 +224,64 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
     }
   };
 
+  const sendDatabase = async (change: "supabase-save" | "supabase-remove") => {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy("supabase");
+    setProblem(null);
+    pageSaves.report("key-supabase", "saving", { quiet: true });
+    const value = change === "supabase-save" ? { address: draft } : {};
+    const reply = await postSave<unknown, null>(`/settings/save/${change}`)({
+      save: newId(),
+      version: null,
+      value,
+    });
+    sending.current = false;
+    setBusy(null);
+    if (reply.kind === "answer" && reply.answer.status === "saved") {
+      pageSaves.report("key-supabase", "saved", { quiet: true });
+      pageSaves.forget("key-supabase");
+      const saved = change === "supabase-save";
+      setDatabase((held) => ({ ...held, saved }));
+      setSaid((all) => ({
+        ...all,
+        supabase: { words: saved ? "Saved." : "Removed.", bad: false },
+      }));
+      if (shown.current === "supabase") show(null);
+      return;
+    }
+    const first =
+      reply.kind === "answer" && reply.answer.status === "invalid"
+        ? reply.answer.problems[0]
+        : undefined;
+    const words =
+      first?.reason ??
+      (reply.kind === "lost" ? reply.message : "Something went wrong. Reload and try again.");
+    pageSaves.report("key-supabase", first?.path === "address" ? "field" : "refused", {
+      quiet: true,
+    });
+    setProblem({ path: first?.path === "address" ? "key" : "", words });
+  };
+
   const known = (words: string) => (view.database === "up" ? words : "Not known");
-  const editing = open && keys ? { service: open, ...CARDS[open], state: keys[open] } : null;
+  const editing =
+    !open || !keys
+      ? null
+      : open === "supabase"
+        ? { service: open, ...SUPABASE, saved: database.saved, noun: "address" }
+        : { service: open, ...CARDS[open], saved: keys[open].saved, noun: "key" };
+  const save = () =>
+    open === "supabase" ? sendDatabase("supabase-save") : open && send("key-save", open);
+  const remove = () =>
+    open === "supabase" ? sendDatabase("supabase-remove") : open && send("key-remove", open);
+  const databaseTag: { state: TagState; words: string } =
+    view.database !== "up"
+      ? { state: "new", words: "Not answering" }
+      : { state: "live", words: "Connected" };
+  const stored = said.supabase ?? {
+    words: database.saved ? "Saved. Your content is still on this computer." : "",
+    bad: false,
+  };
 
   return (
     <>
@@ -232,21 +296,25 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
       ) : null}
       <div className="adm-conn">
         <Sheet>
-          <Head
-            name="Supabase"
-            does="Holds your content"
-            mark={SUPABASE_MARK}
-            tag={
-              view.database === "up"
-                ? { state: "live", words: "Connected" }
-                : { state: "new", words: "Not answering" }
-            }
-          />
+          <Head {...SUPABASE} tag={databaseTag} />
           <dl>
-            <Fact label="Database" value="On this computer" />
-            <Fact label="Answers" value={view.database === "up" ? "Yes" : "No"} />
+            <Fact label={SUPABASE.field} value={database.saved ? "Saved" : "Not added"} />
+            <Fact label="Last backup" value={database.lastBackup ?? "Never"} />
           </dl>
-          <p className="adm-conn-line">Connecting a hosted project comes in a later step.</p>
+          <p className="adm-conn-line" role="status" data-problem={stored.bad || undefined}>
+            {busy === "supabase" ? "Saving..." : stored.words}
+          </p>
+          {keys ? (
+            <div className="adm-conn-actions">
+              <Button
+                aria-label={`${database.saved ? "Replace" : "Add"} key for Supabase`}
+                disabled={!ready}
+                onClick={() => show("supabase")}
+              >
+                {database.saved ? "Replace key" : "Add key"}
+              </Button>
+            </div>
+          ) : null}
         </Sheet>
         {(Object.keys(CARDS) as Service[]).map((service) => {
           const { name, does, field: label, mark } = CARDS[service];
@@ -343,18 +411,14 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
       <Drawer
         key={turn}
         open={editing !== null}
-        title={editing ? `${editing.name} key` : ""}
+        title={editing ? `${editing.name} ${editing.noun}` : ""}
         onClose={() => show(null)}
         foot={
           editing ? (
             asking ? (
               <>
-                <Button
-                  kind="primary"
-                  aria-disabled={busy !== null}
-                  onClick={() => send("key-remove", editing.service)}
-                >
-                  Remove key
+                <Button kind="primary" aria-disabled={busy !== null} onClick={remove}>
+                  Remove {editing.noun}
                 </Button>
                 <Button ref={keep} onClick={() => setAsking(false)}>
                   Keep it
@@ -362,17 +426,13 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
               </>
             ) : (
               <>
-                <Button
-                  kind="primary"
-                  aria-disabled={busy !== null}
-                  onClick={() => send("key-save", editing.service)}
-                >
+                <Button kind="primary" aria-disabled={busy !== null} onClick={save}>
                   {busy === editing.service ? "Saving..." : "Save"}
                 </Button>
                 <Button onClick={() => show(null)}>Close</Button>
-                {editing.state.saved ? (
+                {editing.saved ? (
                   <Button kind="ghost" onClick={() => setAsking(true)}>
-                    Remove key
+                    Remove {editing.noun}
                   </Button>
                 ) : null}
               </>
@@ -384,13 +444,15 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
           <>
             <p className="adm-mut">
               {asking
-                ? `Remove the ${editing.name} key from this computer? To connect again you will have to paste a key.`
-                : "Paste it once. It is saved on this computer and never shown again."}
+                ? `Remove the ${editing.name} ${editing.noun} from this computer? To connect again you will have to paste it.`
+                : editing.service === "supabase"
+                  ? "In Supabase, open Connect, copy the Session pooler address and put your database password in it. It is saved on this computer and never shown again."
+                  : "Paste it once. It is saved on this computer and never shown again."}
             </p>
             {asking ? null : (
               <TextField
                 ref={field}
-                label="Key"
+                label={editing.service === "supabase" ? editing.field : "Key"}
                 type="password"
                 autoComplete="off"
                 autoCapitalize="off"
@@ -403,7 +465,7 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
                 problem={problem?.path === "key" ? problem.words : undefined}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") send("key-save", editing.service);
+                  if (event.key === "Enter") save();
                 }}
               />
             )}

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import * as files from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { Connection } from "@myblog/db/client";
+import { type HostedSecrets, isHostedSecrets, parseAddress } from "@myblog/db/hosted";
 import type {
   ConnectionsView,
   KeyState,
@@ -11,6 +12,7 @@ import type {
 } from "@myblog/ui/admin/ConnectionsScreen";
 import type { Problem } from "@myblog/ui/admin/useSave";
 import { action, type Parsed, type SaveOutcome } from "./action.ts";
+import { lastBackupAt } from "./backup.ts";
 import { type Database, withDatabase } from "./database.ts";
 import { syncLogin } from "./project-cards.ts";
 import { type Project, vercelBase } from "./vercel-api.ts";
@@ -25,7 +27,11 @@ type Kept = {
   test: { result: TestResult; at: string } | null;
   site?: Site;
 };
-type Stored = { version: 1; services: Partial<Record<Service, Kept>> };
+type Stored = {
+  version: 1;
+  services: Partial<Record<Service, Kept>>;
+  hosted?: HostedSecrets;
+};
 type Env = Record<string, string | undefined>;
 
 const SERVICES: readonly Service[] = ["vercel", "github", "anthropic"];
@@ -107,8 +113,10 @@ function isKept(service: string, kept: unknown): boolean {
 }
 
 function isStored(value: unknown): value is Stored {
-  if (!hasExactly(value, ["version", "services"]) || value.version !== 1) return false;
-  if (!isObject(value.services)) return false;
+  const held = isObject(value) && Object.hasOwn(value, "hosted");
+  if (!hasExactly(value, ["version", "services", ...(held ? ["hosted"] : [])])) return false;
+  if (value.version !== 1 || !isObject(value.services)) return false;
+  if (held && !isHostedSecrets(value.hosted)) return false;
   return Object.entries(value.services).every(
     ([service, kept]) => isService(service) && isKept(service, kept),
   );
@@ -190,21 +198,23 @@ function stateOf(kept: Kept | undefined, now: Date): KeyState {
  * Only `use` hands out a key, and only for a call to the service it belongs to.
  */
 export function connectionStore(path: string, { rename = files.rename } = {}) {
-  const change = <T>(edit: (services: Stored["services"]) => T): Promise<T> =>
+  const changeStored = <T>(edit: (stored: Stored) => T): Promise<T> =>
     inTurn(path, async () => {
       const stored = await load(path);
-      const answer = edit(stored.services);
+      const answer = edit(stored);
       await replace(path, stored, rename);
       return answer;
     });
+  const change = <T>(edit: (services: Stored["services"]) => T): Promise<T> =>
+    changeStored((stored) => edit(stored.services));
   return {
     async read(now = new Date()) {
       try {
-        const { services } = await load(path);
+        const { services, hosted } = await load(path);
         const keys = Object.fromEntries(
           SERVICES.map((service) => [service, stateOf(services[service], now)]),
         ) as Record<Service, KeyState>;
-        return { ok: true as const, keys };
+        return { ok: true as const, keys, database: hosted !== undefined };
       } catch (error) {
         if (!(error instanceof Unusable)) throw error;
         return { ok: false as const, problem: error.message };
@@ -215,6 +225,24 @@ export function connectionStore(path: string, { rename = files.rename } = {}) {
         const id = randomUUID();
         services[service] = { id, key, test: null };
         return id;
+      }),
+    /** The passwords and salt stay while the project stays, so a set up project keeps working. */
+    saveDatabase: (address: string, ref: string) =>
+      changeStored((stored) => {
+        const made = () => randomBytes(32).toString("base64url");
+        const before = stored.hosted && parseAddress(stored.hosted.address);
+        const kept = before?.ok && before.address.ref === ref ? stored.hosted : undefined;
+        stored.hosted = {
+          webReader: kept?.webReader ?? made(),
+          indexer: kept?.indexer ?? made(),
+          ownerAdmin: kept?.ownerAdmin ?? made(),
+          salt: kept?.salt ?? made(),
+          address,
+        };
+      }),
+    removeDatabase: () =>
+      changeStored((stored) => {
+        delete stored.hosted;
       }),
     remove: (service: Service) =>
       change((services) => {
@@ -344,6 +372,21 @@ function parseService(value: unknown): Parsed<Service> {
     : unread("", RELOAD);
 }
 
+function parseDatabase(value: unknown): Parsed<{ address: string; ref: string }> {
+  if (!hasExactly(value, ["address"]) || typeof value.address !== "string") {
+    return unread("", RELOAD);
+  }
+  const address = value.address.trim();
+  const read = parseAddress(address);
+  return read.ok
+    ? { ok: true, data: { address, ref: read.address.ref } }
+    : unread("address", read.reason);
+}
+
+function parseNothing(value: unknown): Parsed<null> {
+  return hasExactly(value, []) ? { ok: true, data: null } : unread("", RELOAD);
+}
+
 function parseKey(value: unknown): Parsed<{ service: Service; key: string }> {
   if (!hasExactly(value, ["service", "key"]) || !isService(value.service)) {
     return unread("", RELOAD);
@@ -402,11 +445,20 @@ export function connectionRoutes({
     return true;
   };
 
-  const route = <T>(
+  const answerDatabase = async (work: () => Promise<unknown>) => {
+    try {
+      await work();
+      return { status: "saved" as const, version: "kept", value: null };
+    } catch (error) {
+      if (!(error instanceof Unusable)) throw error;
+      return { status: "invalid" as const, problems: [{ path: "", reason: error.message }] };
+    }
+  };
+  const route = <T, V = KeyState>(
     parse: (value: unknown) => Parsed<T>,
-    run: (data: T) => ReturnType<typeof answer>,
+    run: (data: T) => Promise<SaveOutcome<V>>,
   ) =>
-    action<T, KeyState>(
+    action<T, V>(
       { parse, save: (_tx, data) => run(data), maxBytes: 4096 },
       { database: noDatabase, log: (message) => console.error(message) },
     );
@@ -420,6 +472,10 @@ export function connectionRoutes({
     ),
     "key-test": route(parseService, (service) => answer(service, () => check(service))),
     "key-remove": route(parseService, (service) => answer(service, () => store.remove(service))),
+    "supabase-save": route(parseDatabase, ({ address, ref }) =>
+      answerDatabase(() => store.saveDatabase(address, ref)),
+    ),
+    "supabase-remove": route(parseNothing, () => answerDatabase(() => store.removeDatabase())),
   };
 }
 
@@ -438,12 +494,15 @@ export async function readConnections({
   path = connectionsFile(),
   now = () => new Date(),
   github = githubFacts(withDatabase),
+  backedUp = lastBackupAt,
 }: {
   path?: string;
   now?: () => Date;
   github?: () => Promise<GithubFacts>;
+  backedUp?: () => string | null;
 } = {}): Promise<Omit<ConnectionsView, "vercel">> {
   const at = now();
+  const made = backedUp();
   const [read, asked] = await Promise.all([
     connectionStore(path).read(at),
     github().then(
@@ -455,6 +514,10 @@ export async function readConnections({
     database: asked.database,
     problem: read.ok ? null : read.problem,
     keys: read.ok ? read.keys : null,
+    supabase: {
+      saved: read.ok && read.database,
+      lastBackup: made === null ? null : ago(new Date(made), at),
+    },
     github: {
       login: asked.facts?.login || null,
       lastSync: asked.facts?.synced ? ago(new Date(asked.facts.synced), at) : null,

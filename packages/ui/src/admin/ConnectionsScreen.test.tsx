@@ -8,6 +8,7 @@ const view = (vercel: KeyState = none): ConnectionsView => ({
   problem: null,
   github: { login: "sample-person", lastSync: "1 hour ago" },
   keys: { vercel, github: none, anthropic: vercel },
+  supabase: { saved: false, lastBackup: null },
   vercel: { project: null, build: null },
 });
 const card = (name: string, of: ConnectionsView) => {
@@ -70,10 +71,21 @@ describe("what is not a key", () => {
     expect(github).toContain("sample-person");
     expect(github).toContain("1 hour ago");
     const database = card("Supabase", view());
-    expect(database).toContain("On this computer");
+    expect(database).toContain("Not added");
     expect(database).toContain(">Connected<");
-    expect(database).not.toContain("<button");
+    expect(database).toContain(">Add key<");
     expect(card("Supabase", { ...view(), database: "down" })).toContain("Not answering");
+  });
+
+  test("says a saved address is kept and never shows it", () => {
+    const saved = card("Supabase", {
+      ...view(),
+      supabase: { saved: true, lastBackup: "2 hours ago" },
+    });
+    expect(saved).toContain("Database address");
+    expect(saved).toContain(">Saved<");
+    expect(saved).toContain("2 hours ago");
+    expect(saved).toContain(">Replace key<");
   });
 
   test("shows the file problem and offers no key button", () => {
