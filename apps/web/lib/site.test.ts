@@ -104,6 +104,7 @@ describe("buildValues", () => {
         { source: "/writing/kept-before", destination: "/writing/kept", permanent: true },
       ],
       withdrawn: ["/writing/gone", "/writing/gone-before"],
+      off: [],
     });
   });
 
@@ -111,6 +112,7 @@ describe("buildValues", () => {
     expect(buildValues(undefined)).toEqual({
       redirects: [],
       withdrawn: [],
+      off: [],
     });
   });
 

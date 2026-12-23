@@ -1,5 +1,5 @@
 import { chatResponse, productionDeps } from "../../../lib/chat-api";
-import { goneFromBuild } from "../../../lib/site-data";
+import { goneFromBuild } from "../../../lib/gone-from-build";
 
 export const dynamic = "force-dynamic";
 

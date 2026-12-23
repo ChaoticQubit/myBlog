@@ -1,5 +1,5 @@
+import { goneFromBuild } from "../../../lib/gone-from-build";
 import { productionDeps, searchResponse } from "../../../lib/search-api";
-import { goneFromBuild } from "../../../lib/site-data";
 
 export const dynamic = "force-dynamic";
 

@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { FeatureId } from "@myblog/site/features";
 import { indexSite as indexRelease, type SiteIndex } from "@myblog/site/pages/site";
 import type { Site } from "@myblog/site/pages/views";
 import { loadSite, type SiteData, SiteDataError } from "@myblog/site/site-data";
@@ -60,12 +59,4 @@ export function openSite(): Promise<Site | undefined> {
   } catch (error) {
     return Promise.reject(error);
   }
-}
-
-/**
- * A bare 404 for the API of a feature the released site was built without, as for its pages.
- * A feature switched off after the build is the database's answer to give.
- */
-export function goneFromBuild(feature: FeatureId): Response | undefined {
-  return indexSite()?.on(feature) === false ? new Response(null, { status: 404 }) : undefined;
 }

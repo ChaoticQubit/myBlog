@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { FEATURE_IDS } from "@myblog/site/features";
 import { type Feed, gonePaths, redirects } from "@myblog/site/pages/discovery";
 import type { SiteIndex } from "@myblog/site/pages/site";
 
@@ -85,7 +86,7 @@ function writingPath(path: string): string {
 
 /**
  * What `next.config.ts` takes from the release: the chosen template, the redirects it serves,
- * and the addresses that answer 410. All empty before a release.
+ * the addresses that answer 410 and the features that are off. All empty before a release.
  */
 export function buildValues(index: SiteIndex | undefined) {
   return {
@@ -96,6 +97,7 @@ export function buildValues(index: SiteIndex | undefined) {
       permanent: true,
     })),
     withdrawn: (index ? gonePaths(index) : []).map(writingPath),
+    off: index ? FEATURE_IDS.filter((id) => !index.on(id)) : [],
   };
 }
 
