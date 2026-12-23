@@ -14,7 +14,7 @@ describe("assertNotProduction", () => {
 
   test("importing the fixture fails under VERCEL_ENV=production", () => {
     const run = (env: string) =>
-      Bun.spawnSync(["bun", "-e", 'await import("./fixtures/site.ts")'], {
+      Bun.spawnSync(["bun", "-e", 'await import("./fixtures/projects.ts")'], {
         cwd: `${import.meta.dir}/..`,
         env: { ...process.env, VERCEL_ENV: env },
       });
