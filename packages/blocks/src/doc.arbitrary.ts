@@ -22,7 +22,8 @@ const inline = fc.oneof(
   plain,
   fc.record({ type: fc.constant("link"), href, content: fc.array(plain, { maxLength: 3 }) }),
 );
-const inlines = fc.array(inline, { maxLength: 3 });
+export const validInlines = fc.array(inline, { maxLength: 3 });
+const inlines = validInlines;
 
 const table = fc.integer({ min: 1, max: 3 }).chain((width) => {
   const row = fc.array(inlines, { minLength: width, maxLength: width });
