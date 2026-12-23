@@ -106,7 +106,7 @@ export async function liveDatabase(prefix: string) {
   });
 
   async function features(over: Partial<Features>): Promise<void> {
-    const value = JSON.stringify({ ...DEFAULT_FEATURES, chat: true, ...over });
+    const value = JSON.stringify({ ...DEFAULT_FEATURES, chat: true, unfinished: true, ...over });
     await admin`insert into settings (key, value, public)
       values (${SITE_KEYS.features}, ${value}, true)
       on conflict (key) do update set value = excluded.value`;
