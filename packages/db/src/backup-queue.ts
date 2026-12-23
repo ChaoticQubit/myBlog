@@ -92,8 +92,8 @@ export function lastBackup(dir: string): Date | null {
   const stamps = (existsSync(dir) ? readdirSync(dir) : []).flatMap((name) => {
     const found = BACKUP.exec(name);
     if (!found) return [];
-    const [, year, month, day, hour, minute, second] = found.map(Number);
-    return [Date.UTC(year!, month! - 1, day, hour, minute, second)];
+    const [, year, month, day, hour, minute, second] = found;
+    return [Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`)];
   });
   return stamps.length === 0 ? null : new Date(Math.max(...stamps));
 }
