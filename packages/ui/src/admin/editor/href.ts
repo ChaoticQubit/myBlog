@@ -1,3 +1,5 @@
+import { Plugin } from "@tiptap/pm/state";
+
 const SITE = "https://site.invalid";
 const ANCHOR = /^#[\p{L}\p{N}-]{1,100}$/u;
 
@@ -23,3 +25,22 @@ export function linkable(href: string): boolean {
   const url = parsed(href);
   return url !== null && url.username === "" && url.password === "";
 }
+
+/**
+ * Takes off any link a document may not hold, however it got in: the link extension turns an
+ * address pasted over words into a link without asking the rule above.
+ */
+export const onlyLinkable = new Plugin({
+  appendTransaction: (transactions, _, state) => {
+    if (!transactions.some((tr) => tr.docChanged)) return null;
+    const { tr } = state;
+    state.doc.descendants((node, pos) => {
+      for (const mark of node.marks) {
+        if (mark.type.name === "link" && !linkable(String(mark.attrs.href))) {
+          tr.removeMark(pos, pos + node.nodeSize, mark);
+        }
+      }
+    });
+    return tr.docChanged ? tr : null;
+  },
+});

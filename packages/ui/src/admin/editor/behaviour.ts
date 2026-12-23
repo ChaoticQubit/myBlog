@@ -119,7 +119,11 @@ const below = new Plugin({
   },
 });
 
-export type BehaviourOptions = { onLink: () => void; onToolbar: () => void };
+export type BehaviourOptions = {
+  onLink: () => void;
+  onToolbar: () => void;
+  onSettings: () => void;
+};
 
 /** Undo, the cursor in places a plain cursor cannot go, and the ids the server would mint. */
 export const behaviour = Extension.create<BehaviourOptions>({
@@ -128,6 +132,10 @@ export const behaviour = Extension.create<BehaviourOptions>({
     return {
       "Mod-k": () => {
         this.options.onLink();
+        return true;
+      },
+      "Alt-F9": () => {
+        this.options.onSettings();
         return true;
       },
       "Alt-F10": () => {

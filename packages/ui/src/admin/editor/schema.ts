@@ -15,7 +15,7 @@ import Strike from "@tiptap/extension-strike";
 import Text from "@tiptap/extension-text";
 import { data } from "./attribute";
 import { Callout, Embed, Picture } from "./blocks";
-import { linkable } from "./href";
+import { linkable, onlyLinkable } from "./href";
 import { Note } from "./note";
 import { tableExtensions } from "./table";
 
@@ -88,6 +88,9 @@ export const editorExtensions: AnyExtension[] = [
   Note,
   Link.extend({
     inclusive: false,
+    addProseMirrorPlugins() {
+      return [...(this.parent?.() ?? []), onlyLinkable];
+    },
     addAttributes: () => ({
       href: { default: null, parseHTML: (element) => element.getAttribute("href") },
     }),

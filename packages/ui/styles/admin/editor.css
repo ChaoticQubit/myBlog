@@ -240,10 +240,23 @@
   overflow-x: auto;
 }
 
-.admin .ed-text table {
+.admin .ed-sheet .ed-text table {
+  display: table;
   width: 100%;
   font-size: 17px;
   border-collapse: collapse;
+}
+
+.admin .ed-text .selectedCell {
+  background: color-mix(in srgb, var(--adm-hue) 18%, transparent);
+}
+
+.admin .ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.admin .ProseMirror-hideselection ::selection {
+  background: transparent;
 }
 
 .admin .ed-text :is(th, td) {
@@ -263,6 +276,7 @@
   padding: 0 0.25em;
   font: 700 13px / 1 var(--adm-font);
   color: var(--adm-accent);
+  white-space: nowrap;
   cursor: pointer;
 }
 

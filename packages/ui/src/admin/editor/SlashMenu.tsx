@@ -30,6 +30,9 @@ export function SlashMenu({
   const box = useRef<HTMLDivElement>(null);
   const shown = items[active];
   useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  });
+  useEffect(() => {
     if (shown)
       box.current?.querySelector(`#${optionId(shown)}`)?.scrollIntoView({ block: "nearest" });
   }, [shown]);

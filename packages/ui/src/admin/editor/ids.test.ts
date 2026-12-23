@@ -91,3 +91,19 @@ test("changes nothing in a document the server wrote", () => {
     { numRuns: Number(process.env.FC_RUNS ?? 200) },
   );
 });
+
+test("changes nothing where notes are cited twice and inside one another", () => {
+  const cite = (noteId: string) => ({ type: "note" as const, noteId });
+  const word = { type: "text" as const, text: "a" };
+  const parsed = parseDoc({
+    version: 1,
+    blocks: [{ id: "b1", type: "paragraph", content: [cite("x"), cite("y"), cite("x")] }],
+  });
+  if (!parsed.ok) throw new Error("must parse");
+  const notes = new Map([
+    ["x", [word, cite("y"), cite("z")]],
+    ["y", [word]],
+    ["z", [word, cite("x")]],
+  ]);
+  expect(identified(toEditor(parsed.doc, notes)).changed).toBe(false);
+});

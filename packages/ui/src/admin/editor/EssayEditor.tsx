@@ -113,6 +113,8 @@ export function EssayEditor({
       ...EXTENSIONS,
       behaviour.configure({
         onLink: () => setAsked("link"),
+        onSettings: () =>
+          sheet.current?.querySelector<HTMLElement>(".ed-dock :is(input, button)")?.focus(),
         onToolbar: () => bar.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus(),
       }),
       slashCommand,
