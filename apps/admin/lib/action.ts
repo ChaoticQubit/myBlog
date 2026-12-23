@@ -14,11 +14,15 @@ export type Parsed<T> =
   | { readonly ok: false; readonly problems: readonly Problem[] };
 export type SaveOutcome<V> = Exclude<SaveAnswer<V>, { status: "unexpected" }>;
 
-export type ActionRoute<T, V> = {
+export type CommandRoute<T, V> = {
   parse: (value: unknown) => Parsed<T>;
-  save: (tx: Tx, data: T, version: string | null) => Promise<SaveOutcome<V>>;
+  run: (connection: Connection, data: T, version: string | null) => Promise<SaveOutcome<V>>;
   maxBytes?: number;
   constraints?: Readonly<Record<string, Problem>>;
+};
+
+export type ActionRoute<T, V> = Omit<CommandRoute<T, V>, "run"> & {
+  save: (tx: Tx, data: T, version: string | null) => Promise<SaveOutcome<V>>;
 };
 
 export type ActionDeps = {
@@ -143,10 +147,20 @@ const refuse = (status: number, reason: string): Response =>
 /**
  * Turns a parser and a save function into the POST handler of one admin save route.
  * The save function runs in a transaction that commits only when it answers "saved".
- * A request repeated with the same save id and body gets the first saved answer back.
  */
 export function action<T, V>(
-  route: ActionRoute<T, V>,
+  { save, ...route }: ActionRoute<T, V>,
+  deps: ActionDeps = {},
+): (request: Request) => Promise<Response> {
+  return command({ ...route, run: (c, data, version) => transact(c, save, data, version) }, deps);
+}
+
+/**
+ * The same POST handler for work that opens its own transaction.
+ * A request repeated with the same save id and body gets the first saved answer back.
+ */
+export function command<T, V>(
+  route: CommandRoute<T, V>,
   { database = withDatabase, log = console.error }: ActionDeps = {},
 ): (request: Request) => Promise<Response> {
   const maxBytes = route.maxBytes ?? DEFAULT_MAX_BYTES;
@@ -157,7 +171,7 @@ export function action<T, V>(
     try {
       const parsed = route.parse(value);
       if (!parsed.ok) return { status: "invalid", problems: [...parsed.problems] };
-      return await database((c) => transact(c, route.save, parsed.data, version));
+      return await database((c) => route.run(c, parsed.data, version));
     } catch (error) {
       const problem = ownerProblem(error, route.constraints);
       if (problem) return { status: "invalid", problems: [problem] };

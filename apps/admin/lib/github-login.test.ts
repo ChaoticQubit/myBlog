@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { ProjectCurator } from "@myblog/ui/ProjectCurator";
-import { renderToStaticMarkup } from "react-dom/server";
 import { defaultGithubLogin, isGithubLogin } from "./github-login.ts";
 
 describe("isGithubLogin", () => {
@@ -40,28 +38,5 @@ describe("defaultGithubLogin", () => {
     expect(defaultGithubLogin({ GITHUB_LOGIN: "  " })).toBe("");
     expect(defaultGithubLogin({ GITHUB_LOGIN: "-bad-" })).toBe("");
     expect(defaultGithubLogin({ GITHUB_LOGIN: '"><script>' })).toBe("");
-  });
-});
-
-describe("the sync form prefill", () => {
-  const render = (defaultLogin?: string) =>
-    renderToStaticMarkup(
-      ProjectCurator({
-        projects: [],
-        displayedTarget: "local",
-        syncAction: "/projects/sync",
-        curateAction: "/projects/curate",
-        ...(defaultLogin === undefined ? {} : { defaultLogin }),
-      }),
-    );
-
-  test("shows the default login in an editable field", () => {
-    const html = render("octo-cat");
-    expect(html).toMatch(/<input[^>]*name="login"[^>]*value="octo-cat"/);
-    expect(html).not.toMatch(/<input[^>]*name="login"[^>]*readOnly/i);
-  });
-
-  test("leaves the field empty with no default", () => {
-    expect(render()).not.toMatch(/name="login"[^>]*value="[^"]/);
   });
 });

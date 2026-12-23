@@ -1,14 +1,13 @@
 import { type FeatureId, type Features, isOn } from "@myblog/site/features";
-import { parseSiteFeatures, SITE_KEYS } from "@myblog/site/settings";
+import { parseSiteFeatures, parseSiteIdentity, SITE_KEYS } from "@myblog/site/settings";
 import type { OwnerDb } from "@myblog/site/working";
-import type { IconName, MenuGroup } from "@myblog/ui/admin/AdminFrame";
+import type { Brand, IconName, MenuGroup } from "@myblog/ui/admin/AdminFrame";
 
 const GROUPS = ["Content", "Site"] as const;
 
 export type Section = {
   slug: string;
   label: string;
-  description: string;
   group: (typeof GROUPS)[number];
   icon: IconName;
   feature?: FeatureId;
@@ -23,8 +22,6 @@ export const SECTIONS: readonly Section[] = [
     icon: "writing",
     feature: "writing",
     label: "Writing",
-    description:
-      "Write, edit and publish essays. Shows on the public Writing page and the home page.",
   },
   {
     slug: "projects",
@@ -32,8 +29,6 @@ export const SECTIONS: readonly Section[] = [
     icon: "projects",
     feature: "projects",
     label: "Projects",
-    description:
-      "Choose which of your GitHub repositories appear as projects, and in what order. Shows on the public Projects page, and on the home page when marked Featured.",
   },
   {
     slug: "shelf",
@@ -41,16 +36,12 @@ export const SECTIONS: readonly Section[] = [
     icon: "shelf",
     feature: "shelf",
     label: "Shelf",
-    description:
-      "The books, films and other things you are reading or watching. Shows on the public Shelf page and the home page.",
   },
   {
     slug: "profile",
     group: "Site",
     icon: "about",
     label: "Profile",
-    description:
-      "Your name, bios, handles and contact links. Shows on the public home, About and Contact pages.",
   },
   {
     slug: "resume",
@@ -58,8 +49,18 @@ export const SECTIONS: readonly Section[] = [
     icon: "cv",
     feature: "resume",
     label: "Résumé",
-    description:
-      "Upload the PDF résumé and choose which version is public. Shows on the public Résumé page.",
+  },
+  {
+    slug: "design",
+    group: "Site",
+    icon: "design",
+    label: "Design",
+  },
+  {
+    slug: "settings",
+    group: "Site",
+    icon: "settings",
+    label: "Settings",
   },
   {
     slug: "unfinished",
@@ -67,8 +68,6 @@ export const SECTIONS: readonly Section[] = [
     icon: "notes",
     feature: "unfinished",
     label: "Unfinished",
-    description:
-      "Experiments and ideas that are not done yet. Shows on the public Unfinished page.",
   },
   {
     slug: "persona",
@@ -76,15 +75,12 @@ export const SECTIONS: readonly Section[] = [
     icon: "chat",
     feature: "chat",
     label: "Persona",
-    description:
-      "The voice and approved facts the public chat answers from. Shows in the site chat.",
   },
   {
     slug: "health",
     group: "Site",
     icon: "stats",
     label: "Health",
-    description: "A checklist of what is set up and what is missing. Not shown on the public site.",
   },
 ];
 
@@ -133,5 +129,21 @@ export async function readFrameState(open: () => OwnerDb, timeoutMs = 3000): Pro
     return { database: "down", features: null };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * The site's name and address from the working settings, for the block above the menu.
+ * Null when they cannot be read, and the frame then names itself.
+ */
+export async function readBrand(open: () => OwnerDb): Promise<Brand | null> {
+  try {
+    const rows = await open().sql<{ value: unknown }[]>`
+      select value from settings where key = ${SITE_KEYS.identity}`;
+    const parsed = parseSiteIdentity(rows[0]?.value);
+    if (!parsed.ok) return null;
+    return { name: parsed.data.name, address: new URL(parsed.data.origin).host };
+  } catch {
+    return null;
   }
 }

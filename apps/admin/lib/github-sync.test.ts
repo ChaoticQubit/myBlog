@@ -2,7 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { type Connection, closeAll, connect, type Env } from "@myblog/db/client";
-import { ProjectCurator } from "@myblog/ui/ProjectCurator";
+import { ProjectsScreen } from "@myblog/ui/admin/ProjectScreens";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { migrate, realRun } from "../../../scripts/db.ts";
 import {
@@ -16,7 +17,7 @@ import {
   syncRepositories,
   uniqueSlug,
 } from "./github-sync.ts";
-import { curateProject, listProjects, parseFeatured } from "./projects.ts";
+import { readCards } from "./project-cards.ts";
 
 const LOGIN = "fixture-owner";
 const OWNER_ID = 4242;
@@ -304,50 +305,6 @@ describe("fetching from a fake GitHub", () => {
   });
 });
 
-describe("featured checkbox", () => {
-  test("parseFeatured reads a checkbox value as a boolean and refuses anything else", () => {
-    for (const on of ["on", "true"]) expect(parseFeatured(on)).toEqual({ ok: true, value: true });
-    for (const off of [null, undefined, "", "false"]) {
-      expect(parseFeatured(off)).toEqual({ ok: true, value: false });
-    }
-    for (const bad of ["yes", "1", "ON", "<b>", 1, true, {}]) {
-      expect(parseFeatured(bad).ok).toBe(false);
-    }
-  });
-
-  test("the curation form renders a labelled Featured on home checkbox", () => {
-    const project = {
-      id: 1,
-      slug: "alpha",
-      position: 1,
-      hidden: false,
-      featured: true,
-      titleOverride: null,
-      summaryOverride: null,
-      repoName: "alpha",
-      repoDescription: null,
-      repoUrl: null,
-      visibility: "public",
-      lastVerifiedAt: null,
-    };
-    const html = (featured: boolean) =>
-      renderToStaticMarkup(
-        ProjectCurator({
-          projects: [{ ...project, featured }],
-          displayedTarget: "local",
-          syncAction: "/projects/sync",
-          curateAction: "/projects/curate",
-        }),
-      );
-    expect(html(true)).toMatch(
-      /<input[^>]*type="checkbox" name="featured" checked=""[^>]*\/><label for="[^"]+">Featured on home<\/label>/,
-    );
-    expect(html(false)).toMatch(
-      /<input[^>]*type="checkbox" name="featured"\/><label for="[^"]+">Featured on home<\/label>/,
-    );
-  });
-});
-
 const adminUrl = process.env.DATABASE_URL_LOCAL ?? "";
 const passwords = {
   web_reader: process.env.WEB_READER_PASSWORD ?? "",
@@ -397,7 +354,7 @@ let superSql: Connection["sql"];
 let admin: Connection;
 let web: Connection;
 
-describe.skipIf(skipReason !== "")("sync and curation against the real database", () => {
+describe.skipIf(skipReason !== "")("sync against the real database", () => {
   beforeAll(async () => {
     const superUser = decodeURIComponent(new URL(adminUrl).username);
     const superPass = decodeURIComponent(new URL(adminUrl).password);
@@ -448,6 +405,26 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
   const run = (beforeSwap?: () => void) =>
     syncRepositories(admin, { login: LOGIN, baseUrl: base, sleep: noSleep, beforeSwap });
 
+  const storedProjects = () =>
+    superSql<
+      {
+        id: string;
+        slug: string;
+        position: number;
+        hidden: boolean;
+        titleOverride: string | null;
+        summaryOverride: string | null;
+        repoName: string | null;
+        repoDescription: string | null;
+        visibility: string | null;
+      }[]
+    >`select p.id::text as id, p.slug, p.position, p.hidden,
+        p.title_override as "titleOverride", p.summary_override as "summaryOverride",
+        r.name as "repoName", r.description as "repoDescription",
+        r.observed_visibility as visibility
+      from projects p left join repositories r on r.id = p.repository_id
+      order by p.position, p.id`;
+
   async function counts() {
     const [r] = await superSql<{ r: number; p: number }[]>`
       select (select count(*) from repositories)::int as r, (select count(*) from projects)::int as p`;
@@ -458,7 +435,7 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
     pages = [[repo(1, "alpha"), repo(2, "beta", { private: true })], [repo(3, "gamma")]];
     const result = await run();
     expect(result).toMatchObject({ status: "complete", fetched: 2, created: 2, skipped: 1 });
-    const projects = await listProjects(admin);
+    const projects = await storedProjects();
     expect(projects.map((p) => [p.slug, p.hidden, p.visibility])).toEqual([
       ["alpha", true, "public"],
       ["gamma", true, "public"],
@@ -470,29 +447,13 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
   test("picks and descriptions survive a refresh and a rename keeps the site slug", async () => {
     pages = [[repo(1, "alpha"), repo(3, "gamma")]];
     await run();
-    const [alpha, gamma] = await listProjects(admin);
-    expect(
-      await curateProject(admin, {
-        id: gamma?.id,
-        slug: "the-gamma",
-        position: "1",
-        hidden: undefined,
-        titleOverride: "Gamma title",
-        summaryOverride: "My own words",
-      }),
-    ).toEqual({ ok: true });
-    await curateProject(admin, {
-      id: alpha?.id,
-      slug: "alpha",
-      position: "2",
-      hidden: "on",
-      titleOverride: "",
-      summaryOverride: "",
-    });
+    await superSql`update projects set slug = 'the-gamma', position = 1, hidden = false,
+      title_override = 'Gamma title', summary_override = 'My own words' where slug = 'gamma'`;
+    await superSql`update projects set position = 2 where slug = 'alpha'`;
     pages = [[repo(1, "alpha-renamed", { description: "new text" }), repo(3, "gamma")]];
     const again = await run();
     expect(again).toMatchObject({ status: "complete", created: 0 });
-    const after = await listProjects(admin);
+    const after = await storedProjects();
     const renamed = after.find((p) => p.repoName === "alpha-renamed");
     expect(renamed?.slug).toBe("alpha");
     expect(renamed?.repoDescription).toBe("new text");
@@ -538,21 +499,14 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
   test("a repository that is no longer listed is withheld but keeps its curation", async () => {
     pages = [[repo(1, "alpha"), repo(2, "beta")]];
     await run();
-    const [alpha] = await listProjects(admin);
-    await curateProject(admin, {
-      id: alpha?.id,
-      slug: "alpha",
-      position: "1",
-      hidden: undefined,
-      titleOverride: "Kept",
-      summaryOverride: "",
-    });
+    await superSql`update projects set hidden = false, title_override = 'Kept'
+      where slug = 'alpha'`;
     expect((await web.sql`select slug from public_projects`).length).toBe(1);
     pages = [[repo(2, "beta")]];
     const result = await run();
     expect(result).toMatchObject({ status: "complete", missing: 1 });
     expect((await web.sql`select slug from public_projects`).length).toBe(0);
-    const after = await listProjects(admin);
+    const after = await storedProjects();
     expect(after.find((p) => p.slug === "alpha")).toMatchObject({
       titleOverride: "Kept",
       hidden: false,
@@ -573,7 +527,7 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
       expect(result.status).toBe("failed");
       expect((result as { error: string }).error).toContain("no usable public repositories");
       expect(await counts()).toEqual(before);
-      const [row] = await listProjects(admin);
+      const [row] = await storedProjects();
       expect(row?.visibility).toBe("public");
     }
     const batches = await superSql`select status from sync_batches order by id`;
@@ -670,43 +624,21 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
     expect((await run()).status).toBe("complete");
   });
 
-  test("positions given by sync stay within the curate bound", async () => {
+  test("positions given by sync stay within the position bound", async () => {
     pages = [[repo(1, "alpha")]];
     await run();
     await superSql`update projects set position = ${MAX_POSITION}`;
     pages = [[repo(1, "alpha"), repo(2, "beta"), repo(3, "gamma")]];
     expect(await run()).toMatchObject({ status: "complete", created: 2 });
-    const projects = await listProjects(admin);
+    const projects = await storedProjects();
     expect(projects.map((p) => p.position)).toEqual([MAX_POSITION, MAX_POSITION, MAX_POSITION]);
-    const [, beta] = projects;
-    expect(
-      await curateProject(admin, {
-        id: beta?.id,
-        slug: "beta",
-        position: String(beta?.position),
-        hidden: "on",
-        titleOverride: "",
-        summaryOverride: "",
-      }),
-    ).toEqual({ ok: true });
   });
 
-  test("a repository named like a reserved page gets a numbered slug and curate refuses it", async () => {
+  test("a repository named like a reserved page gets a numbered slug", async () => {
     pages = [[repo(1, "index"), repo(2, "feed"), repo(3, "page")]];
     await run();
-    const projects = await listProjects(admin);
+    const projects = await storedProjects();
     expect(projects.map((p) => p.slug)).toEqual(["index-1", "feed-2", "page-3"]);
-    for (const slug of ["index", "feed", "page"]) {
-      const result = await curateProject(admin, {
-        id: projects[0]?.id,
-        slug,
-        position: "1",
-        hidden: "on",
-        titleOverride: "",
-        summaryOverride: "",
-      });
-      expect(result).toEqual({ ok: false, reason: "that slug is reserved" });
-    }
   });
 
   test("hostile remote text is stored as capped plain text and rendered escaped", async () => {
@@ -717,84 +649,18 @@ describe.skipIf(skipReason !== "")("sync and curation against the real database"
       select description, language from repositories`;
     expect(row?.description.length).toBe(MAX_DESCRIPTION);
     expect(row?.description).not.toContain("\u0000");
-    const projects = await listProjects(admin);
-    const html = renderToStaticMarkup(
-      ProjectCurator({
-        projects,
-        displayedTarget: "local",
-        syncAction: "/projects/sync",
-        curateAction: "/projects/curate",
-        notice: "<script>x</script>",
-      }),
-    );
+    const cards = await readCards(admin);
+    const html = renderToStaticMarkup(createElement(ProjectsScreen, { cards, login: "" }));
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
-    expect(html).toContain('name="displayedTarget" value="local"');
+    expect(html).not.toContain("<b>");
+    expect(html).toContain("&lt;b&gt;Evil&lt;/b&gt;");
   });
 
-  test("curation saves the featured flag, audits it, and refuses a bad value", async () => {
-    pages = [[repo(1, "alpha")]];
-    await run();
-    const [alpha] = await listProjects(admin);
-    const base = {
-      id: alpha?.id,
-      slug: "alpha",
-      position: "1",
-      titleOverride: "",
-      summaryOverride: "",
-    };
-    expect(alpha?.featured).toBe(false);
-    expect(await curateProject(admin, { ...base, hidden: "", featured: "on" })).toEqual({
-      ok: true,
-    });
-    expect((await listProjects(admin))[0]?.featured).toBe(true);
-    const bad = await curateProject(admin, { ...base, hidden: "", featured: "maybe" });
-    expect(bad.ok).toBe(false);
-    expect((await listProjects(admin))[0]?.featured).toBe(true);
-    expect(await curateProject(admin, { ...base, hidden: "" })).toEqual({ ok: true });
-    expect((await listProjects(admin))[0]?.featured).toBe(false);
-    const audit = await superSql`select detail from audit_events order by id desc limit 1`;
-    expect(audit[0]?.detail).toMatchObject({ featured: false });
-  });
-
-  test("curation refuses a taken slug, a bad slug and a bad position, and audits a change", async () => {
-    pages = [[repo(1, "alpha"), repo(2, "beta")]];
-    await run();
-    const [alpha, beta] = await listProjects(admin);
-    const base = { hidden: "on", titleOverride: "", summaryOverride: "" };
-    const taken = await curateProject(admin, {
-      ...base,
-      id: beta?.id,
-      slug: "alpha",
-      position: "5",
-    });
-    expect(taken.ok).toBe(false);
-    for (const slug of ["Has Space", "-x", "", "x".repeat(81)]) {
-      expect((await curateProject(admin, { ...base, id: alpha?.id, slug, position: "1" })).ok).toBe(
-        false,
-      );
-    }
-    for (const position of ["-1", "1.5", "99999", "abc", undefined]) {
-      expect(
-        (await curateProject(admin, { ...base, id: alpha?.id, slug: "alpha", position })).ok,
-      ).toBe(false);
-    }
-    expect((await curateProject(admin, { ...base, id: 9999, slug: "z", position: "1" })).ok).toBe(
-      false,
-    );
-    expect(
-      (await curateProject(admin, { ...base, id: alpha?.id, slug: "alpha-two", position: "3" })).ok,
-    ).toBe(true);
-    const audit = await superSql`select action, subject_id from audit_events`;
-    expect(audit.length).toBe(1);
-    expect(audit[0]?.action).toBe("project.curate");
-  });
-
-  test("sync and curation refuse a connection that is not owner_admin", async () => {
+  test("sync refuses a connection that is not owner_admin", async () => {
     await expect(syncRepositories(web, { login: LOGIN, baseUrl: base })).rejects.toThrow(
       "owner_admin",
     );
-    await expect(listProjects(web)).rejects.toThrow("owner_admin");
   });
 });

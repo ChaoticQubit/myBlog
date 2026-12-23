@@ -13,6 +13,7 @@
     "@myblog/db": "workspace:*",
     "@myblog/persona": "workspace:*",
     "@myblog/site": "workspace:*",
+    "@myblog/templates": "workspace:*",
     "@myblog/ui": "workspace:*",
     "next": "16.5.3",
     "react": "19.3.1",

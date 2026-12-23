@@ -6,7 +6,7 @@ export function refuse(status: number, message: string): Response {
 }
 
 /**
- * The shared gate of the projects write routes. The proxy has already checked Host and Origin;
+ * The shared gate of the admin form write routes. The proxy has already checked Host and Origin;
  * this resolves the target once, checks that the form carries the target its page displayed
  * against that same value, and refuses a target that cannot be resolved.
  */

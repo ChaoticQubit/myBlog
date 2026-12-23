@@ -20,6 +20,8 @@ services:
         - gh_token
     working_dir: /work
     volumes: *work-volumes
+    tmpfs:
+      - /work/secrets
     environment:
       BEND_NO_TELEMETRY: "1"
       MYBLOG_TEMPLATE: ${MYBLOG_TEMPLATE:-}
@@ -70,6 +72,8 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     volumes: *work-volumes
+    tmpfs:
+      - /work/secrets
     environment:
       MYBLOG_CONTENT: ${MYBLOG_CONTENT:-}
       MYBLOG_TEMPLATE: ${MYBLOG_TEMPLATE:-}
