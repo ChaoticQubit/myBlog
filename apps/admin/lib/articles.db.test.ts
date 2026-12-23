@@ -20,6 +20,7 @@ import {
   createArticle,
   ESSAY_LIMITS,
   type EssayFields,
+  type EssayInput,
   listArticles,
   readArticle,
   removeArticle,
