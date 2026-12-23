@@ -32,16 +32,14 @@ describe("docker-compose.yml", () => {
     expect(run.exitCode).toBe(2);
     expect(run.stderr.toString()).toContain("usage:");
   });
-  test("scripts/preview.sh builds the search index after the migration and before the site", () => {
+  test("scripts/preview.sh migrates before it builds the site, and indexes no file", () => {
     const text = readFileSync(join(import.meta.dir, "preview.sh"), "utf8");
     const migrate = text.indexOf("bun run db:migrate");
-    const reindex = text.indexOf("bun run reindex --target local");
     expect(migrate).toBeGreaterThan(-1);
-    expect(reindex).toBeGreaterThan(migrate);
     expect(text.indexOf("up -d --force-recreate --wait --wait-timeout 1200 web")).toBeGreaterThan(
-      reindex,
+      migrate,
     );
-    expect(text).toContain('MYBLOG_CONTENT="$1"');
+    expect(text).not.toContain("reindex");
   });
   test("scripts/preview.sh recreates the site and the admin so a rerun serves the current code", () => {
     const text = readFileSync(join(import.meta.dir, "preview.sh"), "utf8");
@@ -66,6 +64,7 @@ describe("docker-compose.yml", () => {
   });
   test("the preview site's build is told which source to read", () => {
     const web = compose.services.web;
+    expect(web?.environment).not.toHaveProperty("MYBLOG_CONTENT");
     expect(web?.environment?.MYBLOG_SITE).toBe(["$", "{MYBLOG_SITE:-}"].join(""));
   });
   test("only a sample preview gives the site the credentials that make a sample database", () => {

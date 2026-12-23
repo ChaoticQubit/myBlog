@@ -75,7 +75,6 @@ services:
     tmpfs:
       - /work/secrets
     environment:
-      MYBLOG_CONTENT: ${MYBLOG_CONTENT:-}
       MYBLOG_TEMPLATE: ${MYBLOG_TEMPLATE:-}
       MYBLOG_SITE: ${MYBLOG_SITE:-}
       DATABASE_URL_LOCAL: ${MYBLOG_PREVIEW_FIXTURES:+postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres}

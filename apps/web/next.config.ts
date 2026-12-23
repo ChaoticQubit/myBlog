@@ -22,7 +22,6 @@ const template = activeTemplateId(release.templateId, process.env);
 const config: NextConfig = {
   env: {
     MYBLOG_WITHDRAWN: JSON.stringify(release.withdrawn),
-    MYBLOG_SEARCHABLE: JSON.stringify(release.searchable),
   },
   reactStrictMode: true,
   transpilePackages: ["@myblog/db", "@myblog/persona", "@myblog/search", "@myblog/templates"],
