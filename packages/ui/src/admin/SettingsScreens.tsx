@@ -3,6 +3,7 @@
 import {
   type FormEvent,
   type ReactElement,
+  type ReactNode,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -364,11 +365,13 @@ export function DesignForm({
   values,
   version,
   hidden,
+  children,
 }: {
   choices: readonly TemplateChoice[];
   values: Design;
   version: string | null;
   hidden: boolean;
+  children?: ReactNode;
 }) {
   const ready = useReady();
   const inUse = choices.find((each) => each.id === values.templateId);
@@ -478,6 +481,7 @@ export function DesignForm({
             <p className="adm-note">Visitors can still switch.</p>
           </fieldset>
         </Sheet>
+        {children}
       </div>
     </>
   );

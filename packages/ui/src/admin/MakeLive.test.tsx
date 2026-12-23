@@ -94,8 +94,9 @@ describe("the review", () => {
     expect(html).not.toContain("It is missing.");
   });
 
-  test("offers no undo and no preview", () => {
-    expect(drawn()).not.toMatch(/undo|preview/i);
+  test("offers a preview first and no undo", () => {
+    expect(drawn()).toContain(">Preview first</button>");
+    expect(drawn()).not.toMatch(/undo/i);
   });
 
   test("says so when nothing is waiting", () => {

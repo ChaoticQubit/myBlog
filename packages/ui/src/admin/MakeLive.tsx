@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { invariant } from "../lib/invariant";
 import { useWaiting } from "./liveCount";
+import { openPreview } from "./Preview";
 import { Button, Drawer, Empty, PageHead, Row, Rows, Sheet, SheetHead, Tag } from "./parts";
 import { leavesPage, postSave, type SaveRequest } from "./useSave";
 
@@ -261,6 +262,7 @@ export function ReviewView({
             {sending ? "Making it live" : "Make it live"}
           </Button>
         )}
+        {changes.length === 0 ? null : <Button onClick={openPreview}>Preview first</Button>}
         {onClose ? (
           <Button kind="ghost" onClick={onClose}>
             {changes.length === 0 ? "Close" : "Not yet"}

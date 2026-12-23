@@ -1,6 +1,7 @@
 import "@myblog/ui/styles/admin/settings.css";
 import { TEMPLATES } from "@myblog/templates/registry";
-import { PageHead } from "@myblog/ui/admin/parts";
+import { PreviewPane } from "@myblog/ui/admin/Preview";
+import { PageHead, Sheet } from "@myblog/ui/admin/parts";
 import { BrokenSettings, DesignForm } from "@myblog/ui/admin/SettingsScreens";
 import { designChoices, readStoredSite } from "../../../lib/settings.ts";
 import { PageFrame } from "../page-frame.tsx";
@@ -18,7 +19,11 @@ async function Choices() {
       values={design.data}
       version={design.version}
       hidden={design.hidden}
-    />
+    >
+      <Sheet className="adm-preview-beside">
+        <PreviewPane />
+      </Sheet>
+    </DesignForm>
   );
 }
 
