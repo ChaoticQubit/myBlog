@@ -291,6 +291,15 @@ describe.skipIf(skipReason !== "")("make it live against the database", () => {
     expect(await releases()).toBe(1);
   });
 
+  test("an essay the site cannot read links to its own page", async () => {
+    const [essay] = await superSql`insert into articles (slug, title, summary, state,
+        published_on, body)
+      values ('broken', 'Broken', 'Words.', 'ready', '2026-01-02', '{"version": 1, "blocks": [{"type": "nothing"}]}'::jsonb)
+      returning id::text as id`;
+    const drawn = await review();
+    expect(drawn.unreadable[0]).toMatchObject({ href: `/writing/${essay?.id}` });
+  });
+
   test("an item that cannot be read is named and is not offered", async () => {
     await superSql`update settings set value = '"not settings"'::jsonb
       where key = ${SITE_KEYS.identity}`;
