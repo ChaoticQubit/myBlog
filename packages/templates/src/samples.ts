@@ -115,7 +115,7 @@ export function fullSample(say: (value: string) => string = (value) => value): S
       feedHref: "/feed.xml",
       widgets: {
         search: true,
-        chat: { opener: say("Ask me") },
+        chat: { opener: say("Ask me"), contact: true, search: true, writing: true },
         newsletter: true,
         stats: true,
       },

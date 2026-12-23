@@ -235,7 +235,16 @@ describe("a switched-off feature", () => {
       const { values } = result;
       expect(values.frame.widgets).toEqual({
         search: isOn(features, "search"),
-        ...(isOn(features, "chat") ? { chat: { opener: "Ask me" } } : {}),
+        ...(isOn(features, "chat")
+          ? {
+              chat: {
+                opener: "Ask me",
+                contact: isOn(features, "contact"),
+                search: isOn(features, "search"),
+                writing: isOn(features, "writing"),
+              },
+            }
+          : {}),
         newsletter: isOn(features, "newsletter"),
         stats: isOn(features, "stats"),
       });
