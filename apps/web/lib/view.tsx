@@ -10,13 +10,12 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { indexSite, openSite } from "./site-data";
 
-const unreleased = (activePath: string): SiteFrame => ({
+const unreleased = (): SiteFrame => ({
   name: DEFAULT_SITE_IDENTITY.name,
   language: DEFAULT_SITE_IDENTITY.language,
   accent: DEFAULT_SITE_DESIGN.accent,
   colorMode: DEFAULT_SITE_DESIGN.colorMode,
   nav: [],
-  activePath,
   widgets: { search: false, newsletter: false, stats: false },
 });
 
@@ -31,22 +30,19 @@ export const UNRELEASED_HOME: PageData["home"] = {
 
 /**
  * One page of the live release in the active template, or a 404 when `build` has nothing.
- * `fallback` is the data shown before the first release. `activePath` is "" for a page that
- * stands at no address.
+ * `fallback` is the data shown before the first release. `path` is "" for a page that stands
+ * at no address.
  */
 export async function show<P extends PageName>(
   name: P,
-  activePath: string,
+  path: string,
   build: (site: Site) => PageData[P] | undefined,
   fallback?: PageData[P],
 ): Promise<ReactNode> {
   const site = await openSite();
   const data = site ? build(site) : fallback;
   if (data === undefined) notFound();
-  assert.ok(
-    !site || activePath === "" || site.index.live.has(activePath),
-    `${activePath} is not a live path`,
-  );
+  assert.ok(!site || path === "" || site.index.live.has(path), `${path} is not a live path`);
   const page = template.pages[name] as (data: PageData[P]) => ReactNode;
   return page(data);
 }
@@ -58,7 +54,7 @@ export async function show<P extends PageName>(
 export async function framed(children: ReactNode): Promise<ReactNode> {
   const site = await openSite();
   const { Frame } = template;
-  return <Frame site={site ? frame(site, "") : unreleased("")}>{children}</Frame>;
+  return <Frame site={site ? frame(site) : unreleased()}>{children}</Frame>;
 }
 
 const settingsOf = () => indexSite()?.settings;

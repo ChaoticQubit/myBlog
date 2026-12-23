@@ -45,7 +45,6 @@ describe("Frame", () => {
       { label: "Home", href: "/" },
       { label: "Writing", href: "/writing" },
     ],
-    activePath: "/writing/a",
   };
 
   const HOME = '<a aria-current="page" href="/">Home</a>';

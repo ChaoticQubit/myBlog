@@ -278,7 +278,6 @@ export type SiteFrame = {
   readonly accent: string;
   readonly colorMode: ColorMode;
   readonly nav: readonly NavLink[];
-  readonly activePath: string;
   readonly feedHref?: string;
   readonly widgets: {
     readonly search: boolean;
