@@ -68,13 +68,13 @@ describe("contentSecurityPolicy", () => {
   test("a production build gets exactly this policy", () => {
     expect(contentSecurityPolicy(NONCE, false).split("; ")).toEqual([
       "default-src 'none'",
-      "frame-src http://admin.localhost:4100/preview/",
       `script-src 'self' 'nonce-${NONCE}'`,
       "style-src 'self'",
       "style-src-attr 'unsafe-inline'",
       "img-src 'self'",
       "font-src 'self'",
       "connect-src 'self'",
+      "frame-src http://admin.localhost:4100/preview/",
       "form-action 'self'",
       "base-uri 'none'",
       "object-src 'none'",

@@ -31,13 +31,13 @@ export function contentSecurityPolicy(nonce: string, development: boolean): stri
   assert(NONCE.test(nonce), "a nonce is 16 bytes in base64");
   return [
     "default-src 'none'",
-    `frame-src http://${ALLOWED_HOSTS[0]}${PREVIEW_ROOT}`,
     `script-src 'self' 'nonce-${nonce}'${development ? " 'unsafe-eval'" : ""}`,
     `style-src 'self'${development ? " 'unsafe-inline'" : ""}`,
     "style-src-attr 'unsafe-inline'",
     "img-src 'self'",
     "font-src 'self'",
     "connect-src 'self'",
+    `frame-src http://${ALLOWED_HOSTS[0]}${PREVIEW_ROOT}`,
     "form-action 'self'",
     "base-uri 'none'",
     "object-src 'none'",
