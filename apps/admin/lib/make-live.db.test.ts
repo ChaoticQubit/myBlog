@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { requestBackup } from "@myblog/db/backup-queue";
 import { closeAll } from "@myblog/db/client";
 import { DEFAULT_FEATURES } from "@myblog/site/features";
 import type { Embed } from "@myblog/site/passage-store";
@@ -91,6 +94,7 @@ describe.skipIf(skipReason !== "")("make it live against the database", () => {
       embed: vectors,
       env: { EMBED_URL: "http://functions:9000", EMBED_SECRET: SECRET },
       log: (...line) => logged.push(line),
+      backup: async () => "done",
       ...over,
     });
   let live = routes();
@@ -204,6 +208,65 @@ describe.skipIf(skipReason !== "")("make it live against the database", () => {
     await superSql?.end();
     await maintenance?.unsafe(`drop database if exists ${scratch} with (force)`);
     await maintenance?.end();
+  });
+
+  test("a real backup of the database as it was is written before the release", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "live-backup-"));
+    const base = new URL(adminUrl);
+    const worker = Bun.spawn(["bun", "scripts/backup-worker.ts"], {
+      cwd: root,
+      env: {
+        ...process.env,
+        BACKUP_ROOT: folder,
+        DATABASE_URL_LOCAL: urlFor(
+          decodeURIComponent(base.username),
+          decodeURIComponent(base.password),
+        ),
+      },
+      stdout: "ignore",
+    });
+    try {
+      await Bun.sleep(300);
+      await book("Sample book");
+      const backups = join(folder, "backups");
+      live = routes({ backup: () => requestBackup(backups) });
+      expect((await ship()).status).toBe("saved");
+      const [name] = readdirSync(backups);
+      const dump = readFileSync(join(backups, name as string), "utf8");
+      expect(dump).toContain("Sample book");
+      expect(dump).toMatch(/COPY public\.releases [^\n]*\n\\\.\n/);
+    } finally {
+      worker.kill();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("a backup that cannot be made stops the release and says so", async () => {
+    await book("Sample book");
+    for (const outcome of ["failed", "not_running"] as const) {
+      const answer = await ship([], routes({ backup: async () => outcome }));
+      expect(answer.status).toBe("invalid");
+      expect(answer.problems[0].reason).toStartWith("Nothing was made live.");
+    }
+    expect(await releases()).toBe(0);
+    expect(await liveTitles()).toEqual([]);
+  });
+
+  test("going back is stopped by the same failed backup", async () => {
+    await book("First book");
+    expect((await ship()).status).toBe("saved");
+    await book("Second book");
+    expect((await ship()).status).toBe("saved");
+    const history = await database(readHistory);
+    const earlier = history.at(-1)?.id as string;
+    const plan = await database((c) => readBackPlan(c, earlier));
+    const answer = await post(routes({ backup: async () => "failed" }).back, {
+      id: earlier,
+      token: plan?.token,
+      confirmed: true,
+    });
+    expect(answer.status).toBe("invalid");
+    expect(await releases()).toBe(2);
   });
 
   test("the review lists each change with its area and what happened", async () => {

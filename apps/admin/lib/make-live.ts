@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import type { BackupOutcome } from "@myblog/db/backup-queue";
 import type { Connection } from "@myblog/db/client";
 import { diff, type ItemProblem, itemKey, titleOf } from "@myblog/site/diff";
 import { FEATURE_IDS, FEATURES, type Features } from "@myblog/site/features";
@@ -25,6 +26,7 @@ import type {
 import type postgres from "postgres";
 import { EMBED_VERSION } from "../../../packages/search/src/embed.ts";
 import { command, type Parsed, type SaveOutcome } from "./action.ts";
+import { backUp } from "./backup.ts";
 import { type Database, withDatabase } from "./database.ts";
 import type { Env } from "./target.ts";
 
@@ -426,6 +428,7 @@ export type LiveDeps = {
   database?: Database;
   embed?: Embed;
   rebuild?: () => Promise<Rebuild>;
+  backup?: () => Promise<BackupOutcome>;
   env?: Env;
   log?: (message: string, detail: unknown) => void;
   embedDeadlineMs?: number;
@@ -434,6 +437,22 @@ export type LiveDeps = {
 const refusal = <T>(reason: string): Parsed<T> => ({
   ok: false,
   problems: [{ path: "", reason }],
+});
+
+const NO_BACKUP: Readonly<Record<Exclude<BackupOutcome, "done">, string>> = {
+  failed: "Nothing was made live. A backup could not be made first, so try again.",
+  not_running:
+    "Nothing was made live. The backup service is not running, so no backup could be made first.",
+};
+
+const unbacked = <V>(outcome: Exclude<BackupOutcome, "done">): SaveOutcome<V> => ({
+  status: "invalid",
+  problems: [
+    { path: "", reason: NO_BACKUP[outcome], title: "No backup", href: "/settings/data" } as {
+      path: string;
+      reason: string;
+    },
+  ],
 });
 
 const UNSENT = "The request could not be read. Reload the page and try again.";
@@ -476,6 +495,7 @@ export function liveRoutes({
   database = withDatabase,
   embed,
   rebuild = requestRebuild,
+  backup = backUp,
   env = process.env,
   log = console.error,
   embedDeadlineMs = EMBED_DEADLINE_MS,
@@ -547,6 +567,8 @@ export function liveRoutes({
           if (state.token !== token) return stale(state.token);
           const picked = state.changes.filter((change) => keys.has(itemKey(change)));
           if (picked.length !== keys.size) return stale(state.token);
+          const backedUp = await backup();
+          if (backedUp !== "done") return unbacked(backedUp);
           const result = await release(connection, picked, null);
           if (result.ok) return shipped(result.id, picked.length, state.releaseId);
           return result.reason === "invalid" ? refused(result.problems) : stale(state.token);
@@ -570,6 +592,8 @@ export function liveRoutes({
             }));
             return { status: "invalid", problems };
           }
+          const backedUp = await backup();
+          if (backedUp !== "done") return unbacked(backedUp);
           const previous = await liveReleaseId(connection);
           const result = await rollback(connection, id);
           if (result.ok) return shipped(result.id, plan.lines.length, previous);
