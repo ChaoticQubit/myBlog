@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { activeTemplateId } from "@myblog/templates/registry";
 import type { NextConfig } from "next";
+import { CERTIFICATE } from "./lib/certificate.ts";
 import { buildValues } from "./lib/site.ts";
 import { indexSite } from "./lib/site-data.ts";
-import { CERTIFICATE } from "./scripts/certificate.ts";
 import { configCspRules } from "./scripts/csp-routes.ts";
 
 const SECURITY_HEADERS = [

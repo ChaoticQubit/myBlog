@@ -8,8 +8,9 @@ import { indexSite, mediaFiles, resumePdf } from "@myblog/site/pages/site";
 import { DEFAULT_SITE_DESIGN } from "@myblog/site/settings";
 import { encodeSite, readSiteData, type SiteData, writeWhole } from "@myblog/site/site-data";
 import { accentCss, activeTemplateId } from "@myblog/templates/registry";
+import { CERTIFICATE } from "../lib/certificate.ts";
 import { sitePaths } from "../lib/site-data";
-import { CERTIFICATE, CertificateError, writeCertificate } from "./certificate.ts";
+import { CertificateError, writeCertificate } from "./certificate.ts";
 
 export class SiteStepError extends Error {}
 

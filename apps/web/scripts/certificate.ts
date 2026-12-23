@@ -1,10 +1,10 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { certificatesOnly } from "@myblog/db/tls";
+import { CERTIFICATE } from "../lib/certificate.ts";
 
 type Env = Record<string, string | undefined>;
 
-export const CERTIFICATE = ".site/db-ca.crt";
 export const DATABASE_FUNCTIONS = ["api/search", "api/chat"] as const;
 
 export class CertificateError extends Error {}
