@@ -147,7 +147,7 @@ test("a dropped picture is added, and a dropped document is turned away", async 
   expect(await images(page)).toHaveLength(1);
   await hand(page, "drop", { name: "a.pdf", type: "application/pdf", bytes: [37, 80] });
   await expect(page.getByText("Only pictures can be added that way.")).toBeVisible();
-  expect(page.url()).toContain("/editor-sample");
+  expect(page.url()).toContain("/writing/");
 });
 
 test("words that come with a picture of themselves are pasted as words", async ({ page }) => {
@@ -200,7 +200,7 @@ test("while a picture is on its way the document holds nothing of it", async ({ 
     void dialog.accept();
   });
   await page.getByRole("link", { name: "Overview" }).click();
-  await expect(page).not.toHaveURL(/editor-sample/);
+  await expect(page).not.toHaveURL(/\/writing\//);
   expect(warned).not.toBe("");
   const kept = await sql((q) => q`select 1 from media_assets where name like ${`${PREFIX}%`}`);
   expect(kept).toHaveLength(0);

@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -93,6 +94,7 @@ export function EssayEditor({
   uploadUrl?: string;
 }) {
   const [title, setTitle] = useState(startTitle);
+  const titleId = useId();
   const [asked, setAsked] = useState<Panel | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
   const [moved, setMoved] = useState({ query: "", to: 0 });
@@ -255,11 +257,14 @@ export function EssayEditor({
   return (
     <Pictures value={library.pictures}>
       <div className="ed-sheet" ref={sheet}>
+        <label className="adm-hidden" htmlFor={titleId}>
+          Title
+        </label>
         <textarea
+          id={titleId}
           className="ed-title"
           ref={titleBox}
           rows={1}
-          aria-label="Title"
           placeholder="Title"
           value={title}
           onChange={(event) => {

@@ -127,6 +127,7 @@ function Address({
       ) : (
         <TextField
           label="Address"
+          placeholder="my-essay"
           hint={`${site}/writing/`}
           value={typed}
           autoFocus
@@ -452,12 +453,14 @@ export function EssayScreen({
             />
             <TextField
               label="Tags"
+              placeholder="Separate with commas"
               value={value.tags}
               problem={problem("tags")}
               onChange={(event) => change({ tags: event.target.value })}
             />
             <TextArea
               label="Summary"
+              placeholder="A sentence or two"
               rows={3}
               value={value.summary}
               problem={problem("summary")}
