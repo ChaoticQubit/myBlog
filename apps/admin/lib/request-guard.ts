@@ -1,13 +1,51 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { ADMIN_HOST, ADMIN_PORT } from "./guard.ts";
 
 export const ALLOWED_HOSTS: readonly string[] = [`${ADMIN_HOST}:${ADMIN_PORT}`];
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "X-Frame-Options": "DENY",
-  "Content-Security-Policy": "frame-ancestors 'none'",
   "Referrer-Policy": "same-origin",
   "Cache-Control": "no-store",
 };
+
+const NONCE = /^[A-Za-z0-9+/]{22}==$/;
+
+/** A fresh script nonce: 16 random bytes in base64. */
+export function createNonce(): string {
+  return randomBytes(16).toString("base64");
+}
+
+/**
+ * The one policy of the dashboard. It takes nothing from the request. Style attributes are
+ * allowed for pasted text in the editor; development also needs eval for React and
+ * injected style elements for reloading.
+ */
+export function contentSecurityPolicy(nonce: string, development: boolean): string {
+  assert(NONCE.test(nonce), "a nonce is 16 bytes in base64");
+  return [
+    "default-src 'none'",
+    `script-src 'self' 'nonce-${nonce}'${development ? " 'unsafe-eval'" : ""}`,
+    `style-src 'self'${development ? " 'unsafe-inline'" : ""}`,
+    "style-src-attr 'unsafe-inline'",
+    "img-src 'self'",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
+/** Every header a response of the dashboard carries, the refused ones too. */
+export function securityHeaders(nonce: string, development: boolean): Record<string, string> {
+  return {
+    ...SECURITY_HEADERS,
+    "Content-Security-Policy": contentSecurityPolicy(nonce, development),
+  };
+}
 
 export type Verdict = { allowed: true } | { allowed: false; reason: string };
 

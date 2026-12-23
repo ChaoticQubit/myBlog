@@ -1,7 +1,7 @@
 import http from "node:http";
 import { generateKey, KEY_ENV } from "./lib/access-key.ts";
 import { ADMIN_HOST, ADMIN_PORT } from "./lib/guard.ts";
-import { hasDuplicateHost, SECURITY_HEADERS } from "./lib/request-guard.ts";
+import { createNonce, hasDuplicateHost, securityHeaders } from "./lib/request-guard.ts";
 
 type Listener = (req: http.IncomingMessage, res: http.ServerResponse) => void;
 
@@ -15,7 +15,11 @@ const createServer = http.createServer.bind(http) as (...args: unknown[]) => htt
 function guard(listener: Listener): Listener {
   return (req, res) => {
     if (!hasDuplicateHost(req.rawHeaders)) return listener(req, res);
-    res.writeHead(400, { "Content-Type": "text/plain", Connection: "close", ...SECURITY_HEADERS });
+    res.writeHead(400, {
+      "Content-Type": "text/plain",
+      Connection: "close",
+      ...securityHeaders(createNonce(), false),
+    });
     res.end("Bad Request");
   };
 }
