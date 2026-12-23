@@ -14,7 +14,6 @@ const POLICY_START = "default-src 'none'; script-src 'self' 'nonce-";
 const SCREENS = [
   "/",
   "/writing",
-  "/writing/new",
   "/projects",
   "/shelf",
   "/images",

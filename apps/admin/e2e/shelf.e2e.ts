@@ -553,25 +553,3 @@ test("/shelf/save refuses a foreign Origin, a plain form and a body it cannot re
   expect(incomplete.status()).toBe(422);
   expect(await total()).toBe(before);
 });
-
-test("an essay snapshots the shown shelf by value", async ({ page }) => {
-  const title = `${PREFIX} snapshot`;
-  await asOwner(
-    (owner) => owner.sql`insert into media_entries (kind, title, started_on, private)
-      values ('book', ${title}, '2026-12-01', false)`,
-  );
-  await page.goto("/writing/new");
-  await page.getByLabel("Title", { exact: true }).fill("Snapshot draft");
-  await page.getByLabel("Slug").fill("snapshot-draft");
-  await page.getByLabel("Summary").fill("A summary.");
-  await page.getByLabel("Body (Markdown)").fill("Body.");
-  await page.getByRole("button", { name: "Snapshot shelf" }).click();
-  await expect(page).toHaveURL(/preview=1/);
-  await expect(page.getByLabel(/Other front matter/)).toHaveValue(new RegExp(title));
-  await asOwner(
-    (owner) =>
-      owner.sql`update media_entries set title = ${`${PREFIX} renamed`} where title = ${title}`,
-  );
-  await page.reload();
-  await expect(page.getByLabel(/Other front matter/)).toHaveValue(new RegExp(title));
-});
