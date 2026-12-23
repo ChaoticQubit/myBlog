@@ -9,6 +9,7 @@
     "test:e2e": "bunx playwright test"
   },
   "dependencies": {
+    "@myblog/blocks": "workspace:*",
     "@myblog/content": "workspace:*",
     "@myblog/db": "workspace:*",
     "@myblog/persona": "workspace:*",

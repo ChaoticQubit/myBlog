@@ -4,16 +4,11 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --text-nav: 0.9375rem;
-  --text-brand: 1.375rem;
   --text-date: 0.8125rem;
   --text-summary: 1rem;
   --text-title: 1.5rem;
   --text-heading: 1.875rem;
-  --text-bio: 1.3125rem;
   --text-prose: 1.3125rem;
-  --text-name: clamp(3.25rem, 6.2vw, 5.3125rem);
-  --leading-name: 1.06;
-  --leading-bio: 1.42;
   --leading-prose: 1.68;
 
   --space-1: 0.25rem;
@@ -24,8 +19,6 @@
   --space-6: 1.75rem;
   --space-7: 2.5rem;
   --space-8: 4rem;
-  --page-width: 987px;
-  --page-inline: 90%;
   --focus-width: 2px;
   --focus-offset: 3px;
 
