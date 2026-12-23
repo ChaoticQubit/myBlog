@@ -298,6 +298,31 @@ needsStandin("set up, copy, compare, switch and back", () => {
   });
 });
 
+needsStandin("a line that drops once the copy has landed", () => {
+  test("leaves a copy that can be made again, and still guards what others wrote", () => {
+    const made = project("dropped");
+    expect(runJob(made.deps, "setup").job?.state).toBe("done");
+    let landed = false;
+    const dropping: typeof realRun = (command, args, options) => {
+      if (landed) return { status: 2, stdout: "", stderr: "connection to server was lost" };
+      const result = realRun(command, args, options);
+      landed = options.input?.includes("TRUNCATE") ?? false;
+      return result;
+    };
+    const failed = runJob({ ...made.deps, run: dropping }, "copy");
+    expect(landed).toBe(true);
+    expect(failed.job).toMatchObject({ state: "failed", words: "The project did not answer." });
+    expect(runJob(made.deps, "switch").job?.words).toBe("Copy the content and compare it first.");
+    here("UPDATE public.settings SET updated_at = now();");
+    expect(runJob(made.deps, "copy").job).toMatchObject({ state: "done", words: "" });
+
+    landed = false;
+    runJob({ ...made.deps, run: dropping }, "copy");
+    standin(made.ref, "UPDATE public.settings SET updated_at = now() + interval '1 day';");
+    expect(runJob(made.deps, "copy").job?.words).toContain("did not come from here");
+  });
+});
+
 needsStandin("a copy that does not come out equal", () => {
   test("is said, with the table named, and the switch stays shut", () => {
     const made = project("unequal");

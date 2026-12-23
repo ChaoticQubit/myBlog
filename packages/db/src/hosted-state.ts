@@ -35,6 +35,8 @@ export type HostedState = {
   use: "local" | "hosted";
   setUp: boolean;
   baseline: Record<string, string> | null;
+  /** What a copy was about to write, kept until it is compared, so a lost answer is recognised. */
+  sending?: Record<string, string>;
   copy: Copy | null;
   job: Job | null;
 };

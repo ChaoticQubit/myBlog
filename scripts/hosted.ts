@@ -304,7 +304,8 @@ function setUp(work: Work): Plan {
 
 function untouched(work: Work): void {
   const now = hashes(work.deps, work.project.url);
-  const { baseline } = work.state;
+  const { baseline, sending } = work.state;
+  if (sending && differing(now, sending, notOurData).length === 0) return;
   const changed = baseline
     ? differing(now, baseline, notOurData).length > 0
     : Object.entries(now).some(
@@ -427,6 +428,7 @@ function copy(work: Work): Plan {
         rmSync(folder, { recursive: true, force: true });
         mkdirSync(folder, { recursive: true, mode: 0o700 });
         taken = snapshot(deps, folder);
+        work.state.sending = taken.held;
       },
     ],
     [
@@ -444,6 +446,7 @@ function copy(work: Work): Plan {
         const online = hashes(deps, project.url);
         const different = differing(taken.held, online);
         work.state.baseline = online;
+        delete work.state.sending;
         work.state.copy = {
           at: deps.now().toISOString(),
           equal: different.length === 0,
