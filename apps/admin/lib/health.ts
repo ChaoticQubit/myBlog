@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { loadEssays } from "@myblog/content/load";
 import type { Connection } from "@myblog/db/client";
 import { hookConfigured } from "./deploy.ts";
@@ -53,6 +53,11 @@ export async function syncRow(connection: Connection): Promise<HealthRow> {
     status: batch.status === "running" ? "warn" : "error",
     detail: `${batch.status} at ${when}${batch.error ? `: ${batch.error.slice(0, 200)}` : ""}`,
   };
+}
+
+/** The folder whose essay files the health checks read: MYBLOG_ROOT, else the repository root. */
+export function contentRoot(env: Record<string, string | undefined> = process.env): string {
+  return env.MYBLOG_ROOT || resolve(process.cwd(), "../..");
 }
 
 /** Source pins of published essays as the loader sees them; no network is used. */

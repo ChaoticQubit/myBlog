@@ -1,5 +1,16 @@
 import { expect, type Page, test } from "@playwright/test";
-import { axe, end, freshLine, menu, open, saved, text, tool, underPolicy } from "./editor-rig.ts";
+import {
+  axe,
+  end,
+  freshLine,
+  menu,
+  open,
+  reported,
+  saved,
+  text,
+  tool,
+  underPolicy,
+} from "./editor-rig.ts";
 
 underPolicy();
 
@@ -80,8 +91,7 @@ test("Enter in the title moves into the text", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(text(page)).toBeFocused();
   await page.keyboard.type("First. ");
-  await saved(page);
-  expect(await page.evaluate(() => window.essay?.title)).toBe("A test essay again");
+  expect((await reported(page)).title).toBe("A test essay again");
 });
 
 test("the slash menu filters, moves with arrows and is read by a screen reader", async ({

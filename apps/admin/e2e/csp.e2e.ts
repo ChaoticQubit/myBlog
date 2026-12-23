@@ -14,12 +14,10 @@ const POLICY_START = "default-src 'none'; script-src 'self' 'nonce-";
 const SCREENS = [
   "/",
   "/writing",
-  "/writing/new",
   "/projects",
   "/shelf",
   "/images",
-  "/profile",
-  "/resume",
+  "/about",
   "/design",
   "/settings",
   "/settings/connections",
@@ -119,14 +117,13 @@ test("drawers run inside the policy", async ({ page }) => {
 });
 
 test("a stored PDF is served with the policy", async ({ page }) => {
-  await visit(page, "/resume");
-  await page.locator('input[type="file"]').setInputFiles({
+  await visit(page, "/about");
+  await page.locator('input[name="resume"]').setInputFiles({
     name: `${PREFIX}.pdf`,
     mimeType: "application/pdf",
     buffer: Buffer.from(await samplePdf(1, PREFIX)),
   });
-  await page.getByRole("button", { name: "Upload" }).click();
-  const link = page.getByRole("row", { name: new RegExp(PREFIX) }).getByRole("link");
+  const link = page.getByRole("link", { name: `Open ${PREFIX}.pdf` });
   const response = await page.request.get((await link.getAttribute("href")) ?? "");
   expect(response.headers()["content-type"]).toBe("application/pdf");
   expect(response.headers()["content-security-policy"]).toContain(POLICY_START);

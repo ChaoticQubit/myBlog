@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import * as files from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Connection } from "@myblog/db/client";
 import type {
   ConnectionsView,
@@ -12,7 +12,6 @@ import type {
 import type { Problem } from "@myblog/ui/admin/useSave";
 import { action, type Parsed, type SaveOutcome } from "./action.ts";
 import { type Database, withDatabase } from "./database.ts";
-import { contentRoot } from "./profile.ts";
 import { syncLogin } from "./project-cards.ts";
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -35,6 +34,10 @@ const BROKEN = `${NAME} is damaged. Move it aside, then add your keys again.`;
 const TOO_OPEN = `${NAME} is open to more than its owner. Run: chmod 600 ${NAME}, then reload.`;
 
 class Unusable extends Error {}
+
+/** The repository folder: ADMIN_CONTENT_ROOT when a test names one, else two levels up. */
+const contentRoot = (env: Env, cwd: string): string =>
+  env.ADMIN_CONTENT_ROOT || resolve(cwd, "../..");
 
 /** The one file that holds the keys, under the same repository folder the content uses. */
 export function connectionsFile(env: Env = process.env, cwd: string = process.cwd()): string {

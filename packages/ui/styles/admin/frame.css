@@ -246,16 +246,6 @@ body {
   font-weight: 650;
 }
 
-.admin .essay-preview {
-  --paper: light-dark(#faf8f2, #181917);
-  --raised: light-dark(#eeeade, #242520);
-  --ink: light-dark(#24241e, #f1ece2);
-  --muted: light-dark(#726c62, #b8b3a7);
-  --accent: light-dark(#a33923, #f19a7e);
-  --edge: light-dark(#837b6e, #868579);
-  --rule: light-dark(#d6cfc1, #42453e);
-}
-
 .adm-side {
   position: sticky;
   top: 0;

@@ -378,6 +378,7 @@
   position: absolute;
   z-index: 8;
   width: 240px;
+  scroll-margin-block: 8px;
   background: var(--adm-card);
   border: 1px solid var(--adm-line);
   border-radius: var(--adm-radius);

@@ -7,6 +7,8 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -55,10 +57,12 @@ function useReport(onChange: (essay: Essay) => void) {
     },
     [flush],
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
       flush();
     };
   }, [flush]);
@@ -82,14 +86,19 @@ export function EssayEditor({
   onChange,
   listUrl = "/pictures/list",
   uploadUrl = "/pictures/upload",
+  titled = true,
+  label = "Essay",
 }: {
   title: string;
   content: JSONContent;
   onChange: (essay: Essay) => void;
   listUrl?: string;
   uploadUrl?: string;
+  titled?: boolean;
+  label?: string;
 }) {
   const [title, setTitle] = useState(startTitle);
+  const titleId = useId();
   const [asked, setAsked] = useState<Panel | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
   const [moved, setMoved] = useState({ query: "", to: 0 });
@@ -128,7 +137,7 @@ export function EssayEditor({
         class: "ed-text",
         role: "textbox",
         "aria-multiline": "true",
-        "aria-label": "Essay",
+        "aria-label": label,
       },
       handleKeyDown: (_, event) => keys.current(event),
       handlePaste: (view, event) => handlers.current?.paste(view, event) ?? false,
@@ -240,38 +249,52 @@ export function EssayEditor({
       box.style.height = `${box.scrollHeight}px`;
     };
     fit();
+    let frame = 0;
     const watch = new ResizeObserver(() => {
-      if (box.clientWidth !== Number(box.dataset.width)) fit();
-      box.dataset.width = String(box.clientWidth);
+      const width = box.clientWidth;
+      if (width === 0 || width === Number(box.dataset.width)) return;
+      box.dataset.width = String(width);
+      frame = requestAnimationFrame(fit);
     });
     watch.observe(box);
     void document.fonts.ready.then(fit);
-    return () => watch.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+    };
   }, [title]);
 
   return (
     <Pictures value={library.pictures}>
       <div className="ed-sheet" ref={sheet}>
-        <textarea
-          className="ed-title"
-          ref={titleBox}
-          rows={1}
-          aria-label="Title"
-          placeholder="Title"
-          value={title}
-          onChange={(event) => {
-            const next = event.target.value.replace(/\s*\n\s*/g, " ");
-            setTitle(next);
-            report.title.current = next;
-            if (editor) report.changed(editor);
-          }}
-          onBlur={report.flush}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            editor?.commands.focus("start");
-          }}
-        />
+        {titled ? (
+          <>
+            <label className="adm-hidden" htmlFor={titleId}>
+              Title
+            </label>
+            <textarea
+              id={titleId}
+              className="ed-title"
+              ref={titleBox}
+              rows={1}
+              placeholder="Title"
+              value={title}
+              onChange={(event) => {
+                const next = event.target.value.replace(/\s*\n\s*/g, " ");
+                setTitle(next);
+                report.title.current = next;
+                if (editor) report.changed(editor);
+              }}
+              onBlur={report.flush}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                editor?.commands.focus("start");
+                editor?.view.focus();
+              }}
+            />
+          </>
+        ) : null}
         <Toolbar
           editor={editor}
           context={context}

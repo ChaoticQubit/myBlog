@@ -5,8 +5,7 @@ import { listReleases, type ReleaseSummary } from "@myblog/site/release";
 import type { Review } from "@myblog/ui/admin/MakeLive";
 import type { OverviewData, Step, Went } from "@myblog/ui/admin/Overview";
 import { type Database, withDatabase } from "./database.ts";
-import { contentRoot } from "./essays.ts";
-import { gatherHealth, type HealthRow } from "./health.ts";
+import { contentRoot, gatherHealth, type HealthRow } from "./health.ts";
 import { readReview } from "./make-live.ts";
 import { readFrameState } from "./sections.ts";
 
@@ -43,7 +42,7 @@ const STARTS: readonly (Step & { feature?: FeatureId })[] = [
   {
     title: "Say who you are",
     sentence: "Add your name and a short bio.",
-    href: "/profile",
+    href: "/about",
   },
   {
     title: "Write your first essay",

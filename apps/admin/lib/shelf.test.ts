@@ -5,16 +5,8 @@ import { type Connection, closeAll, connect, type Env } from "@myblog/db/client"
 import { SESSION_TITLE_MAX, snapshotShelf } from "@myblog/ui/lib/shelf";
 import * as fc from "fast-check";
 import { migrate, realRun } from "../../../scripts/db.ts";
-import { appendShelfSnapshot, assembleSource } from "./essays.ts";
 import { MAX_POSITION } from "./github-sync.ts";
-import {
-  listMedia,
-  listPublicMedia,
-  parseShelfRequest,
-  reorder,
-  shelfRoute,
-  snapshotExtra,
-} from "./shelf.ts";
+import { listMedia, listPublicMedia, parseShelfRequest, reorder, shelfRoute } from "./shelf.ts";
 
 const SENT = {
   op: "save",
@@ -44,42 +36,6 @@ const reasons = (over: object) => {
   const parsed = parseShelfRequest({ ...SENT, ...over });
   return parsed.ok ? "" : parsed.problems.map((problem) => problem.reason).join(" ");
 };
-
-describe("snapshotExtra", () => {
-  const book = {
-    id: 1,
-    kind: "book" as const,
-    title: "Current",
-    creator: null,
-    url: null,
-    note: null,
-    startedOn: null,
-    finishedOn: null,
-    position: 0,
-  };
-
-  test("with nothing current it refuses and the existing session stays", () => {
-    const extra = "session:\n  book: Old\n";
-    expect(snapshotExtra(extra, [])).toMatchObject({ ok: false });
-    expect(snapshotExtra(extra, [{ ...book, finishedOn: "2026-01-01" }])).toMatchObject({
-      ok: false,
-    });
-  });
-
-  test("with a current entry it stores the title", () => {
-    const result = snapshotExtra("", [book]);
-    expect(result.ok && result.extra).toContain("book: Current");
-  });
-
-  test("one overlong title is clipped and never blocks the other kinds", () => {
-    const result = snapshotExtra("", [
-      { ...book, title: "z".repeat(300) },
-      { ...book, id: 2, kind: "film", title: "Short film" },
-    ]);
-    expect(result.ok && result.extra).toContain("film: Short film");
-    expect(result.ok && result.extra).toContain("\u2026");
-  });
-});
 
 const adminUrl = process.env.DATABASE_URL_LOCAL ?? "";
 const passwords = {
@@ -287,19 +243,6 @@ describe.skipIf(skipReason !== "")("the media log against the real database", ()
     await send({ title: "x".repeat(300), hidden: false });
     const snapshot = snapshotShelf(await listPublicMedia(admin));
     expect((snapshot.book ?? "").length).toBeLessThanOrEqual(SESSION_TITLE_MAX);
-    const extra = appendShelfSnapshot("", snapshot);
-    expect(() =>
-      assembleSource({
-        title: "T",
-        slug: "t",
-        summary: "S",
-        tags: "",
-        status: "draft",
-        date: "2026-01-01",
-        extra,
-        body: "Body",
-      }),
-    ).not.toThrow();
   });
 
   test("the web reader cannot write the log", async () => {

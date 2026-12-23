@@ -215,7 +215,7 @@ describe.skipIf(skipReason !== "")("make it live against the database", () => {
       expect.arrayContaining([
         ["A sample book", "Shelf", "new"],
         ["Site settings", "Settings", "new"],
-        ["Profile: Sample Person", "Profile", "new"],
+        ["Profile: Sample Person", "About you", "new"],
       ]),
     );
   });
@@ -283,12 +283,21 @@ describe.skipIf(skipReason !== "")("make it live against the database", () => {
     await superSql`delete from profile`;
     const drawn = await review();
     expect(drawn.blockers).toEqual([
-      { title: "Profile", sentence: expect.stringContaining("is missing"), href: "/profile" },
+      { title: "Profile", sentence: expect.stringContaining("is missing"), href: "/about" },
     ]);
     const answer = await post(live.release, { token: drawn.token, keys: keys(drawn) });
     expect(answer).toMatchObject({ code: 422, status: "invalid" });
-    expect(answer.problems[0]).toMatchObject({ title: "Profile", href: "/profile" });
+    expect(answer.problems[0]).toMatchObject({ title: "Profile", href: "/about" });
     expect(await releases()).toBe(1);
+  });
+
+  test("an essay the site cannot read links to its own page", async () => {
+    const [essay] = await superSql`insert into articles (slug, title, summary, state,
+        published_on, body)
+      values ('broken', 'Broken', 'Words.', 'ready', '2026-01-02', '{"version": 1, "blocks": [{"type": "nothing"}]}'::jsonb)
+      returning id::text as id`;
+    const drawn = await review();
+    expect(drawn.unreadable[0]).toMatchObject({ href: `/writing/${essay?.id}` });
   });
 
   test("an item that cannot be read is named and is not offered", async () => {

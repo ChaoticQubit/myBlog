@@ -4,8 +4,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { connect } from "@myblog/db/client";
 import { unlabelledControls } from "@myblog/ui/lib/label-check";
 import { expect, type Page, test } from "@playwright/test";
-import { CONTENT_ROOT, TARGET_FILE, WRITING_ROOT } from "../playwright.config.ts";
+import { CONTENT_ROOT, TARGET_FILE } from "../playwright.config.ts";
 
+const ESSAY = "00000000-0000-4000-8000-00000000c1a1";
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const PAGES = [
   "/",
@@ -13,12 +14,11 @@ const PAGES = [
   "/shelf",
   "/unfinished",
   "/projects",
-  "/profile",
-  "/resume",
+  "/about",
   "/persona",
   "/health",
-  "/writing/new",
-  "/writing/a-clean-install-is-a-useful-constraint?place=content",
+  `/writing/${ESSAY}`,
+  `/writing/${ESSAY}?view=read`,
 ];
 const AUDIT_DIR = process.env.AUDIT_DIR ?? "";
 
@@ -27,20 +27,17 @@ const PREFIX = "e2e-clarity";
 
 function seedFiles(): void {
   rmSync(CONTENT_ROOT, { recursive: true, force: true });
-  rmSync(WRITING_ROOT, { recursive: true, force: true });
   mkdirSync(join(CONTENT_ROOT, "content", "unfinished"), { recursive: true });
-  mkdirSync(join(WRITING_ROOT, "content", "writing"), { recursive: true });
   cpSync(new URL("about.md", FIXTURES), join(CONTENT_ROOT, "content", "about.md"));
   cpSync(new URL("unfinished", FIXTURES), join(CONTENT_ROOT, "content", "unfinished"), {
-    recursive: true,
-  });
-  cpSync(new URL("essays", FIXTURES), join(WRITING_ROOT, "content", "writing"), {
     recursive: true,
   });
 }
 
 async function seedRows(): Promise<void> {
   const owner = connect("owner_admin");
+  await owner.sql`insert into articles (id, slug, title, body)
+    values (${ESSAY}, ${`${PREFIX}-essay`}, 'A sample essay', '{"version": 1, "blocks": []}')`;
   await owner.sql`insert into media_entries (kind, title, creator, position, private)
     values ('book', ${`${PREFIX} sample book`}, 'Sample Author', 1, true)`;
   await owner.sql`insert into persona_facts (label, body, audience)
@@ -59,6 +56,7 @@ async function seedRows(): Promise<void> {
 
 async function clearRows(): Promise<void> {
   const owner = connect("owner_admin");
+  await owner.sql`delete from articles where id = ${ESSAY}`;
   await owner.sql`delete from media_entries where title like ${`${PREFIX}%`}`;
   await owner.sql`delete from persona_facts where label like ${`${PREFIX}%`}`;
   await owner.sql`delete from contact_links where label like ${`${PREFIX}%`}`;
@@ -77,7 +75,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await clearRows();
   rmSync(CONTENT_ROOT, { recursive: true, force: true });
-  rmSync(WRITING_ROOT, { recursive: true, force: true });
   rmSync(TARGET_FILE, { force: true });
 });
 
@@ -103,7 +100,7 @@ for (const path of PAGES) {
       const problems = unlabelledControls(await page.content());
       if (AUDIT_DIR) {
         mkdirSync(AUDIT_DIR, { recursive: true });
-        const name = path === "/" ? "home" : path.slice(1).split("?")[0]?.replaceAll("/", "-");
+        const name = path === "/" ? "home" : path.slice(1).replace(/[/?=]/g, "-");
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.screenshot({ path: join(AUDIT_DIR, `${name}.png`), fullPage: true });
         writeFileSync(
@@ -144,36 +141,41 @@ test.describe("after a save", () => {
     await expect(drawer.getByRole("status")).toHaveText("All edits saved", { timeout: 10_000 });
   });
 
-  test("the profile says the file was saved and how to publish it", async ({ page }) => {
-    await page.goto("/profile");
-    await page.getByLabel("Name", { exact: true }).fill("Edited Sample Person");
-    await page.getByRole("button", { name: "Save profile" }).click();
-    const notice = page.getByTestId("notice");
-    await expect(notice).toContainText("Saved to the file in your checkout");
-    await expect(notice).toContainText("bun run publish");
-  });
-
   test("removing a contact row never switches another link public", async ({ page }) => {
-    await page.goto("/profile");
-    const second = page.getByRole("group", { name: "Contact link 2", exact: true });
-    await second.getByLabel("Text shown on the site").fill(`${PREFIX} second`);
-    await second.getByLabel("Link").fill("https://example.test/second");
-    await second.getByLabel("Show on the public Contact page").check();
-    await page.getByRole("button", { name: "Remove contact link 1" }).click();
-    await page.getByRole("button", { name: "Save profile" }).click();
-    await expect(page.getByTestId("notice")).toContainText("Saved");
+    await page.goto("/about");
+    await page.locator("summary", { hasText: "Other ways to contact you" }).click();
+    const add = page.getByRole("button", { name: "Add a contact" });
+    const had = await page.getByRole("group", { name: /^Contact \d+$/ }).count();
+    for (const [at, name] of ["first", "second"].entries()) {
+      await add.click();
+      const row = page.getByRole("group", { name: `Contact ${had + at + 1}`, exact: true });
+      await row.getByLabel("Words to show").fill(`${PREFIX} ${name}`);
+      await row.getByLabel("Address").fill(`https://example.test/${name}`);
+    }
+    await page
+      .getByRole("group", { name: `Contact ${had + 2}`, exact: true })
+      .getByLabel("Show on the site")
+      .uncheck();
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: `Remove contact ${had + 1}` }).click();
+    await expect(page.locator(".adm-save-words")).toContainText("All edits saved", {
+      timeout: 15_000,
+    });
     const owner = connect("owner_admin");
     const rows = await owner.sql`select label, public from contact_links
-      where label like ${`${PREFIX}%`} order by position`;
+      where label in (${`${PREFIX} first`}, ${`${PREFIX} second`}) order by position`;
+    await owner.sql`delete from contact_links where label like ${`${PREFIX}%`}`;
     await owner.close();
-    expect(rows.map((row) => [row.label, row.public])).toEqual([[`${PREFIX} second`, true]]);
+    expect(rows.map((row) => [row.label, row.public])).toEqual([[`${PREFIX} second`, false]]);
   });
 
-  test("adding a handle row gives a new labelled pair", async ({ page }) => {
-    await page.goto("/profile");
-    const before = await page.getByRole("button", { name: /^Remove handle/ }).count();
-    await page.getByRole("button", { name: "Add a handle" }).click();
-    await expect(page.getByRole("button", { name: /^Remove handle/ })).toHaveCount(before + 1);
+  test("adding a link row gives a new labelled pair", async ({ page }) => {
+    await page.goto("/about");
+    await page.locator("summary", { hasText: "Links" }).click();
+    const removes = page.getByRole("button", { name: /^Remove link/ });
+    const before = await removes.count();
+    await page.getByRole("button", { name: "Add a link" }).click();
+    await expect(removes).toHaveCount(before + 1);
     expect(unlabelledControls(await page.content())).toEqual([]);
   });
 });

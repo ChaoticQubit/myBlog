@@ -213,7 +213,7 @@ describe("a new site", () => {
 
   test("says what to do first, with links, and no empty history", () => {
     const html = shown({ review: fresh });
-    for (const href of ["/profile", "/writing", "/projects", "/shelf"]) {
+    for (const href of ["/about", "/writing", "/projects", "/shelf"]) {
       expect(html).toContain(`href="${href}"`);
     }
     expect(html).toContain("Start here");
@@ -228,7 +228,7 @@ describe("a new site", () => {
 
   test("a migrated database, with its own settings waiting and no profile, still starts here", () => {
     const settings = change(1, { key: "site:site", title: "Site settings", area: "Settings" });
-    const missing = { title: "Profile", sentence: "It is missing.", href: "/profile" };
+    const missing = { title: "Profile", sentence: "It is missing.", href: "/about" };
     const html = shown({ review: { ...fresh, changes: [settings], blockers: [missing] } });
     expect(html).toContain("Start here");
     expect(html).toContain("Waiting to go live");

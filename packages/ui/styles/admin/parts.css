@@ -387,6 +387,10 @@
   color: var(--adm-muted);
 }
 
+.admin .adm-field + .adm-note[data-problem] {
+  margin-block-start: 0.625rem;
+}
+
 .admin .adm-note:is(:has(+ .adm-note), :last-child) {
   margin-block-end: 0;
 }
