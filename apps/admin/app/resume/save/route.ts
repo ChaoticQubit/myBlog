@@ -22,7 +22,7 @@ const reply = (answer: ResumeAnswer, status: number) => Response.json(answer, { 
 const refuse = (reason: string, status = 422) => reply({ ok: false, reason }, status);
 
 const sentence = (reason: string) => {
-  const words = reason.replace(/\d+ bytes/, "5 MB");
+  const words = reason.replace(/\d+ bytes/, "5 MB").replace(/ \(missing [^)]*\)/, "");
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 };
 
@@ -33,7 +33,8 @@ const sentence = (reason: string) => {
  * length; the displayed target in the body is checked before the file or the database is touched.
  */
 export async function POST(request: Request): Promise<Response> {
-  if (currentTarget() === "invalid") return refuse("The admin target cannot be resolved.", 409);
+  if (currentTarget() === "invalid")
+    return refuse("The dashboard cannot tell which database to use. Reload the page.", 409);
   const verdict = judgeForm(
     request.headers.get("content-type"),
     request.headers.get("content-length"),

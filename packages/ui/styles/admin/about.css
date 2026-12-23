@@ -169,3 +169,12 @@
   margin: 0;
   accent-color: var(--adm-accent);
 }
+
+.admin .adm-about-body .ed-sheet {
+  padding: 0;
+  border: 0;
+}
+
+.admin .adm-about-body .ed-text {
+  min-height: 10rem;
+}

@@ -21,11 +21,32 @@ const sql = postgres(url, { max: 1, onnotice: () => {} });
 const ORIGIN = { Origin: "http://admin.localhost:4100" };
 const SAVED = "All edits saved";
 
-test.beforeAll(() => {
+const OWNED = ["profile", "contact_links", "resume_entries", "resume_pdfs"];
+const kept = new Map<string, string>();
+
+test.beforeAll(async () => {
   if (!/^postgres:\/\/owner_admin:[^@]*@(127\.0\.0\.1|localhost|db):/.test(url)) {
     throw new Error("the About you e2e only runs against a local owner_admin database");
   }
+  for (const table of OWNED) {
+    const [row] = await sql`select coalesce(jsonb_agg(to_jsonb(t)), '[]')::text as rows
+      from ${sql(table)} t`;
+    kept.set(table, String(row?.rows));
+  }
 });
+
+async function restore() {
+  if (kept.size !== OWNED.length) return;
+  await clear();
+  for (const table of OWNED) {
+    const columns = await sql`select column_name from information_schema.columns
+      where table_schema = 'public' and table_name = ${table} and is_generated = 'NEVER'`;
+    const names = sql(columns.map((column) => String(column.column_name)));
+    await sql`insert into ${sql(table)} (${names}) overriding system value
+      select ${names} from jsonb_populate_recordset(null::${sql(table)},
+        ${kept.get(table) ?? "[]"}::text::jsonb)`;
+  }
+}
 
 async function clear() {
   await sql`delete from resume_pdfs`;
@@ -40,7 +61,7 @@ test.beforeEach(async () => {
 });
 
 test.afterAll(async () => {
-  await clear().catch(() => undefined);
+  await restore();
   await sql.end({ timeout: 5 });
 });
 
@@ -242,6 +263,7 @@ test("leaving with unsaved words asks first", async ({ page }) => {
 test("the keyboard alone fills the card, adds a link and reaches the résumé", async ({ page }) => {
   await fill();
   await page.goto("/about");
+  const chooser = page.waitForEvent("filechooser");
   await page.getByLabel("Name").focus();
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("Keyboard Person");
@@ -263,7 +285,6 @@ test("the keyboard alone fills the card, adds a link and reaches the résumé", 
     .poll(async () => (await sql`select name from profile`)[0]?.name)
     .toBe("Keyboard Person");
   await page.getByRole("button", { name: "Upload PDF" }).focus();
-  const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   await (await chooser).setFiles({
     name: "keyboard.pdf",
@@ -333,7 +354,7 @@ test("a corrupt or wrong file is refused in words and the file in use stays", as
   await upload(page, "corrupt.pdf", new TextEncoder().encode("%PDF-1.7\nnot really a pdf\n"));
   await expect(refused).toContainText("does not open");
   await upload(page, "page.pdf", new TextEncoder().encode("<html>a web page</html>"));
-  await expect(refused).toContainText("missing %PDF- header");
+  await expect(refused).toContainText("not a PDF");
   const huge = new Uint8Array(6 * 1024 * 1024);
   huge.set(new TextEncoder().encode("%PDF-1.7\n"));
   await upload(page, "huge.pdf", huge);

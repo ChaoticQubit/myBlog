@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ResumeFile } from "./AboutScreen";
 import { Icon } from "./AdminFrame";
 import { changeSettled } from "./liveCount";
@@ -57,6 +57,7 @@ export function AboutResume({
   const [said, setSaid] = useState("");
   const [refused, setRefused] = useState("");
   const picker = useRef<HTMLInputElement>(null);
+  const pickerId = useId();
   const active = files.find((file) => file.active);
   const earlier = files.filter((file) => !file.active);
 
@@ -128,7 +129,11 @@ export function AboutResume({
           {active ? "Replace PDF" : "Upload PDF"}
         </Button>
         {active ? <FileLinks fileUrl={fileUrl} file={active} /> : null}
+        <label htmlFor={pickerId} hidden>
+          Résumé PDF
+        </label>
         <input
+          id={pickerId}
           ref={picker}
           type="file"
           name="resume"

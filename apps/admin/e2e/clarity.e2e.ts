@@ -147,18 +147,19 @@ test.describe("after a save", () => {
     await page.goto("/about");
     await page.locator("summary", { hasText: "Other ways to contact you" }).click();
     const add = page.getByRole("button", { name: "Add a contact" });
+    const had = await page.getByRole("group", { name: /^Contact \d+$/ }).count();
     for (const [at, name] of ["first", "second"].entries()) {
       await add.click();
-      const row = page.getByRole("group", { name: `Contact ${at + 1}`, exact: true });
+      const row = page.getByRole("group", { name: `Contact ${had + at + 1}`, exact: true });
       await row.getByLabel("Words to show").fill(`${PREFIX} ${name}`);
       await row.getByLabel("Address").fill(`https://example.test/${name}`);
     }
     await page
-      .getByRole("group", { name: "Contact 2", exact: true })
+      .getByRole("group", { name: `Contact ${had + 2}`, exact: true })
       .getByLabel("Show on the site")
       .uncheck();
     page.once("dialog", (dialog) => void dialog.accept());
-    await page.getByRole("button", { name: "Remove contact 1" }).click();
+    await page.getByRole("button", { name: `Remove contact ${had + 1}` }).click();
     await expect(page.locator(".adm-save-words")).toContainText("All edits saved", {
       timeout: 15_000,
     });

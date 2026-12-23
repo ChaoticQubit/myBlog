@@ -222,9 +222,11 @@ function Check({
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  const id = useId();
   return (
-    <label className="adm-about-check">
+    <label className="adm-about-check" htmlFor={id}>
       <input
+        id={id}
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
@@ -340,18 +342,21 @@ export function AboutScreen({
           <Sheet pad className="adm-span-7 adm-about-card">
             <TextField
               label="Name"
+              placeholder="Your name"
               value={who.value.name}
               problem={problem(who, "name")}
               onChange={(event) => who.edit({ ...who.value, name: event.target.value })}
             />
             <TextField
               label="One line about you"
+              placeholder="What you do, in one sentence"
               value={who.value.shortBio}
               problem={problem(who, "shortBio")}
               onChange={(event) => who.edit({ ...who.value, shortBio: event.target.value })}
             />
             <TextField
               label="Contact email"
+              placeholder="you@site.example"
               type="email"
               value={email ? email.url.slice("mailto:".length) : ""}
               problem={email ? problem(contacts, `${email.key}.url`) : undefined}
@@ -379,6 +384,7 @@ export function AboutScreen({
         >
           <TextArea
             label="A few paragraphs about you"
+            placeholder="Write a few paragraphs about yourself"
             hint="Shown on the About page. Leave a blank line between paragraphs."
             rows={6}
             value={intro.value.longBio}
@@ -408,6 +414,7 @@ export function AboutScreen({
               <div className="adm-about-pair">
                 <TextField
                   label="Words to show"
+                  placeholder="Words the reader sees"
                   value={row.label}
                   problem={problem(links, `${row.key}.label`)}
                   onChange={(event) => change({ label: event.target.value })}
@@ -472,6 +479,7 @@ export function AboutScreen({
                   />
                   <TextField
                     label="Words to show"
+                    placeholder="Words the reader sees"
                     value={row.label}
                     problem={problem(contacts, `${row.key}.label`)}
                     onChange={(event) => change({ label: event.target.value })}
@@ -565,6 +573,7 @@ export function AboutScreen({
                   />
                   <TextField
                     label="Title"
+                    placeholder="What you did or studied"
                     value={row.title}
                     problem={problem(entries, `${row.key}.title`)}
                     onChange={(event) => change({ title: event.target.value })}
@@ -572,6 +581,7 @@ export function AboutScreen({
                 </div>
                 <TextField
                   label="Where"
+                  placeholder="Company or school"
                   value={row.organization}
                   problem={problem(entries, `${row.key}.organization`)}
                   onChange={(event) => change({ organization: event.target.value })}
@@ -594,6 +604,7 @@ export function AboutScreen({
                 </div>
                 <TextArea
                   label="Description"
+                  placeholder="What you did there"
                   rows={3}
                   value={row.description}
                   problem={problem(entries, `${row.key}.description`)}
@@ -614,6 +625,7 @@ export function AboutScreen({
                     <div className="adm-about-pair">
                       <TextField
                         label="Words to show"
+                        placeholder="Words the reader sees"
                         value={proof.label}
                         problem={problem(entries, `${row.key}.evidence.${proof.key}.label`)}
                         onChange={(event) => changeProof({ label: event.target.value })}

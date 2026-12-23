@@ -191,13 +191,18 @@ describe.skipIf(skipReason !== "")("no save calls the deploy hook or leaves the 
         body: JSON.stringify({
           save: crypto.randomUUID(),
           version: who.version,
-          value: { part: "who", name: "Sample Person", shortBio: "Short." },
+          value: {
+            part: "who",
+            name: who.name || "Sample Person",
+            shortBio: who.shortBio,
+          },
         }),
       }),
     );
     expect(await response.json()).toMatchObject({ status: "saved" });
     await settle();
     expect(posts.length).toBe(0);
+    if (!who.name) await connect("owner_admin").sql`delete from profile`;
   });
 
   test("a local résumé activation never reaches the hook", async () => {
