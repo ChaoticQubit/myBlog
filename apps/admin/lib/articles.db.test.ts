@@ -527,6 +527,30 @@ describe.skipIf(skipReason !== "")("essays in the database", () => {
     expect(await dump()).toEqual(before);
   });
 
+  test("a picture that is not in the library is refused in the text", async () => {
+    const { id, version } = await made(essay({ state: "draft" }));
+    const before = await dump();
+    for (const assetId of [randomUUID(), "not-a-picture"]) {
+      const image = { id: "i", type: "image", assetId, alt: "A picture", size: "text" };
+      const quoted = { id: "q", type: "quote", children: [image] };
+      const answer = await save(id, version, essay({ state: "draft" }, docOf(quoted)));
+      expect(answer.problems).toEqual([
+        {
+          path: "body",
+          reason: "A picture in the text is not in your library. Remove it or add it again.",
+        },
+      ]);
+    }
+    expect(await dump()).toEqual(before);
+  });
+
+  test("an essay taken off the site stays so, and no other can become so", async () => {
+    const { id } = await made();
+    await superSql`update articles set state = 'withdrawn' where id = ${id}`;
+    await again(id, essay({ state: "withdrawn" as "draft", title: "Gone, retitled" }));
+    expect((await read(id)).fields.state).toBe("withdrawn");
+  });
+
   test("too many notes, or input of the wrong shape, is one named problem", async () => {
     const { id, version } = await made();
     const before = await dump();
@@ -633,12 +657,15 @@ describe.skipIf(skipReason !== "")("essays in the database", () => {
 
   test("any valid document with notes is saved and read back equal", async () => {
     const { id } = await made(essay({ state: "draft" }));
+    const [asset] = await superSql`insert into media_assets (name) values ('In every draft')
+      returning id::text as id`;
     await fc.assert(
       fc.asyncProperty(validDoc, async (raw) => {
         const cited = new Map<string, string>();
         const relabel = (value: unknown): void => {
           if (typeof value !== "object" || value === null) return;
           const node = value as Record<string, unknown>;
+          if (node.type === "image") node.assetId = asset?.id;
           if (node.type === "note") {
             const old = node.noteId as string;
             node.noteId = cited.get(old) ?? `note-${cited.size % 50}`;
