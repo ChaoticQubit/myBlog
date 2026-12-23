@@ -258,6 +258,8 @@ test("the Design screen has the preview beside its card", async ({ page }) => {
   const preview = await page.locator(".adm-preview-beside").boundingBox();
   expect(preview?.x ?? 0).toBeGreaterThan((card?.x ?? 0) + (card?.width ?? 0));
   expect(preview?.y).toBe(card?.y);
+  const heading = await page.locator(".adm-controls legend").first().boundingBox();
+  expect(Math.round((heading?.y ?? 0) - (card?.y ?? 0))).toBe(21);
 });
 
 test.describe("from outside", () => {
