@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { PersonaPanel } from "./PersonaPanel";
+import { type PersonaPages, PersonaPanel } from "./PersonaPanel";
 
 const COVERS = [
   "input",
@@ -27,7 +27,7 @@ function covers(target: unknown): boolean {
  * while a field or footnote outside the panel has focus, and after a request fails with the
  * service off it says so for the rest of the tab.
  */
-export function PersonaLauncher({ opener }: { opener: string }) {
+export function PersonaLauncher({ opener, ...pages }: PersonaPages & { opener: string }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [opened, setOpened] = useState(false);
@@ -87,6 +87,7 @@ export function PersonaLauncher({ opener }: { opener: string }) {
         <PersonaPanel
           open={open}
           opener={opener}
+          {...pages}
           onClose={() => setOpen(false)}
           pathname={pathname}
           unavailable={unavailable}

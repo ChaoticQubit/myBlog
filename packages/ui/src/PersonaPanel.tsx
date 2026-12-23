@@ -262,7 +262,14 @@ function statusText(state: State, unavailable: boolean): string {
   return "";
 }
 
-type PanelProps = {
+/** The pages this site has that the panel may point a visitor to. */
+export type PersonaPages = {
+  contact: boolean;
+  search: boolean;
+  writing: boolean;
+};
+
+type PanelProps = PersonaPages & {
   open: boolean;
   /** The first line of the chat, from the site settings. */
   opener: string;
@@ -284,6 +291,9 @@ export function PersonaPanel({
   pathname,
   unavailable,
   onUnavailable,
+  contact,
+  search,
+  writing,
 }: PanelProps) {
   const [state, dispatch] = useReducer(reduce, initial);
   const [draft, setDraft] = useState("");
@@ -412,7 +422,9 @@ export function PersonaPanel({
     field.current?.focus();
   }
 
-  const starters = page === null ? STARTERS : [...PAGE_STARTERS, ...STARTERS.slice(0, 1)];
+  const starters = (page === null ? STARTERS : [...PAGE_STARTERS, ...STARTERS.slice(0, 1)]).filter(
+    (starter) => writing || !starter.includes("essay"),
+  );
   const failed = phase.name === "failed" ? phase : null;
   const status = statusText(state, unavailable);
 
@@ -437,9 +449,15 @@ export function PersonaPanel({
       <div className="persona-body">
         <p className="persona-intro">{opener}</p>
         <p className="persona-intro">
-          I'm an AI guide to Arman's work, built from his published writing and notes he has
-          approved for answers. I can make mistakes. If you want to reach Arman personally, use{" "}
-          <PageLink href="/contact">Contact</PageLink>.
+          I'm an AI guide to Arman's work, built from {writing ? "his published writing and " : ""}
+          notes he has approved for answers. I can make mistakes.
+          {contact && (
+            <>
+              {" "}
+              If you want to reach Arman personally, use{" "}
+              <PageLink href="/contact">Contact</PageLink>.
+            </>
+          )}
         </p>
         {state.turns.length === 0 && (
           <div className="persona-disclosure">
@@ -470,9 +488,19 @@ export function PersonaPanel({
 
         {unavailable && (
           <p className="persona-notice">
-            The AI guide is off or out of reach. You can still{" "}
-            <PageLink href="/search">search</PageLink> the site or use{" "}
-            <PageLink href="/contact">Contact</PageLink>.
+            The AI guide is off or out of reach.
+            {search && (
+              <>
+                {" "}
+                You can still <PageLink href="/search">search</PageLink> the site.
+              </>
+            )}
+            {contact && (
+              <>
+                {" "}
+                To reach Arman, use <PageLink href="/contact">Contact</PageLink>.
+              </>
+            )}
           </p>
         )}
 
@@ -555,7 +583,7 @@ export function PersonaPanel({
         <button type="button" className="persona-link" onClick={clear}>
           Clear conversation
         </button>
-        <PageLink href="/contact">Contact</PageLink>
+        {contact && <PageLink href="/contact">Contact</PageLink>}
       </div>
     </aside>
   );

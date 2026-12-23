@@ -137,7 +137,7 @@ export async function seedFixtureSite(scratch: Scratch): Promise<void> {
     for (const [key, value] of [
       [SITE_KEYS.identity, FIXTURE_IDENTITY],
       [SITE_KEYS.design, DEFAULT_SITE_DESIGN],
-      [SITE_KEYS.features, { ...DEFAULT_FEATURES, chat: true }],
+      [SITE_KEYS.features, { ...DEFAULT_FEATURES, chat: true, unfinished: true }],
     ] as const) {
       await sql`insert into settings (key, value, public)
         values (${key}, ${JSON.stringify(value)}::text::jsonb, true)`;

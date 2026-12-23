@@ -61,6 +61,7 @@ describe("next.config.ts", () => {
     expect(config(hostile())).toEqual({
       env: {
         MYBLOG_WITHDRAWN: '["/writing/gone"]',
+        MYBLOG_OFF: '["unfinished","chat","contact_form","stats","comments","newsletter"]',
       },
       alias: { "@myblog/active-template": "@myblog/templates/margin-notes" },
       redirects: [
@@ -79,7 +80,7 @@ describe("next.config.ts", () => {
   test("is empty before the first release and where the step has not run", () => {
     for (const release of [NOTHING, undefined]) {
       expect(config(release)).toMatchObject({
-        env: { MYBLOG_WITHDRAWN: "[]" },
+        env: { MYBLOG_WITHDRAWN: "[]", MYBLOG_OFF: "[]" },
         redirects: [],
       });
     }

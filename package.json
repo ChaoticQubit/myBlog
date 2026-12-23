@@ -15,6 +15,7 @@
     "publish": "bun scripts/publish.ts",
     "reindex": "bun scripts/reindex.ts",
     "test:e2e": "bun run --filter @myblog/web test:e2e",
+    "test:gates": "bun run --filter @myblog/web test:gates",
     "test:testos": "testos run --app . --workflow check --yes --budget-usd 0.01 && bun scripts/testos-gate.ts",
     "preview": "scripts/preview.sh",
     "admin:dev": "docker compose --profile admin up admin",

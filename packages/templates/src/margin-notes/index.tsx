@@ -47,7 +47,7 @@ function Frame({ site, children }: { site: SiteFrame; children: ReactNode }) {
       <main id="main" className="page site-main">
         {children}
       </main>
-      {site.widgets.chat ? <PersonaLauncher opener={site.widgets.chat.opener} /> : null}
+      {site.widgets.chat ? <PersonaLauncher {...site.widgets.chat} /> : null}
     </>
   );
 }

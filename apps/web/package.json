@@ -7,7 +7,8 @@
     "build": "bun ../../scripts/check-pins.ts --deploy-only && bun scripts/site-data.ts && bun --bun next build && bun scripts/certificate.ts && bun scripts/csp-hashes.ts write && bun scripts/csp-hashes.ts verify",
     "start": "bun --bun next start",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:e2e": "playwright test && E2E_PROFILE=empty playwright test"
+    "test:e2e": "playwright test && E2E_PROFILE=empty playwright test",
+    "test:gates": "playwright test -c playwright.gates.config.ts"
   },
   "dependencies": {
     "@myblog/db": "workspace:*",

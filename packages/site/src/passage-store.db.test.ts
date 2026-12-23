@@ -121,7 +121,7 @@ const site = (features: Partial<Features> = {}) => ({
   name: "A site",
   origin: "https://example.com",
   language: "en",
-  features: { ...DEFAULT_FEATURES, chat: true, ...features },
+  features: { ...DEFAULT_FEATURES, chat: true, unfinished: true, ...features },
   templateId: "margin-notes",
   accent: "#f19a7e",
   colorMode: "dark",

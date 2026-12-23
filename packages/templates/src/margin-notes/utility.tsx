@@ -14,7 +14,7 @@ export function Search() {
       </h1>
       <SearchPanel variant="page" />
       <noscript>
-        <p>Search needs JavaScript. The writing and project pages are linked from the menu.</p>
+        <p>Search needs JavaScript. The pages are linked from the menu.</p>
       </noscript>
     </section>
   );

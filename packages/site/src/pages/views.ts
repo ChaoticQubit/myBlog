@@ -407,7 +407,16 @@ export function frame(site: Site): SiteFrame {
     ...(on("rss") ? { feedHref: "/feed.xml" } : {}),
     widgets: {
       search: on("search"),
-      ...(on("chat") ? { chat: { opener: settings.chatOpener } } : {}),
+      ...(on("chat")
+        ? {
+            chat: {
+              opener: settings.chatOpener,
+              contact: on("contact"),
+              search: on("search"),
+              writing: on("writing"),
+            },
+          }
+        : {}),
       newsletter: on("newsletter"),
       stats: on("stats"),
     },
