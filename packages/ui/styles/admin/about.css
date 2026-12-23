@@ -8,13 +8,27 @@
 .admin .adm-about-card {
   display: flex;
   flex-direction: column;
-  gap: var(--adm-space-4);
   min-width: 0;
 }
 
-.admin .adm-about-card p,
+.admin .adm-about-card p {
+  margin: 0 0 var(--adm-space-4);
+}
+
 .admin .adm-about-body p {
   margin: 0;
+}
+
+.admin .adm-about-body .adm-field {
+  margin: 0;
+}
+
+.admin .adm-about-card .adm-about-file {
+  margin-block: 0 0.875rem;
+}
+
+.admin .adm-about-earlier {
+  margin-block-start: 0.75rem;
 }
 
 .admin .adm-about-card .adm-field,
@@ -86,8 +100,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 0.75rem;
-  align-items: baseline;
-  padding: 0.875rem 1.375rem;
+  align-items: center;
+  padding: 0.625rem 1.375rem;
 }
 
 .admin .adm-about-fold summary::before {
@@ -153,4 +167,5 @@
   width: 1.5rem;
   height: 1.5rem;
   margin: 0;
+  accent-color: var(--adm-accent);
 }
