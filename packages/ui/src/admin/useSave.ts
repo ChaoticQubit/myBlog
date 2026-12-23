@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invariant } from "../lib/invariant";
+import { changeSettled } from "./liveCount";
 
 export type Problem = { readonly path: string; readonly reason: string };
 export type SaveRequest<T> = { save: string; version: string | null; value: T };
@@ -273,7 +274,7 @@ function isAnswer<V>(body: unknown): body is SaveAnswer<V> {
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export function postSave<T, V = T>(url: string, send: Fetch = (u, init) => fetch(u, init)) {
-  return async (request: SaveRequest<T>): Promise<Reply<V>> => {
+  const post = async (request: SaveRequest<T>): Promise<Reply<V>> => {
     let response: Response;
     try {
       response = await send(url, {
@@ -300,6 +301,7 @@ export function postSave<T, V = T>(url: string, send: Fetch = (u, init) => fetch
           : "The dashboard gave an answer that could not be read. Try saving again.",
     };
   };
+  return (request: SaveRequest<T>): Promise<Reply<V>> => post(request).finally(changeSettled);
 }
 
 export function leavesPage(event: MouseEvent): boolean {

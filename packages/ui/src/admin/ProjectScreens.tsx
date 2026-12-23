@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { invariant } from "../lib/invariant";
+import { changeSettled } from "./liveCount";
 import {
   Button,
   Drawer,
@@ -552,6 +553,7 @@ export function ProjectsScreen({
       setSync({ running: false, ok: false, message: SYNC_LOST });
     } finally {
       running.current = false;
+      changeSettled();
     }
   }
 
