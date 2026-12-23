@@ -22,7 +22,7 @@ const kept = { open: false, opened: false, unavailable: false };
  * service off it says so for the rest of the tab. Every page mounts its own, so what it shows
  * is kept outside it.
  */
-export function PersonaLauncher() {
+export function PersonaLauncher({ opener }: { opener: string }) {
   const pathname = usePathname();
   const [restored] = useState(kept.open);
   const [open, setOpen] = useState(kept.open);
@@ -83,6 +83,7 @@ export function PersonaLauncher() {
       {opened && (
         <PersonaPanel
           open={open}
+          opener={opener}
           restored={restored}
           onClose={() => setOpen(false)}
           pathname={pathname}
