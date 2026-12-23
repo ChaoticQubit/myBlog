@@ -112,7 +112,6 @@ export function fullSample(say: (value: string) => string = (value) => value): S
       accent: "#336699",
       colorMode: "dark",
       nav: [link("About")],
-      activePath: "/about",
       feedHref: "/feed.xml",
       widgets: {
         search: true,
@@ -337,7 +336,6 @@ export const EMPTY_SAMPLE: Sample = {
     accent: "#000000",
     colorMode: "light",
     nav: [],
-    activePath: "/",
     widgets: { search: false, newsletter: false, stats: false },
   },
   pages: {

@@ -3,7 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseDoc } from "@myblog/blocks/parse";
 import { PAGE_NAMES, type PageData, type PageName } from "@myblog/site/pages";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  AppRouterContext,
+  LayoutRouterContext,
+} from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { documentProblems, importProblems } from "./contract";
@@ -32,6 +36,28 @@ function render<P extends PageName>(template: Template, name: P, sample: Sample)
         <Page {...(sample.pages[name] as PageData[P] & object)} />
       </Frame>
     </AppRouterContext.Provider>,
+  );
+}
+
+const MENU = [
+  { label: "Writing", href: "/writing" },
+  { label: "About", href: "/about" },
+];
+
+function markedAt(template: Template, path: string, segment: string): string[] {
+  const { Frame } = template;
+  const tree = { parentTree: ["", { children: [segment, {}] }], parentRenderTree: { data: {} } };
+  const html = renderToStaticMarkup(
+    <AppRouterContext.Provider value={{} as never}>
+      <LayoutRouterContext.Provider value={tree as never}>
+        <PathnameContext.Provider value={path}>
+          <Frame site={{ ...FULL_SAMPLE.site, nav: MENU }}>page</Frame>
+        </PathnameContext.Provider>
+      </LayoutRouterContext.Provider>
+    </AppRouterContext.Provider>,
+  );
+  return [...html.matchAll(/<a\b[^>]*aria-current="page"[^>]*>/g)].map(
+    ([tag]) => /href="([^"]*)"/.exec(tag)?.[1] ?? "",
   );
 }
 
@@ -128,6 +154,14 @@ describe.each(TEMPLATES.map((entry) => [entry.id, entry] as const))("template %s
   test("is declared as a Template, so the compiler checks every page", () => {
     const source = readFileSync(join(import.meta.dir, id, "index.tsx"), "utf8");
     expect(source).toContain("export const template: Template = {");
+  });
+
+  test("marks the one menu item of the address, and none on a not-found page", async () => {
+    const template = await load();
+    for (const { href } of MENU) {
+      expect(markedAt(template, href, "page")).toEqual([href]);
+      expect(markedAt(template, href, "/_not-found")).toEqual([]);
+    }
   });
 
   test.each(PAGE_NAMES)("renders %s as one sound document", async (name) => {

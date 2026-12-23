@@ -1,6 +1,7 @@
 import "./style.css";
 import "./pages.css";
 import type { SiteFrame } from "@myblog/site/pages";
+import { CurrentLink } from "@myblog/ui/CurrentLink";
 import { PersonaLauncher } from "@myblog/ui/PersonaLauncher";
 import { SearchDialog } from "@myblog/ui/SearchDialog";
 import { ThemeSwitch } from "@myblog/ui/ThemeSwitch";
@@ -14,10 +15,6 @@ import { Project, Projects, Shelf, Unfinished } from "./collections";
 import { Home } from "./home";
 import { About, Contact, Resume } from "./profile";
 import { NotFound, Privacy, Search } from "./utility";
-
-function isActive(path: string, href: string): boolean {
-  return href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`);
-}
 
 function Frame({ site, children }: { site: SiteFrame; children: ReactNode }) {
   return (
@@ -36,12 +33,7 @@ function Frame({ site, children }: { site: SiteFrame; children: ReactNode }) {
                 <ul className="nav-list">
                   {site.nav.map((link) => (
                     <li key={link.href}>
-                      <Link
-                        href={link.href}
-                        aria-current={isActive(site.activePath, link.href) ? "page" : undefined}
-                      >
-                        {link.label}
-                      </Link>
+                      <CurrentLink href={link.href}>{link.label}</CurrentLink>
                     </li>
                   ))}
                 </ul>

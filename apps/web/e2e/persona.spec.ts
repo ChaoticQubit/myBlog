@@ -202,6 +202,63 @@ test.describe("moving between pages", () => {
     await expect(panel(page).getByRole("button", { name: "Retry" })).toBeVisible();
     expect(requests.count()).toBe(1);
   });
+
+  test("a followed source keeps the conversation beside the page it opens", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openPanel(page);
+    await ask(page, "agent");
+    const source = panel(page).locator(".persona-sources a").first();
+    const path = new URL((await source.getAttribute("href")) ?? "", page.url()).pathname;
+    await source.click();
+    await expect(page).toHaveURL((url) => url.pathname === path);
+    await expect(panel(page).getByText("Sample answer.")).toBeVisible();
+  });
+
+  test("on a phone a followed source puts the panel away and keeps the conversation", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await openPanel(page);
+    await ask(page, "agent");
+    const source = panel(page).locator(".persona-sources a").first();
+    const path = new URL((await source.getAttribute("href")) ?? "", page.url()).pathname;
+    await source.click();
+    await expect(page).toHaveURL((url) => url.pathname === path);
+    await expect(panel(page)).toBeHidden();
+    await launcher(page).click();
+    await expect(panel(page).getByText("Sample answer.")).toBeVisible();
+  });
+
+  test("the rate limit's wait runs on over a followed link", async ({ page }) => {
+    await page.clock.install();
+    await openPanel(page);
+    for (const n of [1, 2, 3]) {
+      await ask(page, "agent");
+      await expect(panel(page).getByText("Sample answer.")).toHaveCount(n);
+    }
+    await ask(page, "agent");
+    const retry = panel(page).getByRole("button", { name: "Retry" });
+    await expect(retry).toBeDisabled();
+    await page.clock.fastForward("02:30");
+    await follow(page);
+    await expect(page).toHaveURL(/\/writing$/);
+    await expect(retry).toBeDisabled();
+    await page.clock.fastForward("03:00");
+    await expect(retry).toBeEnabled();
+  });
+
+  test("the launcher comes back after Back takes a focused footnote away", async ({ page }) => {
+    await page.goto("/writing");
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: "Where does an agent wake up?" })
+      .click();
+    await page.locator("a[data-footnote-ref]").first().focus();
+    await expect(launcher(page)).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/writing$/);
+    await expect(launcher(page)).toBeVisible();
+  });
 });
 
 test.describe("A15 recovery", () => {

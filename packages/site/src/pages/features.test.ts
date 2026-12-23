@@ -151,16 +151,6 @@ async function outputs(items: readonly Live[]) {
     privacyPage.body ? rendered(privacyPage.body) : "",
   ].join("");
   const map = sitemap(s.index);
-  const paths = [
-    "/",
-    "/writing",
-    "/unfinished",
-    "/resume",
-    "/shelf",
-    "/contact",
-    "/search",
-    "/about",
-  ];
   return {
     s,
     values: {
@@ -177,7 +167,7 @@ async function outputs(items: readonly Live[]) {
       search: pages.search(s),
       privacy: privacyPage,
       notFound: pages.notFound(s),
-      frames: paths.map((path) => pages.frame(s, path)),
+      frame: pages.frame(s),
       feed: feed(s.index),
       sitemap: map,
       robots: robots(s.index),
@@ -194,8 +184,7 @@ function strings(value: unknown, found: string[] = []): string[] {
   if (typeof value === "string") found.push(value);
   else if (value instanceof Map) for (const entry of value.values()) strings(entry, found);
   else if (typeof value === "object" && value !== null) {
-    for (const [key, entry] of Object.entries(value))
-      if (key !== "activePath") strings(entry, found);
+    for (const entry of Object.values(value)) strings(entry, found);
   }
   return found;
 }
@@ -244,7 +233,7 @@ describe("a switched-off feature", () => {
       });
       expect(leaked).toEqual([]);
       const { values } = result;
-      expect(values.frames[0]?.widgets).toEqual({
+      expect(values.frame.widgets).toEqual({
         search: isOn(features, "search"),
         ...(isOn(features, "chat") ? { chat: { opener: "Ask me" } } : {}),
         newsletter: isOn(features, "newsletter"),
