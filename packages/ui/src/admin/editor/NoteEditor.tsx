@@ -4,6 +4,7 @@ import { Extension, type JSONContent, Node } from "@tiptap/core";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { EditorContent, useEditor } from "@tiptap/react";
+import { onlyLinkable } from "./href";
 import { editorExtensions } from "./schema";
 
 const INLINE = [
@@ -23,7 +24,11 @@ const lines = Extension.create({
   addKeyboardShortcuts() {
     return { Enter: () => this.editor.commands.setHardBreak() };
   },
-  addProseMirrorPlugins: () => [history(), keymap({ "Mod-z": undo, "Shift-Mod-z": redo })],
+  addProseMirrorPlugins: () => [
+    history(),
+    keymap({ "Mod-z": undo, "Shift-Mod-z": redo }),
+    onlyLinkable,
+  ],
 });
 
 const NOTE_EXTENSIONS = [

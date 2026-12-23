@@ -6,6 +6,7 @@ import { keymap } from "@tiptap/pm/keymap";
 import type { Node as ProseNode } from "@tiptap/pm/model";
 import { Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { onlyLinkable } from "./href";
 import { identity } from "./ids";
 
 const EMPTIABLE: Record<string, { name: string; holds?: string }> = {
@@ -153,5 +154,6 @@ export const behaviour = Extension.create<BehaviourOptions>({
     filled,
     below,
     identity,
+    onlyLinkable,
   ],
 });
