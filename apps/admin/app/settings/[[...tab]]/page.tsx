@@ -5,6 +5,7 @@ import { BrokenSettings, FeaturesForm, SiteForm } from "@myblog/ui/admin/Setting
 import { notFound } from "next/navigation";
 import { readConnections } from "../../../lib/connections.ts";
 import { readFeatureRows, readStoredSite, SETTINGS_TABS } from "../../../lib/settings.ts";
+import { lastBuild } from "../../../lib/vercel.ts";
 import { PageFrame } from "../../page-frame.tsx";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +47,8 @@ async function Site() {
 }
 
 async function Connections() {
-  return <ConnectionsPanel view={await readConnections()} />;
+  const [view, vercel] = await Promise.all([readConnections(), lastBuild()]);
+  return <ConnectionsPanel view={{ ...view, vercel }} />;
 }
 
 const TABS = { "": Features, connections: Connections, site: Site };

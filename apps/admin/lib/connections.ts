@@ -442,7 +442,7 @@ export async function readConnections({
   path?: string;
   now?: () => Date;
   github?: () => Promise<GithubFacts>;
-} = {}): Promise<ConnectionsView> {
+} = {}): Promise<Omit<ConnectionsView, "vercel">> {
   const at = now();
   const [read, asked] = await Promise.all([
     connectionStore(path).read(at),
