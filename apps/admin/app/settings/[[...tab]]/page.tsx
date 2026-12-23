@@ -1,8 +1,10 @@
 import "@myblog/ui/styles/admin/settings.css";
 import { ConnectionsPanel } from "@myblog/ui/admin/ConnectionsScreen";
+import { DataPanel } from "@myblog/ui/admin/DataScreen";
 import { PageHead, TabLinks } from "@myblog/ui/admin/parts";
 import { BrokenSettings, FeaturesForm, SiteForm } from "@myblog/ui/admin/SettingsScreens";
 import { notFound } from "next/navigation";
+import { lastBackupAt } from "../../../lib/backup.ts";
 import { readConnections } from "../../../lib/connections.ts";
 import { readFeatureRows, readStoredSite, SETTINGS_TABS } from "../../../lib/settings.ts";
 import { PageFrame } from "../../page-frame.tsx";
@@ -49,9 +51,21 @@ async function Connections() {
   return <ConnectionsPanel view={await readConnections()} />;
 }
 
-const TABS = { "": Features, connections: Connections, site: Site };
+type Query = { backup?: string; download?: string };
 
-export default async function Settings({ params }: { params: Promise<{ tab?: string[] }> }) {
+function Data({ query }: { query: Query }) {
+  return <DataPanel lastBackup={lastBackupAt()} {...query} />;
+}
+
+const TABS = { "": Features, connections: Connections, site: Site, data: Data };
+
+export default async function Settings({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ tab?: string[] }>;
+  searchParams: Promise<Query>;
+}) {
   const slug = ((await params).tab ?? []).join("/");
   const current = SETTINGS_TABS.find((tab) => tab.slug === slug);
   if (!current) notFound();
@@ -64,7 +78,7 @@ export default async function Settings({ params }: { params: Promise<{ tab?: str
         tabs={SETTINGS_TABS.map(({ slug, href, label }) => ({ value: slug, href, label }))}
         value={current.slug}
       />
-      <Panel />
+      <Panel query={await searchParams} />
     </PageFrame>
   );
 }

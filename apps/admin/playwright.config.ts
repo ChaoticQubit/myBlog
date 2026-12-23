@@ -14,7 +14,7 @@ process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ""} --require ${dnsPre
 process.env.PW_ADMIN_KEY ??= generateKey();
 export const ADMIN_KEY = process.env.PW_ADMIN_KEY;
 export const TARGET_FILE = join(tmpdir(), "myblog-admin-e2e-target");
-const EMPTY_ROOT = join(tmpdir(), "myblog-admin-e2e-root");
+export const EMPTY_ROOT = join(tmpdir(), "myblog-admin-e2e-root");
 export const CONTENT_ROOT = join(tmpdir(), "myblog-admin-e2e-content");
 export const HOOK_PORT = 4199;
 export const GITHUB_PORT = 4197;
@@ -24,6 +24,7 @@ export const LOCAL_DB_URL = localUrl;
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.e2e.ts",
+  globalSetup: "./e2e/backup-service.ts",
   workers: 1,
   fullyParallel: false,
   retries: 0,
@@ -34,7 +35,7 @@ export default defineConfig({
       name: "webkit",
       use: { browserName: "webkit" },
       testMatch:
-        "**/{about,cookie-scope,csp,editor,editor-blocks,editor-paste,editor-screen,essay,live,picture-picker,pictures,projects-screen,settings,shelf}.e2e.ts",
+        "**/{about,cookie-scope,csp,data,editor,editor-blocks,editor-paste,editor-screen,essay,live,picture-picker,pictures,projects-screen,settings,shelf}.e2e.ts",
     },
   ],
   use: {

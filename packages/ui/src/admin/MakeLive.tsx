@@ -111,7 +111,7 @@ const asWords = (iso: string, timeZone?: string) =>
     new Date(iso),
   );
 
-function When({ iso }: { iso: string }) {
+export function When({ iso }: { iso: string }) {
   const [words, setWords] = useState(() => `${asWords(iso, "UTC")} UTC`);
   useEffect(() => setWords(asWords(iso)), [iso]);
   return <time dateTime={iso}>{words}</time>;

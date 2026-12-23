@@ -327,3 +327,7 @@
   gap: var(--adm-space-2);
   margin-block-start: auto;
 }
+
+.admin .adm-data {
+  max-width: 47.5rem;
+}
