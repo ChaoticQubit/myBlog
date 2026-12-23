@@ -2,6 +2,9 @@ import { open } from "node:fs/promises";
 import { isIP } from "node:net";
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { parseAddress, readHostedSecrets, roleUrl } from "@myblog/db/hosted";
+import { readState } from "@myblog/db/hosted-state";
+import { SUPABASE_ROOT_CA } from "@myblog/db/supabase-ca";
 import {
   certificatesOnly,
   decideSslMode,
@@ -184,9 +187,28 @@ async function readSmall(path: string): Promise<string | null> {
 }
 
 /**
- * The production values on this computer: the .env file at the repository root, and the
- * certificate PGSSLROOTCERT or DB_CA_FILE names. The admin's own database addresses are local
- * ones and are never read here.
+ * The values a set up hosted project gives, under the names the .env file would use. The other
+ * addresses are there so their passwords are known and refused in anything sent.
+ */
+function hostedValues(root: string): Record<string, string> | null {
+  const state = readState(join(root, "secrets", "supabase"));
+  const secrets = readHostedSecrets(join(root, "secrets", "connections.json"));
+  const read = secrets && parseAddress(secrets.address);
+  if (!state?.setUp || !secrets || !read?.ok || read.address.ref !== state.ref) return null;
+  const { address } = read;
+  return {
+    PROD_DATABASE_URL: roleUrl(address, "postgres", address.password),
+    PROD_OWNER_ADMIN_URL: roleUrl(address, "owner_admin", secrets.ownerAdmin),
+    PROD_INDEXER_URL: roleUrl(address, "indexer", secrets.indexer),
+    PROD_WEB_READER_URL: roleUrl(address, "web_reader", secrets.webReader, 6543),
+    CHAT_VISITOR_SALT: secrets.salt,
+  };
+}
+
+/**
+ * The production values on this computer: a set up hosted project first, then the .env file at
+ * the repository root, and the certificate PGSSLROOTCERT or DB_CA_FILE names. The admin's own
+ * database addresses are local ones and are never read here.
  */
 export async function readSources(
   root: string,
@@ -195,6 +217,10 @@ export async function readSources(
 ): Promise<Sources> {
   const text = await readSmall(join(root, ".env"));
   const dotenv = text === null ? {} : (parseEnv(text) as Record<string, string>);
+  const hosted = hostedValues(root);
+  if (hosted) {
+    return { dotenv: { ...dotenv, ...hosted }, saved, certificate: SUPABASE_ROOT_CA };
+  }
   const named = env.PGSSLROOTCERT || dotenv.DB_CA_FILE || "";
   const certificate =
     named === "" || named === "system" ? null : await readSmall(resolve(root, named));
