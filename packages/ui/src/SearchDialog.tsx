@@ -198,7 +198,7 @@ async function fetchPage(
 }
 
 function statusText(state: SearchState): string {
-  if (state.phase === "idle") return "Type to search the writing, projects and notes.";
+  if (state.phase === "idle") return "Type to search the site.";
   if (state.phase === "loading") return "Searching.";
   if (state.phase === "error") {
     return "Search is unavailable right now. The pages themselves still work, so try again in a moment.";
@@ -206,7 +206,7 @@ function statusText(state: SearchState): string {
   if (state.moreFailed) return "More results could not be loaded.";
   if (state.loadingMore) return "Loading more results.";
   if (state.hits.length === 0)
-    return `Nothing matched \u201c${state.query}\u201d. Try other words.`;
+    return `Nothing matched \u201c${state.query}\u201d. Try other words, or browse from the menu.`;
   return `Results for \u201c${state.query}\u201d.`;
 }
 

@@ -24,7 +24,12 @@ export async function seedSearchE2E(): Promise<void> {
     });
     await owner.sql`update settings set value = 'true'::jsonb where key = 'ai_enabled'`;
     if (on) continue;
-    const features = JSON.stringify({ ...DEFAULT_FEATURES, search: false, chat: false });
+    const features = JSON.stringify({
+      ...DEFAULT_FEATURES,
+      unfinished: true,
+      search: false,
+      chat: false,
+    });
     await owner.sql`update settings set value = ${features}::text::jsonb
       where key = ${SITE_KEYS.features}`;
     const working = await readWorking(owner);

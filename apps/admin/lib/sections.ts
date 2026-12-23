@@ -11,6 +11,8 @@ export type Section = {
   group: (typeof GROUPS)[number];
   icon: IconName;
   feature?: FeatureId;
+  /** The screen is not finished, so the menu leaves it out while the feature is off. */
+  hiddenWhenOff?: true;
 };
 
 export type FrameState = { database: "up" | "down"; features: Features | null };
@@ -67,6 +69,7 @@ export const SECTIONS: readonly Section[] = [
     icon: "notes",
     feature: "unfinished",
     label: "Unfinished",
+    hiddenWhenOff: true,
   },
   {
     slug: "persona",
@@ -74,12 +77,7 @@ export const SECTIONS: readonly Section[] = [
     icon: "chat",
     feature: "chat",
     label: "Persona",
-  },
-  {
-    slug: "health",
-    group: "Site",
-    icon: "stats",
-    label: "Health",
+    hiddenWhenOff: true,
   },
 ];
 
@@ -89,18 +87,23 @@ export function findSection(slug: string): Section | undefined {
 
 /**
  * The side menu: the start page, then every section under its group. A section whose feature
- * is off stays listed and is marked. With unknown features nothing is marked.
+ * is off stays listed and is marked, unless its screen is not finished and is left out until
+ * then. With unknown features every section is listed and none is marked.
  */
 export function menuFor(features: Features | null): MenuGroup[] {
+  const off = ({ feature }: Section) =>
+    features !== null && feature !== undefined && !isOn(features, feature);
   return [
     { items: [{ href: "/", label: "Overview", icon: "home" }] },
     ...GROUPS.map((label) => ({
       label,
-      items: SECTIONS.filter((section) => section.group === label).map((section) => ({
+      items: SECTIONS.filter(
+        (section) => section.group === label && !(section.hiddenWhenOff && off(section)),
+      ).map((section) => ({
         href: `/${section.slug}`,
         label: section.label,
         icon: section.icon,
-        off: features !== null && section.feature !== undefined && !isOn(features, section.feature),
+        off: off(section),
       })),
     })),
   ];

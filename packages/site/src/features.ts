@@ -141,7 +141,7 @@ export const FEATURES: { readonly [Id in FeatureId]: Feature & { readonly id: Id
  */
 export const DEFAULT_FEATURES: Features = {
   writing: true,
-  unfinished: true,
+  unfinished: false,
   projects: true,
   shelf: true,
   resume: true,

@@ -33,6 +33,8 @@ export type ChatApiDeps = {
   readonly killed: boolean;
   readonly provider: ChatProvider | null;
   readonly aiEnabled: () => Promise<boolean>;
+  /** Whether the live release has a contact page for an abstention to point at. */
+  readonly contactPage: () => Promise<boolean>;
   readonly takeBudget: (visitor: string) => Promise<boolean>;
   readonly chat: Omit<ChatDeps, "provider">;
   readonly host: string;
@@ -139,7 +141,11 @@ export async function chatResponse(request: Request, deps: ChatApiDeps): Promise
     const body =
       outcome.kind === "answer"
         ? { kind: "answer", text: outcome.text, citations: outcome.citations }
-        : { kind: "abstain", text: outcome.text, links: CONTACT };
+        : {
+            kind: "abstain",
+            text: outcome.text,
+            links: (await deps.contactPage()) ? CONTACT : [],
+          };
     return Response.json(body, { headers: HEADERS });
   } catch (error) {
     console.error("chat failed", error instanceof Error ? error.name : "unknown");
@@ -166,7 +172,7 @@ type Row = {
  */
 export function databaseChat(
   env: Env,
-): Omit<ChatDeps, "provider"> & Pick<ChatApiDeps, "aiEnabled" | "takeBudget"> {
+): Omit<ChatDeps, "provider"> & Pick<ChatApiDeps, "aiEnabled" | "contactPage" | "takeBudget"> {
   const embed = embedFromEnv(env);
   return {
     async retrieve(question) {
@@ -218,6 +224,13 @@ export function databaseChat(
           (select data -> 'features' from public_items
             where kind = 'site' and item_id = 'site') as features`;
       return row?.ai === true && isOn(parseFeatures(row.features ?? null), "chat");
+    },
+    async contactPage() {
+      const { sql } = reader(env);
+      const [row] = await sql<{ features: unknown }[]>`
+        select data -> 'features' as features from public_items
+        where kind = 'site' and item_id = 'site'`;
+      return isOn(parseFeatures(row?.features ?? null), "contact");
     },
     async takeBudget(visitor) {
       const { sql } = reader(env);
@@ -271,11 +284,17 @@ const fakeProvider: ChatProvider = {
  * of three questions per visitor.
  */
 function fakeChatDeps(request: Request, env: Env): ChatApiDeps {
-  const { aiEnabled, takeBudget: _, ...chat } = databaseChat({ ...env, EMBED_URL: "" });
+  const {
+    aiEnabled,
+    contactPage,
+    takeBudget: _,
+    ...chat
+  } = databaseChat({ ...env, EMBED_URL: "" });
   return {
     killed: false,
     provider: fakeProvider,
     aiEnabled,
+    contactPage,
     takeBudget: async (visitor) => {
       const taken = (fakeCounts.get(visitor) ?? 0) + 1;
       fakeCounts.set(visitor, taken);
@@ -300,11 +319,12 @@ export function productionDeps(request: Request, env: Env = process.env): ChatAp
     );
     return fakeChatDeps(request, env);
   }
-  const { aiEnabled, takeBudget, ...chat } = databaseChat(env);
+  const { aiEnabled, contactPage, takeBudget, ...chat } = databaseChat(env);
   return {
     killed: isKilled(env),
     provider: providerFromEnv(env),
     aiEnabled,
+    contactPage,
     takeBudget,
     chat,
     host: requestHost(request),

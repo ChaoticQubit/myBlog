@@ -9,15 +9,31 @@ const offLabels = (features: Parameters<typeof menuFor>[0]) =>
 
 describe("menuFor", () => {
   test("lists the start page and every section once, grouped as Content and Site", () => {
-    const menu = menuFor(DEFAULT_FEATURES);
+    const menu = menuFor(null);
     expect(menu.map((group) => group.label)).toEqual([undefined, "Content", "Site"]);
     const hrefs = menu.flatMap((group) => group.items.map((item) => item.href));
     expect([...hrefs].sort()).toEqual(["/", ...SECTIONS.map((s) => `/${s.slug}`)].sort());
   });
 
+  test("lists only what the design has, so Health is reached from the overview", () => {
+    const hrefs = menuFor(null).flatMap((group) => group.items.map((item) => item.href));
+    expect(hrefs).not.toContain("/health");
+  });
+
   test("marks the sections whose feature is off", () => {
-    expect(offLabels(DEFAULT_FEATURES)).toEqual(["Persona"]);
-    expect(offLabels({ ...DEFAULT_FEATURES, shelf: false, chat: true })).toEqual(["Shelf"]);
+    expect(offLabels(DEFAULT_FEATURES)).toEqual([]);
+    expect(offLabels({ ...DEFAULT_FEATURES, shelf: false })).toEqual(["Shelf"]);
+  });
+
+  test("leaves the two unfinished screens out while their feature is off", () => {
+    const hrefs = (features: Parameters<typeof menuFor>[0]) =>
+      menuFor(features).flatMap((group) => group.items.map((item) => item.href));
+    expect(hrefs(DEFAULT_FEATURES)).not.toContain("/unfinished");
+    expect(hrefs(DEFAULT_FEATURES)).not.toContain("/persona");
+    const on = { ...DEFAULT_FEATURES, unfinished: true, chat: true };
+    expect(hrefs(on)).toEqual(expect.arrayContaining(["/unfinished", "/persona"]));
+    expect(hrefs(null)).toEqual(hrefs(on));
+    expect(hrefs({ ...DEFAULT_FEATURES, shelf: false })).toContain("/shelf");
   });
 
   test("marks nothing when the settings are unknown", () => {

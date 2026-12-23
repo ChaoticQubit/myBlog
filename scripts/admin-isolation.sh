@@ -55,18 +55,21 @@ case "$by_ip" in timeout | EHOSTUNREACH | ENETUNREACH | ECONNREFUSED) ;; *) echo
 
 env_names=$(docker exec "$admin_id" sh -c 'env | cut -d= -f1 | grep -E "URL|PASSWORD|SECRET" | sort | tr "\n" " "')
 echo "admin secret env names: $env_names"
-[ "$env_names" = "DATABASE_URL_OWNER_ADMIN " ] || { echo "FAIL: unexpected env" >&2; exit 1; }
+[ "$env_names" = "DATABASE_URL_OWNER_ADMIN VERCEL_DEPLOY_HOOK_URL " ] || { echo "FAIL: unexpected env" >&2; exit 1; }
 lines=$(docker logs "$admin_id" 2>&1 | grep -c '^admin: open ' || true)
 [ "$lines" = 1 ] || { echo "FAIL: expected exactly one open line in the log, got $lines" >&2; exit 1; }
 key=$(docker logs "$admin_id" 2>&1 | sed -n 's#^admin: open http://admin.localhost:4100/?key=\([0-9a-f]\{64\}\)$#\1#p')
 [ -n "$key" ] || { echo "FAIL: no key line in the log" >&2; exit 1; }
 
+host_port=$(compose port admin 4100 | sed 's/.*://')
+[ -n "$host_port" ] || { echo "FAIL: this checkout's admin is not published on the host" >&2; exit 1; }
+
 HTTP_PROBE='
     const http = await import("node:http");
-    const [method, path, cookie] = process.argv.slice(1);
+    const [port, method, path, cookie] = process.argv.slice(1);
     const headers = { Host: "admin.localhost:4100", Origin: "http://admin.localhost:4100" };
     if (cookie) headers.Cookie = cookie;
-    const req = http.request({ host: "host.docker.internal", port: 4100, path, method, headers }, (res) => {
+    const req = http.request({ host: "host.docker.internal", port: Number(port), path, method, headers }, (res) => {
       res.resume();
       console.log(res.statusCode);
     });
@@ -74,7 +77,7 @@ HTTP_PROBE='
     req.end();
   '
 via_host() {
-  docker run --rm --add-host host.docker.internal:host-gateway "$IMAGE" bun -e "$HTTP_PROBE" "$@"
+  docker run --rm --add-host host.docker.internal:host-gateway "$IMAGE" bun -e "$HTTP_PROBE" "$host_port" "$@"
 }
 forged_get=$(via_host GET /)
 forged_post=$(via_host POST /target)

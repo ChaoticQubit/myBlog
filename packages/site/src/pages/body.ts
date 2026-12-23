@@ -241,7 +241,8 @@ export function sessionOf(index: SiteIndex, article: Published): Session | undef
         .map((slug) => index.projects.find((candidate) => candidate.slug === slug))
         .find((found) => found !== undefined)
     : undefined;
-  const { book, film, game, note } = article.session;
+  const { note, ...saved } = article.session;
+  const { book, film, game } = index.on("shelf") ? saved : {};
   if (sources.length === 0 && !project && !book && !film && !game && !note) return undefined;
   return {
     date: dayOf(article.publishedOn, "long"),

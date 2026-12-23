@@ -105,7 +105,7 @@ describe("a site with only settings and a profile", () => {
     expect(frame.feedHref).toBe("/feed.xml");
     expect(frame.widgets).toEqual({
       search: true,
-      chat: { opener: "Ask me" },
+      chat: { opener: "Ask me", contact: true, search: true, writing: true },
       newsletter: true,
       stats: true,
     });

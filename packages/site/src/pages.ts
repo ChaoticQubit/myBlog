@@ -272,6 +272,14 @@ export type PageData = {
   readonly notFound: { readonly writingHref?: string; readonly searchHref?: string };
 };
 
+/** The chat launcher's first line, and which pages its panel may point at. */
+export type ChatWidget = {
+  readonly opener: string;
+  readonly contact: boolean;
+  readonly search: boolean;
+  readonly writing: boolean;
+};
+
 export type SiteFrame = {
   readonly name: string;
   readonly language: string;
@@ -281,7 +289,7 @@ export type SiteFrame = {
   readonly feedHref?: string;
   readonly widgets: {
     readonly search: boolean;
-    readonly chat?: { readonly opener: string };
+    readonly chat?: ChatWidget;
     readonly newsletter: boolean;
     readonly stats: boolean;
   };

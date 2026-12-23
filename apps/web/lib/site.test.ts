@@ -8,7 +8,7 @@ import {
   withdrawn,
 } from "../../../packages/site/src/pages/sample";
 import { indexSite } from "../../../packages/site/src/pages/site";
-import { buildValues, escapeXml, renderFeed } from "./site.ts";
+import { buildValues, escapeXml, renderFeed, tagline } from "./site.ts";
 
 describe("escapeXml", () => {
   test("escapes the five XML characters", () => {
@@ -104,6 +104,7 @@ describe("buildValues", () => {
         { source: "/writing/kept-before", destination: "/writing/kept", permanent: true },
       ],
       withdrawn: ["/writing/gone", "/writing/gone-before"],
+      off: [],
     });
   });
 
@@ -111,6 +112,7 @@ describe("buildValues", () => {
     expect(buildValues(undefined)).toEqual({
       redirects: [],
       withdrawn: [],
+      off: [],
     });
   });
 
@@ -136,4 +138,9 @@ describe("buildValues", () => {
       expect(() => buildValues(indexSite(bad))).toThrow("is not a writing address");
     }
   });
+});
+
+test("the share card of a site without writing does not promise essays", () => {
+  expect(tagline(false)).not.toMatch(/essay|writing/i);
+  expect(tagline(true)).toBe("Essays and the work behind them");
 });
