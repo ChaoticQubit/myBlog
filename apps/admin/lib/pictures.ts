@@ -389,6 +389,8 @@ export function mediaRoute({ database = withDatabase, log = console.error }: Act
         ({ sql }) => sql<{ mime: string; bytes: Uint8Array<ArrayBuffer> }[]>`
           select b.mime, b.bytes from media_variants v join blobs b on b.hash = v.blob_hash
           where v.blob_hash = ${hash} and v.width = ${Number(width)} and b.mime = any (${SERVED})
+          union all
+          select mime, bytes from public_blobs where hash = ${hash} and mime = any (${SERVED})
           limit 1`,
       );
       if (!found || mediaPath(hash, Number(width), found.mime) !== path) return missing();
