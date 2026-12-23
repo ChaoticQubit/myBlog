@@ -43,7 +43,7 @@ const STARTS: readonly (Step & { feature?: FeatureId })[] = [
   {
     title: "Say who you are",
     sentence: "Add your name and a short bio.",
-    href: "/profile",
+    href: "/about",
   },
   {
     title: "Write your first essay",

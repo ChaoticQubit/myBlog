@@ -9,6 +9,8 @@ assertNotHosted();
  */
 const config: NextConfig = {
   reactStrictMode: true,
+  redirects: async () =>
+    ["/profile", "/resume"].map((source) => ({ source, destination: "/about", permanent: false })),
   poweredByHeader: false,
   experimental: { proxyClientMaxBodySize: "33mb" },
   transpilePackages: [

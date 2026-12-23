@@ -44,17 +44,10 @@ export const SECTIONS: readonly Section[] = [
     label: "Images",
   },
   {
-    slug: "profile",
+    slug: "about",
     group: "Site",
     icon: "about",
-    label: "Profile",
-  },
-  {
-    slug: "resume",
-    group: "Site",
-    icon: "cv",
-    feature: "resume",
-    label: "Résumé",
+    label: "About you",
   },
   {
     slug: "design",
