@@ -5,6 +5,7 @@ import { metadata } from "@myblog/site/pages/discovery";
 import type { SiteIndex } from "@myblog/site/pages/site";
 import { frame, type Site } from "@myblog/site/pages/views";
 import { DEFAULT_SITE_DESIGN, DEFAULT_SITE_IDENTITY } from "@myblog/site/settings";
+import { LateTitle } from "@myblog/ui/LateTitle";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
@@ -49,12 +50,17 @@ export async function show<P extends PageName>(
 
 /**
  * The active template's frame around the page at any address. The root layout calls it, so it
- * stays mounted while a visitor moves between pages.
+ * stays mounted while a visitor moves between pages, and so does the voice that says a late title.
  */
 export async function framed(children: ReactNode): Promise<ReactNode> {
   const site = await openSite();
   const { Frame } = template;
-  return <Frame site={site ? frame(site) : unreleased()}>{children}</Frame>;
+  return (
+    <>
+      <Frame site={site ? frame(site) : unreleased()}>{children}</Frame>
+      <LateTitle />
+    </>
+  );
 }
 
 const settingsOf = () => indexSite()?.settings;
