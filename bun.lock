@@ -47,7 +47,6 @@
     "apps/web": {
       "name": "@myblog/web",
       "dependencies": {
-        "@myblog/content": "workspace:*",
         "@myblog/db": "workspace:*",
         "@myblog/persona": "workspace:*",
         "@myblog/search": "workspace:*",
