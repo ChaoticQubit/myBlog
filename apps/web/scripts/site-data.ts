@@ -4,6 +4,7 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { assertRole, connect, DatabaseUrlError, type Env } from "@myblog/db/client";
 import { UnreadableItem } from "@myblog/site/live";
+import { releasedData } from "@myblog/site/pages/released";
 import { indexSite, mediaFiles, resumePdf } from "@myblog/site/pages/site";
 import { DEFAULT_SITE_DESIGN } from "@myblog/site/settings";
 import { encodeSite, readSiteData, type SiteData, writeWhole } from "@myblog/site/site-data";
@@ -105,7 +106,7 @@ async function readRelease({ env, whileReading }: Options): Promise<Release> {
   try {
     await assertRole(connection);
     return await connection.sql.begin("isolation level repeatable read read only", async (sql) => {
-      const data = await readSiteData(sql);
+      const data = releasedData(await readSiteData(sql));
       checkOrigin(data, env);
       await whileReading?.();
       const index = indexSite(data);
