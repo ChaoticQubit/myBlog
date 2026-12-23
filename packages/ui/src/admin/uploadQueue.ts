@@ -164,6 +164,7 @@ export function createUploadQueue(send: Send, settled: () => void) {
       });
       publish({ ...state, uploads: [...state.uploads, ...added] });
       void run();
+      return added.map((upload) => upload.key);
     },
     cancel,
     dismiss: () =>
