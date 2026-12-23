@@ -1,6 +1,5 @@
 import { HealthPanel } from "@myblog/ui/HealthPanel";
-import { contentRoot } from "../../lib/essays.ts";
-import { gatherHealth } from "../../lib/health.ts";
+import { contentRoot, gatherHealth } from "../../lib/health.ts";
 import { connectResolved, resolveTarget } from "../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
 
