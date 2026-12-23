@@ -1,0 +1,46 @@
+.admin dialog.adm-preview {
+  width: min(73.75rem, 96vw);
+  max-width: none;
+  height: 92vh;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  color: var(--adm-ink);
+  background: var(--adm-card);
+  border: 0;
+  border-radius: 1rem;
+}
+
+.admin dialog.adm-preview[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin dialog.adm-preview::backdrop {
+  background: #0008;
+}
+
+.admin .adm-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-block-end: 1px solid var(--adm-line);
+}
+
+.admin .adm-preview-frame {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+
+.admin .adm-preview-beside {
+  display: flex;
+  flex-direction: column;
+  height: max(32rem, 75vh);
+  overflow: hidden;
+}

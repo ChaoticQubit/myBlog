@@ -15,3 +15,9 @@ export const previewAddress = (version: PreviewVersion, path: string): string =>
 export const PREVIEW_OPEN_EVENT = "admin:preview";
 
 export const PREVIEW_CLOSE_MESSAGE = "preview:close";
+
+/** The path of the site that a preview address shows; "/" for any other address. */
+export function sitePathIn(address: string): string {
+  const [, root, version = "", ...rest] = address.split("/");
+  return root === "preview" && isPreviewVersion(version) ? `/${rest.join("/")}` : "/";
+}

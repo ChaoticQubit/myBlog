@@ -1,5 +1,6 @@
 import { AdminFrame } from "@myblog/ui/admin/AdminFrame";
 import { LiveButton } from "@myblog/ui/admin/MakeLive";
+import { PreviewButton } from "@myblog/ui/admin/Preview";
 import { SaveBar } from "@myblog/ui/admin/SaveState";
 import type { ReactNode } from "react";
 import { countWaiting } from "../../lib/make-live.ts";
@@ -43,6 +44,7 @@ export async function PageFrame({
         <>
           {actions}
           <SaveBar />
+          <PreviewButton />
           <LiveButton count={waiting} />
         </>
       }
