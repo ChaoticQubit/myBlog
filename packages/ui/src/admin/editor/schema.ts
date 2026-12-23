@@ -15,6 +15,7 @@ import Strike from "@tiptap/extension-strike";
 import Text from "@tiptap/extension-text";
 import { data } from "./attribute";
 import { Callout, Embed, Picture } from "./blocks";
+import { linkable } from "./href";
 import { Note } from "./note";
 import { tableExtensions } from "./table";
 
@@ -35,7 +36,6 @@ const BLOCKS = [
 
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const LANGUAGE = /^[A-Za-z0-9_+-]+$/;
-const LINKABLE = /^(https?:\/\/|mailto:|#|\/(?!\/))/i;
 
 const BlockIds = Extension.create({
   name: "blockIds",
@@ -94,7 +94,7 @@ export const editorExtensions: AnyExtension[] = [
   }).configure({
     openOnClick: false,
     autolink: false,
-    isAllowedUri: (url: string) => LINKABLE.test(url),
+    isAllowedUri: linkable,
   }),
   Bold,
   Italic,

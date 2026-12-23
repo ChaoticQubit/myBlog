@@ -7,7 +7,7 @@ export const Callout = Node.create({
   group: "block",
   content: "block*",
   defining: true,
-  addAttributes: () => ({ tone: data("tone", "tone", "note") }),
+  addAttributes: () => ({ tone: data("tone", "tone", "note", /^(note|tip|warning)$/) }),
   parseHTML: () => [{ tag: "aside[data-tone]" }],
   renderHTML: ({ HTMLAttributes }) => ["aside", mergeAttributes(HTMLAttributes), 0],
 });
@@ -22,7 +22,7 @@ export const Picture = Node.create({
     assetId: { ...data("asset-id", "assetId"), default: undefined, isRequired: true },
     alt: data("alt", "alt", ""),
     caption: data("caption", "caption"),
-    size: data("size", "size", "text"),
+    size: data("size", "size", "text", /^(text|wide)$/),
   }),
   parseHTML: () => [{ tag: "figure[data-asset-id]" }],
   renderHTML: ({ HTMLAttributes }) => ["figure", mergeAttributes(HTMLAttributes)],
@@ -35,7 +35,7 @@ export const Embed = Node.create({
   atom: true,
   draggable: true,
   addAttributes: () => ({
-    provider: data("provider", "provider", "youtube"),
+    provider: data("provider", "provider", "youtube", /^(youtube|vimeo)$/),
     videoId: { ...data("video-id", "videoId"), default: undefined, isRequired: true },
     title: { ...data("title", "title"), default: undefined, isRequired: true },
   }),
