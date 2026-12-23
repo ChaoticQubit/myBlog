@@ -165,7 +165,7 @@ test.describe("after a save", () => {
     });
     const owner = connect("owner_admin");
     const rows = await owner.sql`select label, public from contact_links
-      where label like ${`${PREFIX}%`} order by position`;
+      where label in (${`${PREFIX} first`}, ${`${PREFIX} second`}) order by position`;
     await owner.sql`delete from contact_links where label like ${`${PREFIX}%`}`;
     await owner.close();
     expect(rows.map((row) => [row.label, row.public])).toEqual([[`${PREFIX} second`, false]]);

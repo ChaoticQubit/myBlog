@@ -264,6 +264,7 @@ test("the keyboard alone fills the card, adds a link and reaches the résumé", 
   await fill();
   await page.goto("/about");
   const chooser = page.waitForEvent("filechooser");
+  await expect(page.getByLabel("Name")).toBeEnabled();
   await page.getByLabel("Name").focus();
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("Keyboard Person");
