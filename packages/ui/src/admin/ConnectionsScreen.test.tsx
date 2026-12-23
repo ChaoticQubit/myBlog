@@ -53,14 +53,14 @@ describe("a key card", () => {
 
   test("shows Vercel's last build and offers its project only with a token", () => {
     expect(card("Vercel", view())).toContain("Never");
-    expect(card("Vercel", view())).not.toContain("Project and keys");
+    expect(card("Vercel", view())).not.toContain("Set up site");
     const works = view({ saved: true, test: { result: "works", ago: "just now" } });
     expect(card("Vercel", works)).toContain("Choose your project");
     const chosen = { project: "sample-site", build: "Ready in 9 s, 2 hours ago" };
     const built = card("Vercel", { ...works, vercel: chosen });
     expect(built).toContain("Project: sample-site.");
     expect(built).toContain("Ready in 9 s, 2 hours ago");
-    expect(built).toContain("Project and keys");
+    expect(built).toContain("Set up site");
   });
 });
 

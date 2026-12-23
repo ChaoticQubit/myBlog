@@ -65,7 +65,7 @@ async function accessible(page: Page): Promise<void> {
 
 async function openDrawer(page: Page): Promise<Locator> {
   await page.goto("/settings/connections");
-  const button = page.getByRole("button", { name: "Project and keys for Vercel" });
+  const button = page.getByRole("button", { name: "Set up site for Vercel" });
   await expect(button).toBeEnabled();
   await button.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Vercel project and keys" });
@@ -107,7 +107,7 @@ test("picks a project, shows the names, sends them once and rebuilds", async ({ 
 
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
-  const opener = page.getByRole("button", { name: "Project and keys for Vercel" });
+  const opener = page.getByRole("button", { name: "Set up site for Vercel" });
   await expect(opener).toBeFocused();
   await expect(card(page).getByRole("status")).toHaveText("Project: sample-site.");
 
@@ -128,7 +128,7 @@ test("says which names did not go and sends only those again", async ({ page }) 
 
   fake.state.refuse.clear();
   await drawer.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "Project and keys for Vercel" }).click();
+  await page.getByRole("button", { name: "Set up site for Vercel" }).click();
   await expect(row(drawer, "EMBED_SECRET")).toContainText("Will be sent");
   await expect(row(drawer, "MYBLOG_SITE")).toContainText("Already in Vercel");
   await drawer.getByRole("button", { name: "Send keys to Vercel" }).click();

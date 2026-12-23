@@ -305,14 +305,14 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
                   </Button>
                   {service === "vercel" && state.saved ? (
                     <Button
-                      aria-label="Project and keys for Vercel"
+                      aria-label="Set up site for Vercel"
                       disabled={!ready}
                       onClick={() => {
                         setSiteTurn((last) => last + 1);
                         setSiteOpen(true);
                       }}
                     >
-                      Project and keys
+                      Set up site
                     </Button>
                   ) : null}
                   {state.saved ? (
