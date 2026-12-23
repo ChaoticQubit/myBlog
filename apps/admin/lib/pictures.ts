@@ -262,6 +262,20 @@ export function listPictures(database: Database = withDatabase): Promise<Picture
   ) as Promise<Picture[]>;
 }
 
+/** The GET handler that lets a screen read the library again after it has changed. */
+export function listRoute({ database = withDatabase, log = console.error }: ActionDeps = {}) {
+  return async (): Promise<Response> => {
+    const headers = { "Cache-Control": "no-store" };
+    try {
+      return Response.json({ pictures: await listPictures(database) }, { headers });
+    } catch (error) {
+      const { name, code } = error as { name?: string; code?: string };
+      log("admin pictures could not be read", { name, code });
+      return new Response("Unavailable", { status: 500, headers });
+    }
+  };
+}
+
 type Change =
   | { readonly op: "remove"; readonly id: string }
   | {
