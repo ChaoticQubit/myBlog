@@ -3,7 +3,10 @@ import {
   contentSecurityPolicy,
   createNonce,
   hasDuplicateHost,
+  isPreviewPath,
   judgeRequest,
+  previewPolicy,
+  previewRequestAllowed,
   returnPath,
   SECURITY_HEADERS,
   securityHeaders,
@@ -71,6 +74,7 @@ describe("contentSecurityPolicy", () => {
       "img-src 'self'",
       "font-src 'self'",
       "connect-src 'self'",
+      "frame-src http://admin.localhost:4100/preview/",
       "form-action 'self'",
       "base-uri 'none'",
       "object-src 'none'",
@@ -143,5 +147,41 @@ describe("hasDuplicateHost", () => {
     expect(hasDuplicateHost(["Host", "a", "X-Forwarded-Host", "b"])).toBe(false);
     expect(hasDuplicateHost(["Accept", "host", "Host", "host"])).toBe(false);
     expect(hasDuplicateHost([])).toBe(false);
+  });
+});
+
+describe("the preview's policy", () => {
+  test("lets only the dashboard frame it and reaches nothing", () => {
+    expect(previewPolicy(NONCE, false).split("; ")).toEqual([
+      "default-src 'none'",
+      `script-src 'self' 'nonce-${NONCE}'`,
+      `style-src 'self' 'nonce-${NONCE}'`,
+      "style-src-attr 'unsafe-inline'",
+      "img-src 'self'",
+      "font-src 'self'",
+      "connect-src 'none'",
+      "form-action 'none'",
+      "base-uri 'none'",
+      "object-src 'none'",
+      "frame-ancestors 'self'",
+    ]);
+  });
+
+  test("is chosen only for addresses under /preview/", () => {
+    expect(isPreviewPath("/preview/changes")).toBe(true);
+    expect(isPreviewPath("/preview/live/writing")).toBe(true);
+    for (const path of ["/", "/preview", "/previews/x", "/PREVIEW/live", "/writing"]) {
+      expect([path, isPreviewPath(path)]).toEqual([path, false]);
+    }
+  });
+
+  test("answers a read from the dashboard's own frame and nothing else", () => {
+    expect(previewRequestAllowed("GET", "iframe", "same-origin")).toBe(true);
+    expect(previewRequestAllowed("HEAD", null, null)).toBe(true);
+    expect(previewRequestAllowed("GET", "document", "none")).toBe(false);
+    expect(previewRequestAllowed("GET", "iframe", "cross-site")).toBe(false);
+    expect(previewRequestAllowed("GET", "iframe", "same-site")).toBe(false);
+    expect(previewRequestAllowed("GET", "empty", "same-origin")).toBe(false);
+    expect(previewRequestAllowed("POST", "iframe", "same-origin")).toBe(false);
   });
 });

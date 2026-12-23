@@ -6,7 +6,8 @@
     "incremental": true,
     "allowImportingTsExtensions": true,
     "types": ["bun", "node"],
-    "plugins": [{ "name": "next" }]
+    "plugins": [{ "name": "next" }],
+    "paths": { "@myblog/active-template": ["../../packages/templates/src/active.d.ts"] }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
   "exclude": ["node_modules"]

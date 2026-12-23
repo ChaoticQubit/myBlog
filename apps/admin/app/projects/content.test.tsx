@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Database } from "../../lib/database.ts";
-import { ProjectsContent } from "./content.tsx";
+import { ProjectsContent } from "../(dashboard)/projects/content.tsx";
 
 describe("the projects page without its database", () => {
   test("says what to do, keeps the reason for the log and never shows it", async () => {

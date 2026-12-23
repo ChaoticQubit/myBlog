@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { template } from "@myblog/active-template";
-import type { PageData, PageName, SiteFrame } from "@myblog/site/pages";
+import type { PageData, PageName } from "@myblog/site/pages";
 import { metadata } from "@myblog/site/pages/discovery";
 import type { SiteIndex } from "@myblog/site/pages/site";
+import { UNRELEASED_HOME, unreleasedFrame } from "@myblog/site/pages/unreleased";
 import { frame, type Site } from "@myblog/site/pages/views";
 import { DEFAULT_SITE_DESIGN, DEFAULT_SITE_IDENTITY } from "@myblog/site/settings";
 import { LateTitle } from "@myblog/ui/LateTitle";
@@ -11,23 +12,7 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { indexSite, openSite } from "./site-data";
 
-const unreleased = (): SiteFrame => ({
-  name: DEFAULT_SITE_IDENTITY.name,
-  language: DEFAULT_SITE_IDENTITY.language,
-  accent: DEFAULT_SITE_DESIGN.accent,
-  colorMode: DEFAULT_SITE_DESIGN.colorMode,
-  nav: [],
-  widgets: { search: false, newsletter: false, stats: false },
-});
-
-export const UNRELEASED_HOME: PageData["home"] = {
-  name: DEFAULT_SITE_IDENTITY.name,
-  bio: "Nothing has been published here yet.",
-  links: {},
-  articles: [],
-  projects: [],
-  now: {},
-};
+export { UNRELEASED_HOME };
 
 /**
  * One page of the live release in the active template, or a 404 when `build` has nothing.
@@ -57,7 +42,7 @@ export async function framed(children: ReactNode): Promise<ReactNode> {
   const { Frame } = template;
   return (
     <>
-      <Frame site={site ? frame(site) : unreleased()}>{children}</Frame>
+      <Frame site={site ? frame(site) : unreleasedFrame()}>{children}</Frame>
       <LateTitle />
     </>
   );
