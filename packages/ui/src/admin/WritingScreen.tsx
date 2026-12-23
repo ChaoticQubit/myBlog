@@ -51,6 +51,10 @@ export function shownIn(rows: readonly WritingRow[], filter: WritingFilter): Wri
   return rows.filter((row) => filter === "all" || (filter === "drafts") !== row.ready);
 }
 
+export function emptyWords(written: number, filter: WritingFilter): string {
+  return NOTHING[written === 0 ? "all" : filter];
+}
+
 const many = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 export function countsLine(rows: readonly WritingRow[]): string {
@@ -268,7 +272,7 @@ export function WritingScreen({
       )}
       <Sheet className="adm-writing-sheet">
         {shown.length === 0 ? (
-          <Empty>{NOTHING[articles.length === 0 ? "all" : filter]}</Empty>
+          <Empty>{emptyWords(articles.length, filter)}</Empty>
         ) : (
           <EssayTable rows={shown} />
         )}

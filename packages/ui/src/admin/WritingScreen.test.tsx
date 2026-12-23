@@ -4,6 +4,7 @@ import { unlabelledControls } from "../lib/label-check";
 import {
   columnsFor,
   countsLine,
+  emptyWords,
   newEssayPress,
   type PressState,
   shownIn,
@@ -168,6 +169,14 @@ describe("empty states", () => {
     expect(html).toContain("New essay");
     expect(html).not.toContain("<table");
     expect(html).not.toContain("Drafts</button>");
+  });
+
+  test("says why a filter shows nothing", () => {
+    expect(emptyWords(3, "ready")).toBe("No essay is marked ready yet.");
+    expect(emptyWords(3, "drafts")).toBe("No drafts. Every essay is marked ready.");
+    for (const filter of ["all", "ready", "drafts"] as const) {
+      expect(emptyWords(0, filter)).toStartWith("Nothing written yet.");
+    }
   });
 });
 
