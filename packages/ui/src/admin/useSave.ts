@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { invariant } from "../lib/invariant";
 import { changeSettled } from "./liveCount";
 import { follow, pageSaves, type SaveKind } from "./saveStore";
@@ -378,6 +378,7 @@ export function useSave<T, V = T>({
     savers += 1;
     return `save-${savers}`;
   });
+  const following = useRef<ReturnType<typeof follow>>(null);
 
   useEffect(() => {
     const { beforeUnload, click } = leaveGuard(
@@ -386,12 +387,13 @@ export function useSave<T, V = T>({
     );
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", click, true);
-    const following = follow(pageSaves, key, saver, saveKind);
+    const followed = follow(pageSaves, key, saver, saveKind);
+    following.current = followed;
     return () => {
       window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("click", click, true);
       saver.save();
-      following.release();
+      followed.release();
     };
   }, [saver, key]);
 
@@ -409,6 +411,7 @@ export function useSave<T, V = T>({
     edit: saver.edit,
     save: saver.save,
     overwrite: saver.overwrite,
+    forget: () => following.current?.forget(),
     reload: () => {
       saver.discard();
       window.location.reload();

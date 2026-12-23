@@ -43,7 +43,7 @@ async function addOnShelf(page: Page, title: string): Promise<void> {
   const drawer = page.getByRole("dialog");
   await drawer.getByRole("switch", { name: "Show to visitors" }).click();
   await drawer.getByLabel("Title", { exact: true }).fill(title);
-  await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
+  await expect(drawer.getByRole("status")).toHaveText("All edits saved", { timeout: 10_000 });
   await drawer.getByRole("button", { name: "Done" }).click();
   await expect.poll(() => waitingNumber(page)).toBe(before + 1);
 }
@@ -141,7 +141,7 @@ test("counts a save while the drawer is open and typing goes on", async ({ page 
   await expect(note).toBeFocused();
   expect(await drawer.evaluate((panel) => panel.scrollTop)).toBe(scrolled);
   await note.pressSequentially(" second half", { delay: 120 });
-  await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
+  await expect(drawer.getByRole("status")).toHaveText("All edits saved", { timeout: 10_000 });
   await expect(note).toHaveValue("first half, second half");
   await expect(title).toHaveValue(`${PREFIX} typed`);
   expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);

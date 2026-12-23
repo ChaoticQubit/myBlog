@@ -19,6 +19,8 @@ import {
   type TagState,
   TextField,
 } from "./parts";
+import { DrawerSave } from "./SaveState";
+import { pageSaves, type SaveKind } from "./saveStore";
 import { postSave, type Reply, useSave } from "./useSave";
 
 export type ShelfFields = {
@@ -157,35 +159,9 @@ function StateTag({ entry }: { entry: ShelfItem }) {
   );
 }
 
-type Saving = ReturnType<typeof useSave<Draft, Stored>>;
-
-function SaveBlock({ saving, unstored }: { saving: Saving; unstored: boolean }) {
-  const { status, message, problems, save, overwrite, reload } = saving;
-  const fieldsAreWrong = [...problems.keys()].some((path) => path !== "");
-  return (
-    <div className="adm-shelf-save" data-status={status}>
-      <p role="status">
-        {unstored && status === "saved"
-          ? "Not saved yet. It is stored once it has a title."
-          : message}
-      </p>
-      {status === "conflict" ? (
-        <div>
-          <Button onClick={reload}>Reload that version</Button>
-          <Button onClick={overwrite}>Overwrite with mine</Button>
-        </div>
-      ) : null}
-      {status === "failed" && !fieldsAreWrong ? (
-        <div>
-          <Button onClick={save}>Try again</Button>
-          <Button onClick={reload}>Discard mine and reload</Button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 type Removal = "no" | "asked" | "going";
+
+const sent = (op: "move" | "remove", id: string | null) => `shelf-${op}-${id}`;
 
 export function EntryForm({
   url,
@@ -208,7 +184,7 @@ export function EntryForm({
   closer: RefObject<() => void>;
   onStored: (stored: Stored) => void;
   onMoved: (stored: Stored, way: Way) => void;
-  onClose: () => void;
+  onClose: (removed?: string) => void;
 }) {
   const [initial] = useState<Draft>(() =>
     entry
@@ -247,7 +223,9 @@ export function EntryForm({
   const unstored = value.id === null;
 
   closer.current = () => {
-    if (status === "saved" || (unstored && !value.title.trim())) return onClose();
+    const thrownAway = unstored && !value.title.trim();
+    if (thrownAway) saving.forget();
+    if (status === "saved" || thrownAway) return onClose();
     setClosing(true);
     saving.save();
   };
@@ -271,13 +249,26 @@ export function EntryForm({
   }, [removal]);
 
   async function send(
+    op: "move" | "remove",
     request: { version: string | null; value: object },
     done: (stored: Stored) => void,
   ): Promise<void> {
     setRefused("");
+    const told = (kind: SaveKind) =>
+      pageSaves.report(sent(op, value.id), kind, { quiet: kind !== "saved" });
+    told("saving");
     const reply: Reply<Stored> = await postSave<object, Stored>(url)({ save: newId(), ...request });
-    if (reply.kind === "answer" && reply.answer.status === "saved") return done(reply.answer.value);
-    if (reply.kind === "lost") return setRefused(reply.message);
+    if (reply.kind === "answer" && reply.answer.status === "saved") {
+      done(reply.answer.value);
+      if (op === "remove") return onClose(sent(op, value.id));
+      told("saved");
+      return pageSaves.forget(sent(op, value.id));
+    }
+    if (reply.kind === "lost") {
+      told(reply.retry ? "lost" : "refused");
+      return setRefused(reply.message);
+    }
+    told(reply.answer.status === "conflict" ? "conflict" : "refused");
     setRefused(
       reply.answer.status === "conflict"
         ? "This was changed somewhere else. Reload the page and try again."
@@ -292,18 +283,19 @@ export function EntryForm({
     if (!other || !value.id) return;
     setMoving(true);
     const where = way === "earlier" ? "before" : "after";
-    await send({ version: null, value: { op: "move", id: value.id, other, where } }, (stored) =>
-      onMoved(stored, way),
-    );
+    const request = { version: null, value: { op: "move", id: value.id, other, where } };
+    await send("move", request, (stored) => onMoved(stored, way));
     setMoving(false);
   }
 
   async function remove() {
     if (!entry) return;
     setRemoval("going");
-    await send({ version: entry.version, value: { op: "remove", id: entry.id } }, (stored) => {
+    const request = { version: entry.version, value: { op: "remove", id: entry.id } };
+    await send("remove", request, (stored) => {
+      saving.forget();
+      pageSaves.forget(sent("move", entry.id));
       onStored(stored);
-      onClose();
     });
     setRemoval("asked");
   }
@@ -402,7 +394,16 @@ export function EntryForm({
         </div>
       </div>
       <div className="adm-shelf-end">
-        <SaveBlock saving={saving} unstored={unstored} />
+        <DrawerSave
+          saving={saving}
+          open
+          explained={refused !== ""}
+          note={
+            unstored && status === "saved"
+              ? "Not saved yet. It is stored once it has a title."
+              : undefined
+          }
+        />
         {stuck && status === "failed" && [...problems.keys()].some((path) => path !== "") ? (
           <div>
             <Button onClick={saving.reload}>Discard mine and reload</Button>
@@ -466,6 +467,19 @@ export function ShelfScreen({ data, saveUrl }: { data: ShelfData; saveUrl: strin
   const [said, setSaid] = useState("");
   const opened = useRef(0);
   const closer = useRef<() => void>(() => {});
+  const [removed, setRemoved] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!removed || open) return;
+    pageSaves.report(removed, "saved");
+    pageSaves.forget(removed);
+    setRemoved(null);
+  }, [removed, open]);
+
+  useEffect(() => {
+    pageSaves.report("shelf", "saved");
+    return () => pageSaves.forget("shelf");
+  }, []);
 
   const groups = shelfGroups(entries);
   const looks = new Map<string, CoverLook>();
@@ -488,7 +502,10 @@ export function ShelfScreen({ data, saveUrl }: { data: ShelfData; saveUrl: strin
     setSaid("");
     setOpen({ key: opened.current, id });
   };
-  const close = useCallback(() => setOpen(null), []);
+  const close = useCallback((gone?: string) => {
+    if (gone) setRemoved(gone);
+    setOpen(null);
+  }, []);
   const stored = (key: number) => (answer: Stored) => {
     const { shelf } = answer;
     setEntries((before) =>

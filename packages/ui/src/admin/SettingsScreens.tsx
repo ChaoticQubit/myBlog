@@ -21,7 +21,7 @@ import {
   TextArea,
   TextField,
 } from "./parts";
-import { SaveBar, SaveTrouble, type Stoppable } from "./SaveState";
+import { SaveTrouble, type Stoppable } from "./SaveState";
 import { useSave } from "./useSave";
 
 export type StoredPart<T> =
@@ -153,9 +153,9 @@ const useReady = () =>
 
 const keep = <T,>(draft: T): T => draft;
 
-/** Where a settings page puts the save state: it hands this to the frame's actions. */
+/** The frame shows the save state itself, so a settings page has nothing to add here. */
 export function SaveSlot() {
-  return <SaveBar />;
+  return null;
 }
 
 function Stopped({ saving }: { saving: Stoppable }) {

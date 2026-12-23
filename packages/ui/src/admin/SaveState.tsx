@@ -83,14 +83,16 @@ export function DrawerSave({
   saving,
   open,
   note,
+  explained = false,
 }: {
   saving: Stoppable;
   open: boolean;
   note?: string;
+  explained?: boolean;
 }) {
   const { kind, said } = useSaves();
   useEffect(() => (open ? pageSaves.hold() : undefined), [open]);
-  const elsewhere = kind && isTrouble(kind) ? saveWords(kind, null) : note;
+  const elsewhere = !explained && kind && isTrouble(kind) ? saveWords(kind, null) : note;
   return (
     <div className="adm-save-here" data-status={saving.status}>
       <SaveTrouble saving={saving}>{elsewhere ? <p>{elsewhere}</p> : null}</SaveTrouble>
