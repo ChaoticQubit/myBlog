@@ -9,10 +9,18 @@ import {
   previewAddress,
   sitePathIn,
 } from "../lib/preview";
+import { THEME_KEY } from "../lib/theme";
 import { onSettled } from "./liveCount";
 import { Button, Segmented } from "./parts";
 
 const OPTIONS = PREVIEW_VERSIONS.map(({ id, label }) => ({ value: id, label }));
+
+/** Lets the site open as it does for a new visitor, whatever its own dark switch was set to. */
+function forgetTheme(): void {
+  try {
+    localStorage.removeItem(THEME_KEY);
+  } catch {}
+}
 
 /**
  * The switch between the two versions and the frame that shows one. The frame keeps its page when
@@ -23,9 +31,17 @@ export function PreviewPane({ onClose }: { onClose?: () => void }) {
     version: "changes",
     path: "/",
   });
+  const [ready, setReady] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
 
-  useEffect(() => onSettled(() => frame.current?.contentWindow?.location.reload()), []);
+  useEffect(() => {
+    forgetTheme();
+    setReady(true);
+    return onSettled(() => {
+      forgetTheme();
+      frame.current?.contentWindow?.location.reload();
+    });
+  }, []);
 
   useEffect(() => {
     if (!onClose) return;
@@ -55,7 +71,7 @@ export function PreviewPane({ onClose }: { onClose?: () => void }) {
         ref={frame}
         className="adm-preview-frame"
         title="Site preview"
-        src={src}
+        src={ready ? src : undefined}
         sandbox="allow-scripts allow-same-origin allow-downloads"
       />
     </>

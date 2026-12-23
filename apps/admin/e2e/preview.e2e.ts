@@ -288,6 +288,34 @@ test("the Design screen has the preview beside its card", async ({ page }) => {
   expect(Math.round((heading?.y ?? 0) - (card?.y ?? 0))).toBe(21);
 });
 
+test("a choice on the Design screen is drawn beside it, also after the site's own switch was used", async ({
+  page,
+}) => {
+  await page.goto("/design");
+  const root = site(page).locator("html");
+  const colour = () =>
+    menu(page)
+      .getByRole("link", { name: "Home", exact: true })
+      .evaluate((link) => getComputedStyle(link).color);
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  const before = await colour();
+  await page.getByRole("radio", { name: "Moss" }).check();
+  await expect.poll(colour).toBe("rgb(169, 193, 129)");
+  expect(before).not.toBe("rgb(169, 193, 129)");
+
+  await site(page).getByRole("button", { name: "Dark mode" }).click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await visit(page, "Shelf");
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+
+  await site(page).getByRole("button", { name: "Dark mode" }).click();
+  await site(page).getByRole("button", { name: "Dark mode" }).click();
+  await page.getByRole("button", { name: "Light" }).click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+});
+
 test.describe("from outside", () => {
   test("an address without the key is refused", async ({ browser }) => {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
