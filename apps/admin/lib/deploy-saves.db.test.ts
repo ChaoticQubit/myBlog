@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeAll, connect } from "@myblog/db/client";
 import { samplePdf } from "../../../fixtures/resume-pdf.ts";
+import { readAbout } from "./about.ts";
 import { createDeployer, type NotifyResult } from "./deploy.ts";
-import { linksToken, readContactLinks } from "./profile.ts";
 import type { Resolved } from "./target.ts";
 
 const required = process.env.REQUIRE_DB === "1";
@@ -27,11 +27,10 @@ if (skipReason !== "" && required) throw new Error(`deploy-saves.db.test.ts: ${s
 if (skipReason !== "") console.warn(`deploy-saves.db.test.ts skipped: ${skipReason}`);
 
 const shelfRoute = await import("../app/shelf/save/route.ts");
-const profileRoute = await import("../app/profile/save/route.ts");
+const aboutRoute = await import("../app/about/save/route.ts");
 const resumeRoute = await import("../app/resume/save/route.ts");
 const unfinishedRoute = await import("../app/unfinished/save/route.ts");
 const personaRoute = await import("../app/persona/save/route.ts");
-const { fileToken, profilePath } = await import("./profile.ts");
 
 type Slot = { __adminDeployer?: { notify: (resolved: Resolved) => NotifyResult } };
 const saved = { ...process.env };
@@ -105,30 +104,6 @@ function shelfSave(title: string): Request {
   });
 }
 
-const profileFields = (target: string, links: boolean, seen: string) => ({
-  displayedTarget: target,
-  token: fileToken(profilePath(dir)),
-  name: "Sample Person",
-  shortBio: "Short.",
-  longBio: "",
-  body: "Body text.\n",
-  handleLabel: ["", "", ""],
-  handleUrl: ["", "", ""],
-  ...(links
-    ? {
-        linksToken: seen,
-        contactKind: ["web"],
-        contactLabel: ["Site"],
-        contactUrl: ["https://example.test/"],
-        contactPublic: ["0"],
-      }
-    : {}),
-});
-
-async function seenLinks(): Promise<string> {
-  return linksToken(await readContactLinks(connect("owner_admin")));
-}
-
 async function uploadedId(): Promise<number> {
   const data = new FormData();
   data.set("displayedTarget", "local");
@@ -147,7 +122,7 @@ async function uploadedId(): Promise<number> {
     }),
   );
   const response = await resumeRoute.POST(request);
-  expect(response.headers.get("location")).toContain("status=uploaded");
+  expect(await response.json()).toMatchObject({ ok: true });
   const rows = await connect("owner_admin").sql`select max(id)::int as id from resume_pdfs`;
   return Number(rows[0]?.id);
 }
@@ -208,10 +183,19 @@ describe.skipIf(skipReason !== "")("no save calls the deploy hook or leaves the 
   });
 
   test("a local profile save never reaches the hook", async () => {
-    const response = await profileRoute.POST(
-      formRequest("/profile/save", profileFields("local", true, await seenLinks())),
+    const { who } = await readAbout();
+    const response = await aboutRoute.POST(
+      new Request(`http://${HOST}/about/save`, {
+        method: "POST",
+        headers: { host: HOST, origin: `http://${HOST}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          save: crypto.randomUUID(),
+          version: who.version,
+          value: { part: "who", name: "Sample Person", shortBio: "Short." },
+        }),
+      }),
     );
-    expect(response.status).toBe(303);
+    expect(await response.json()).toMatchObject({ status: "saved" });
     await settle();
     expect(posts.length).toBe(0);
   });
@@ -219,7 +203,7 @@ describe.skipIf(skipReason !== "")("no save calls the deploy hook or leaves the 
   test("a local résumé activation never reaches the hook", async () => {
     const id = await uploadedId();
     const response = await resumeIntent("local", "activate", id);
-    expect(response.headers.get("location")).toContain("status=activated");
+    expect(await response.json()).toMatchObject({ ok: true });
     await settle();
     expect(posts.length).toBe(0);
   });

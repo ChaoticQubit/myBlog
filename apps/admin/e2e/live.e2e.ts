@@ -57,7 +57,7 @@ async function keepOwnPicked(drawer: Locator, leftOut: string[] = []): Promise<v
   for (const row of await drawer.locator(".adm-boxed").locator("li").all()) {
     const text = await row.innerText();
     const mine = text.includes(PREFIX) && !text.includes("Removed") && !text.includes("private");
-    const needed = first && /Profile|Site settings/.test(text);
+    const needed = first && /About you|Site settings/.test(text);
     if ((mine || needed) && !leftOut.some((title) => text.includes(title))) continue;
     await row.getByRole("checkbox").uncheck();
   }
