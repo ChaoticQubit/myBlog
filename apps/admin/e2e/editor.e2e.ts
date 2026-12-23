@@ -75,7 +75,7 @@ test("Code marks words, Heading and Quote change the block and change it back", 
 test("Tab goes from the title through the tools into the text", async ({ page, browserName }) => {
   test.skip(browserName === "webkit", "Safari leaves buttons out of Tab unless asked");
   await open(page);
-  await page.getByRole("textbox", { name: "Title" }).focus();
+  await page.getByRole("textbox", { name: "Title", exact: true }).focus();
   await page.keyboard.press("Tab");
   await expect(tool(page, "Bold")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -84,7 +84,7 @@ test("Tab goes from the title through the tools into the text", async ({ page, b
 
 test("Enter in the title moves into the text", async ({ page }) => {
   await open(page);
-  await page.getByRole("textbox", { name: "Title" }).focus();
+  await page.getByRole("textbox", { name: "Title", exact: true }).focus();
   await page.keyboard.press("End");
   await page.keyboard.type(" again");
   await page.keyboard.press("Enter");

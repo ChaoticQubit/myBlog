@@ -94,10 +94,24 @@ const long = (paragraphs: number) => () => {
   );
 };
 
+const twice = () =>
+  doc(
+    [
+      paragraph("one", [
+        { type: "text", text: "Cited here" },
+        { type: "note", noteId: "n-one" },
+        { type: "text", text: " and here" },
+        { type: "note", noteId: "n-one" },
+      ]),
+    ],
+    [["n-one", words("Old words.")]],
+  );
+
 export const SAMPLES: Readonly<Record<string, () => Sample>> = {
   mock,
   full,
   bare,
+  twice,
   line: () => doc([paragraph("one", words("One line."))]),
   empty: () => doc([]),
   normal: long(12),

@@ -131,7 +131,7 @@ function VideoPanel({ editor, context, onDone }: DockProps) {
           onChange={(event) => setAddress(event.target.value)}
         />
         <TextField
-          label="Title"
+          label="Video title"
           value={title}
           problem={problems.title}
           onChange={(event) => setTitle(event.target.value)}

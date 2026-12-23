@@ -52,8 +52,9 @@ export function identify(tr: Transaction): Transaction {
     if (node.type.name === "note") {
       const attrs = node.attrs as NoteAttrs;
       const next = claim(attrs, notes);
-      if (JSON.stringify(next) !== JSON.stringify(attrs)) {
-        tr.setNodeMarkup(pos, undefined, next, node.marks);
+      if (next.noteId !== attrs.noteId) tr.setNodeAttribute(pos, "noteId", next.noteId);
+      if (JSON.stringify(next.content) !== JSON.stringify(attrs.content)) {
+        tr.setNodeAttribute(pos, "content", next.content);
       }
       return false;
     }

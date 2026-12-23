@@ -128,7 +128,7 @@ export function addNote(editor: Editor): void {
 
 /** Carries out a menu entry at the cursor. `open` asks the screen for what is still missing. */
 export function apply(editor: Editor, kind: BlockKind, open: (panel: Panel) => void): void {
-  editor.commands.focus(null, { scrollIntoView: false });
+  editor.view.focus();
   if (kind === "link" || kind === "video" || kind === "picture") {
     open(kind);
     return;

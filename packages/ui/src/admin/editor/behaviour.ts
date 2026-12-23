@@ -67,7 +67,11 @@ const emptyBlocks = new Plugin({
         if (node.childCount === 0 && node.type.name in EMPTIABLE) {
           const widget = (view: EditorView, at: () => number | undefined) =>
             emptyBlock(node, view, at);
-          found.push(Decoration.widget(pos + 1, widget, { stopEvent: () => true }));
+          const key = `empty-${node.type.name}`;
+          found.push(Decoration.widget(pos + 1, widget, { key, stopEvent: () => true }));
+        }
+        if (node.type.name === "tableHeader" && node.textContent === "") {
+          found.push(Decoration.node(pos, pos + node.nodeSize, { role: "cell" }));
         }
         return !node.isTextblock;
       });
