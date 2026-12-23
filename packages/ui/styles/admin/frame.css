@@ -444,6 +444,23 @@ body {
   align-items: center;
 }
 
+.admin .adm-save-words,
+.admin .adm-save-here p {
+  margin: 0;
+}
+
+.admin .adm-save-words[data-trouble] {
+  color: var(--adm-accent);
+}
+
+.admin .adm-save-here > * + * {
+  margin-block-start: var(--adm-space-2);
+}
+
+.admin .adm-save-here:not(:has(> :not(.adm-hidden))) {
+  position: absolute;
+}
+
 .admin .admin-main :where(h1:not(.adm-head h1, .adm-drawer h1)) {
   margin-block: var(--adm-space-3) var(--adm-space-2);
   font-family: var(--adm-font);
@@ -525,6 +542,10 @@ body {
     position: static;
     justify-content: flex-start;
     min-height: 0;
+  }
+
+  .admin .adm-save-words:not([data-trouble]) {
+    display: none;
   }
 
   .adm-top:has(.adm-actions:empty) {

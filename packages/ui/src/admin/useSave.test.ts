@@ -12,6 +12,7 @@ import {
   type Reply,
   type SaveRequest,
   type SaveState,
+  saveKind,
   saveMessage,
   saveStatus,
   saveStep,
@@ -483,4 +484,25 @@ describe("leavesPage", () => {
     expect(clean.seen.prevented).toBe(false);
     expect(asked).toBe(2);
   });
+});
+
+test("tells a wrong field, a lost connection and a refusal apart", () => {
+  const sent = send(edit(start(), "b"), "s1");
+  const lost = (state: SaveState<Doc>, retry: boolean) =>
+    saveStep(state, { type: "lost", id: "s1", retry, message: "no" });
+  const answered = (answer: Parameters<typeof saveStep<Doc, Doc>>[1] & { type: "answer" }) =>
+    saveKind(saveStep(sent, answer));
+  expect(saveKind(start())).toBe("saved");
+  expect(saveKind(sent)).toBe("saving");
+  expect(saveKind(lost(sent, true))).toBe("retrying");
+  expect(saveKind(lost(sent, false))).toBe("refused");
+  let state = sent;
+  for (const _ of RETRY_WAITS_MS) state = send(lost(state, true), "s1");
+  expect(saveKind(lost(state, true))).toBe("lost");
+  const invalid = { status: "invalid" as const, problems: [{ path: "text", reason: "no" }] };
+  expect(answered({ type: "answer", id: "s1", answer: invalid })).toBe("field");
+  expect(answered({ type: "answer", id: "s1", answer: { status: "not_found" } })).toBe("refused");
+  expect(answered({ type: "answer", id: "s1", answer: { status: "conflict", version: "2" } })).toBe(
+    "conflict",
+  );
 });

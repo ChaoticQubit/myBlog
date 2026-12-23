@@ -81,18 +81,29 @@ export async function readWaiting(
 }
 
 let waiting: number | null | undefined;
+let outdated = false;
 let following = false;
 const listeners = new Set<() => void>();
 
+function tellListeners(): void {
+  for (const listener of listeners) listener();
+}
+
 function publish(count: number | null): void {
   waiting = count;
-  for (const listener of listeners) listener();
+  outdated = false;
+  tellListeners();
 }
 
 function subscribe(listener: () => void): () => void {
   if (!following) {
     following = true;
-    onSettled(countReader({ read: () => readWaiting(), apply: publish }).ask);
+    const reader = countReader({ read: () => readWaiting(), apply: publish });
+    onSettled(() => {
+      outdated = true;
+      tellListeners();
+      reader.ask();
+    });
   }
   listeners.add(listener);
   return () => {
@@ -107,5 +118,14 @@ export function useWaiting(drawn: number | null): number | null {
     subscribe,
     () => (waiting === undefined ? drawn : waiting),
     () => drawn,
+  );
+}
+
+/** The count only while it is known to be current. */
+export function useKnownWaiting(): number | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => (outdated ? null : (waiting ?? null)),
+    () => null,
   );
 }
