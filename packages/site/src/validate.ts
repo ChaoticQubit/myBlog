@@ -15,7 +15,8 @@ function references(next: readonly Snapshot[], report: Report): void {
   for (const item of next) {
     for (const { path, assetId } of assetsOf(item)) {
       if (assets.has(assetId)) continue;
-      report(item, path, `uses image ${assetId}, which is not in this release. Add or replace it.`);
+      const why = "would not be on the site. Tick the changes to both, or use another image.";
+      report(item, path, `uses image ${assetId}, which ${why}`);
     }
     if (item.kind === "article" && item.data.state === "published") {
       for (const slug of item.data.projects.filter((slug) => !projects.has(slug))) {

@@ -122,7 +122,9 @@ describe("validateRelease", () => {
       "page/privacy body",
       "unfinished/u body",
     ]);
-    expect(problems[0]).toContain("uses image img, which is not in this release");
+    expect(problems[0]).toContain(
+      "uses image img, which would not be on the site. Tick the changes to both, or use another image.",
+    );
     const about: Snapshot = {
       kind: "profile",
       id: "profile",
