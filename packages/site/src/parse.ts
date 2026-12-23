@@ -142,6 +142,11 @@ const link = matching(
   "must be an http, https or mailto URL or a site path, without credentials",
 );
 
+const secureLink = matching(
+  (text) => clean(text, MAX_URL) && isSafeHref(text) && URL.parse(text)?.protocol === "https:",
+  "must be an https URL without credentials",
+);
+
 const slug = pattern(/^[a-z0-9]+(-[a-z0-9]+)*$/, 80, "must be a slug of at most 80 characters");
 const key = line(100);
 const noteKey = pattern(/^[a-z0-9]+(-[a-z0-9]+)*$/, 100, "must be a lowercase label");
@@ -234,7 +239,8 @@ function noteRefs(content: readonly Inline[]): string[] {
   });
 }
 
-function citedIn(doc: Doc): Set<string> {
+/** The keys of every note the text refers to. */
+export function citedIn(doc: Doc): Set<string> {
   const cited = new Set<string>();
   for (const visit of walk(doc.blocks)) {
     if (visit.kind !== "inline") continue;
@@ -420,6 +426,7 @@ const published = check(
 const withdrawn = check(object({ state: oneOf(["withdrawn"]), ...slugFields }), checkSlugs);
 
 const handle = object({ label: line(100), url: link });
+const profileHandle = object({ label: line(100), url: secureLink });
 const order = integer(0, MAX_ORDER);
 
 const READERS: { readonly [K in ItemKind]: Read<ItemData[K]> } = {
@@ -488,7 +495,7 @@ const READERS: { readonly [K in ItemKind]: Read<ItemData[K]> } = {
   ),
   resume_pdf: object({ blob: hash }),
   profile: object(
-    { name: line(100), handles: list(handle, MAX_LINKS), body: docValue },
+    { name: line(100), handles: list(profileHandle, MAX_LINKS), body: docValue },
     { shortBio: prose(300), longBio: prose(4_000) },
   ),
   contact: object({ kind: oneOf(CONTACT_KINDS), label: line(100), url: link, order }),

@@ -4,12 +4,9 @@ import { connect } from "@myblog/db/client";
 import { expect, type Page, test } from "@playwright/test";
 import sharp from "sharp";
 
-const POLICY =
-  "style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'";
-
 const broken: string[] = [];
 
-/** Gives a page the style policy the dashboard is about to have and notes every breach. */
+/** Notes every breach of the dashboard's own policy and every thrown error on a page. */
 export async function watch(page: Page): Promise<void> {
   await page.exposeFunction("breach", (what: string) => broken.push(what));
   await page.addInitScript(() => {
@@ -20,13 +17,6 @@ export async function watch(page: Page): Promise<void> {
     });
   });
   page.on("pageerror", (error) => broken.push(error.message));
-  await page.route("**/editor-sample**", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({
-      response,
-      headers: { ...response.headers(), "content-security-policy": POLICY },
-    });
-  });
 }
 
 /** Every page of a test is watched, and any breach or error on it fails the test. */
@@ -48,7 +38,7 @@ export const menu = (page: Page) => page.getByRole("listbox", { name: "Things to
 export async function open(page: Page, sample = "mock") {
   const answer = await page.goto(`/editor-sample?sample=${sample}`);
   expect(answer?.status()).toBe(200);
-  expect(answer?.headers()["content-security-policy"]).toContain("style-src 'self'");
+  expect(answer?.headers()["content-security-policy"]).toContain("default-src 'none'");
   await expect(text(page)).toBeVisible();
 }
 

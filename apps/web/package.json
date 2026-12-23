@@ -10,7 +10,6 @@
     "test:e2e": "playwright test && E2E_PROFILE=empty playwright test"
   },
   "dependencies": {
-    "@myblog/content": "workspace:*",
     "@myblog/db": "workspace:*",
     "@myblog/persona": "workspace:*",
     "@myblog/search": "workspace:*",

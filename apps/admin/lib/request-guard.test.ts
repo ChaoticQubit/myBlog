@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { hasDuplicateHost, judgeRequest, returnPath, SECURITY_HEADERS } from "./request-guard.ts";
+import {
+  contentSecurityPolicy,
+  createNonce,
+  hasDuplicateHost,
+  judgeRequest,
+  returnPath,
+  SECURITY_HEADERS,
+  securityHeaders,
+} from "./request-guard.ts";
 
 const ok = { allowed: true } as const;
 
@@ -48,6 +56,57 @@ describe("judgeRequest", () => {
     expect(judgeRequest("POST", "evil.example:4100", "http://evil.example:4100").allowed).toBe(
       false,
     );
+  });
+});
+
+const NONCE = "q83vASNFZ4mrze8BI0VniQ==";
+
+describe("contentSecurityPolicy", () => {
+  test("a production build gets exactly this policy", () => {
+    expect(contentSecurityPolicy(NONCE, false).split("; ")).toEqual([
+      "default-src 'none'",
+      `script-src 'self' 'nonce-${NONCE}'`,
+      "style-src 'self'",
+      "style-src-attr 'unsafe-inline'",
+      "img-src 'self'",
+      "font-src 'self'",
+      "connect-src 'self'",
+      "form-action 'self'",
+      "base-uri 'none'",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+    ]);
+  });
+
+  test("development alone adds eval and style elements", () => {
+    const policy = contentSecurityPolicy(NONCE, true).split("; ");
+    expect(policy).toContain(`script-src 'self' 'nonce-${NONCE}' 'unsafe-eval'`);
+    expect(policy).toContain("style-src 'self' 'unsafe-inline'");
+  });
+
+  test.each(["", "abc", "a b c d e f g h i j k l", `${NONCE}'; script-src *`, `${NONCE}\r\nx: 1`])(
+    "refuses a nonce that is not base64 of 16 bytes: %j",
+    (nonce) => {
+      expect(() => contentSecurityPolicy(nonce, false)).toThrow();
+    },
+  );
+
+  test("two nonces differ and each builds a policy", () => {
+    const [first, second] = [createNonce(), createNonce()];
+    expect(first).not.toBe(second);
+    expect(contentSecurityPolicy(first, false)).toContain(`'nonce-${first}'`);
+    expect(contentSecurityPolicy(second, false)).toContain(`'nonce-${second}'`);
+  });
+});
+
+describe("securityHeaders", () => {
+  test("keeps every fixed header beside the policy", () => {
+    expect(securityHeaders(NONCE, false)).toEqual({
+      ...SECURITY_HEADERS,
+      "Content-Security-Policy": contentSecurityPolicy(NONCE, false),
+    });
+    expect(SECURITY_HEADERS["X-Frame-Options"]).toBe("DENY");
+    expect(SECURITY_HEADERS["Cache-Control"]).toBe("no-store");
   });
 });
 
