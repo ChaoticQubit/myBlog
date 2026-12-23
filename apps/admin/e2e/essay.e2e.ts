@@ -196,6 +196,17 @@ test("from an empty list to a live essay, a new address and back to an edit", as
   );
 });
 
+test("words typed right after Enter in the title all land in the text", async ({ page }) => {
+  await page.goto("/writing");
+  await page.getByRole("button", { name: "New essay" }).click();
+  await expect(title(page)).toBeFocused();
+  await page.keyboard.type(`${PREFIX} quick`);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Every letter counts.");
+  await expect(text(page)).toHaveText("Every letter counts.");
+  await expect(title(page)).toHaveValue(`${PREFIX} quick`);
+});
+
 test("a save changes no id of a block or note that did not change", async ({ page }) => {
   const sample = SAMPLES.full?.();
   if (!sample) throw new Error("no sample");

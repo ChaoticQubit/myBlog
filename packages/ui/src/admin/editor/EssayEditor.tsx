@@ -284,6 +284,7 @@ export function EssayEditor({
             if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
             event.preventDefault();
             editor?.commands.focus("start");
+            editor?.view.focus();
           }}
         />
         <Toolbar
