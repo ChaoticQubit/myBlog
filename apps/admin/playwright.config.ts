@@ -35,7 +35,7 @@ export default defineConfig({
       name: "webkit",
       use: { browserName: "webkit" },
       testMatch:
-        "**/{cookie-scope,csp,live,picture-picker,pictures,projects-screen,settings,shelf}.e2e.ts",
+        "**/{cookie-scope,csp,editor,editor-blocks,editor-paste,editor-screen,live,picture-picker,pictures,projects-screen,settings,shelf}.e2e.ts",
     },
   ],
   use: {
@@ -74,6 +74,7 @@ export default defineConfig({
       ADMIN_GITHUB_API_BASE: `http://127.0.0.1:${GITHUB_PORT}`,
       ADMIN_DEPLOY_DEBOUNCE_MS: "400",
       GITHUB_LOGIN: "",
+      ADMIN_EDITOR_SAMPLE: "1",
     },
   },
 });
