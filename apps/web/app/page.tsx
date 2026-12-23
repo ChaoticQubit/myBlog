@@ -1,5 +1,6 @@
+import { UNRELEASED_HOME } from "@myblog/site/pages/unreleased";
 import { home } from "@myblog/site/pages/views";
-import { pageMetadata, show, UNRELEASED_HOME } from "../lib/view";
+import { pageMetadata, show } from "../lib/view";
 
 export const generateMetadata = () => pageMetadata("/");
 
