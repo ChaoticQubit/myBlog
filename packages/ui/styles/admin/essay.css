@@ -5,7 +5,7 @@
   gap: var(--adm-space-3);
   align-items: center;
   justify-content: space-between;
-  margin-block-end: var(--adm-space-4);
+  margin-block: var(--adm-space-4);
 }
 
 .admin .es-back {
