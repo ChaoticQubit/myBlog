@@ -35,15 +35,29 @@ const set = (sql: Sql, key: string, value: unknown) =>
 const features = (over: Partial<Features>) =>
   owner(({ sql }) => set(sql, SITE_KEYS.features, { ...DEFAULT_FEATURES, shelf: true, ...over }));
 
+/**
+ * Ships this spec's own entries and the site settings it sets, plus what a very first release
+ * cannot do without. Anything else that is waiting stays waiting.
+ */
 const publish = () =>
   owner(async (connection) => {
     const working = await readWorking(connection);
-    const changes = diff(working.snapshots, await readLive(connection), working.problems);
-    if (changes.length === 0) return;
-    const released = await release(connection, changes, null);
-    expect(released).toMatchObject({ ok: true });
+    const live = await readLive(connection);
+    const mine = diff(working.snapshots, live, working.problems).filter(
+      ({ kind, title }) =>
+        kind === "site" ||
+        kind === "resume_pdf" ||
+        (kind === "shelf" && title.startsWith(PREFIX)) ||
+        (kind === "profile" && live.every((item) => item.kind !== "profile")),
+    );
+    if (mine.length === 0) return;
+    expect(await release(connection, mine, null)).toMatchObject({ ok: true });
   });
 
+const KEYS = [SITE_KEYS.features, SITE_KEYS.identity, SITE_KEYS.design];
+type Row = { key: string; value: string; public: boolean };
+let settings: Row[] = [];
+let resume: number | undefined;
 let body = "";
 let asset = "";
 
@@ -64,6 +78,10 @@ test.beforeAll(async () => {
   asset = randomUUID();
   await owner(async ({ sql }) => {
     await clear(sql);
+    settings = await sql<Row[]>`
+      select key, value::text as value, public from settings where key in ${sql(KEYS)}`;
+    const [active] = await sql<{ id: number }[]>`select id from resume_pdfs where active`;
+    resume = active?.id;
     await set(sql, SITE_KEYS.identity, DEFAULT_SITE_IDENTITY);
     await set(sql, SITE_KEYS.design, DEFAULT_SITE_DESIGN);
     await sql`insert into profile (name, body)
@@ -94,8 +112,16 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await owner(({ sql }) => clear(sql));
-  await features({});
+  await owner(async ({ sql }) => {
+    await clear(sql);
+    if (resume !== undefined) await sql`update resume_pdfs set active = true where id = ${resume}`;
+    await sql`delete from settings where key in ${sql(KEYS)}`;
+    for (const row of settings) {
+      await sql`insert into settings (key, value, public)
+        values (${row.key}, ${row.value}::text::jsonb, ${row.public})`;
+    }
+  });
+  await publish();
 });
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Site preview" });
