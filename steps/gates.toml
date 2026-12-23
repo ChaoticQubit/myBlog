@@ -1,0 +1,6 @@
+name = "gates"
+kind = "command"
+runner = "host"
+run = "bun install --frozen-lockfile && (cd apps/web && bunx playwright install chromium) && bun run test:gates"
+timeout_s = 900
+outputs = ["results"]

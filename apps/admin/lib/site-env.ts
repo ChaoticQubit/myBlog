@@ -99,6 +99,7 @@ export const PROVIDED_BY_HOST: Readonly<Record<string, string>> = {
   NODE_ENV: "set by next",
   NEXT_ADAPTER_PATH: "set by the Vercel builder",
   MYBLOG_WITHDRAWN: "written into the bundle by next.config.ts",
+  MYBLOG_OFF: "written into the bundle by next.config.ts",
 };
 
 /** Read somewhere in the site's code, and never sent. */

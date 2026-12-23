@@ -8,8 +8,9 @@ import { CERTIFICATE_PATH, NEVER_SENT, PROVIDED_BY_HOST, SENT } from "./site-env
 
 const ROOT = join(import.meta.dir, "../../..");
 const BUILD_SCRIPTS = ["scripts/check-pins.ts", "scripts/scratch-db.ts"];
-const SKIPPED = new Set(["node_modules", ".next", ".site", "e2e", "public"]);
-const NOT_PART_OF_THE_SITE = /(\.test\.tsx?|playwright\.config\.ts|drizzle\.config\.ts|\.d\.ts)$/;
+const SKIPPED = new Set(["node_modules", ".next", ".site", "e2e", "gates", "public"]);
+const NOT_PART_OF_THE_SITE =
+  /(\.test\.tsx?|playwright(\.gates)?\.config\.ts|drizzle\.config\.ts|\.d\.ts)$/;
 const DYNAMIC: Readonly<Record<string, readonly string[]>> = {
   "packages/db/src/client.ts name": Object.values(ROLE_ENV),
   "apps/web/lib/chat-api.ts FAKE_CHAT_FLAG": [FAKE_CHAT_FLAG],
