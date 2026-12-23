@@ -3,7 +3,7 @@ import { template } from "@myblog/active-template";
 import type { PageData, PageName } from "@myblog/site/pages";
 import { metadata } from "@myblog/site/pages/discovery";
 import type { SiteIndex } from "@myblog/site/pages/site";
-import { unreleasedFrame } from "@myblog/site/pages/unreleased";
+import { UNRELEASED_HOME, unreleasedFrame } from "@myblog/site/pages/unreleased";
 import { frame, type Site } from "@myblog/site/pages/views";
 import { DEFAULT_SITE_DESIGN, DEFAULT_SITE_IDENTITY } from "@myblog/site/settings";
 import { LateTitle } from "@myblog/ui/LateTitle";
@@ -11,6 +11,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { indexSite, openSite } from "./site-data";
+
+export { UNRELEASED_HOME };
 
 /**
  * One page of the live release in the active template, or a 404 when `build` has nothing.
