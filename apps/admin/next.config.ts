@@ -4,13 +4,13 @@ import { assertNotHosted } from "./lib/guard.ts";
 assertNotHosted();
 
 /**
- * The proxy keeps only the first 10 MB of a request body unless it is told otherwise,
- * and a picture may be 25 MB, so its limit sits just above that.
+ * The proxy keeps only the first 10 MB of a request body unless it is told otherwise. An essay
+ * save may be 32 MB and a picture 25 MB, so its limit sits just above the larger one.
  */
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  experimental: { proxyClientMaxBodySize: "26mb" },
+  experimental: { proxyClientMaxBodySize: "33mb" },
   transpilePackages: [
     "@myblog/ui",
     "@myblog/db",

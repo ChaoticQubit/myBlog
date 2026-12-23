@@ -234,7 +234,8 @@ function noteRefs(content: readonly Inline[]): string[] {
   });
 }
 
-function citedIn(doc: Doc): Set<string> {
+/** The keys of every note the text refers to. */
+export function citedIn(doc: Doc): Set<string> {
   const cited = new Set<string>();
   for (const visit of walk(doc.blocks)) {
     if (visit.kind !== "inline") continue;

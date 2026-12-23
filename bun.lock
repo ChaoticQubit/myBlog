@@ -23,6 +23,7 @@
     "apps/admin": {
       "name": "@myblog/admin",
       "dependencies": {
+        "@myblog/blocks": "workspace:*",
         "@myblog/content": "workspace:*",
         "@myblog/db": "workspace:*",
         "@myblog/persona": "workspace:*",
