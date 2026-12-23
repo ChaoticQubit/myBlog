@@ -48,6 +48,29 @@ test.describe("the frame stays across pages", () => {
     expect(await header?.evaluate((node) => node.isConnected)).toBe(true);
   });
 
+  test("moving between pages shifts nothing that stays", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "only Chromium reports layout shifts");
+    await page.addInitScript(() => {
+      const shifts: number[] = [];
+      Object.assign(window, { shifts });
+      new PerformanceObserver((list) => {
+        shifts.push(...list.getEntries().map((entry) => entry.startTime));
+      }).observe({ type: "layout-shift", buffered: true });
+    });
+    await page.goto("/", { waitUntil: "networkidle" });
+    for (const [name, url] of [
+      ["Writing", /\/writing$/],
+      ["Projects", /\/projects$/],
+      ["Home", /\/$/],
+    ] as const) {
+      await follow(page, name, url);
+      await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
+    }
+    expect(await page.evaluate(() => (window as unknown as { shifts: number[] }).shifts)).toEqual(
+      [],
+    );
+  });
+
   test("Tab goes on to the next menu link after one is followed", async ({ page }) => {
     await page.goto("/");
     await item(page, "Writing").focus();
