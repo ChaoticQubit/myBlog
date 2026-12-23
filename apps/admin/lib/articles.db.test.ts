@@ -526,6 +526,56 @@ describe.skipIf(skipReason !== "")("essays in the database", () => {
     expect(await dump()).toEqual(before);
   });
 
+  test("too many notes, or input of the wrong shape, is one named problem", async () => {
+    const { id, version } = await made();
+    const before = await dump();
+    const many = Array.from({ length: 51 }, (_, n) => `n${n}`);
+    const cited = await save(id, version, essay({}, docOf(para("p", "x", ...many))));
+    expect(cited.problems?.map(({ path }) => path)).toEqual(["notes"]);
+    const good = essay();
+    const shapes: [unknown, unknown, string][] = [
+      [null, new Map(), "fields"],
+      ["essay", new Map(), "fields"],
+      [good.fields, {}, "notes"],
+    ];
+    for (const [fields, notes, path] of shapes) {
+      const answer = await post(
+        (tx, _, seen) => saveArticle(tx, { id, doc: good.doc, fields, notes } as EssayInput, seen),
+        null,
+        version,
+      );
+      expect([answer.status, answer.problems?.map((problem) => problem.path)]).toEqual([
+        "invalid",
+        [path],
+      ]);
+    }
+    expect(await dump()).toEqual(before);
+  });
+
+  test("the largest request the parser accepts is refused with a path", async () => {
+    const { id, version } = await made();
+    const before = await dump();
+    const long = (prefix: string, n: number) => `${prefix}${n}`.padEnd(100, "x");
+    const key = long("n", 0);
+    const images = Array.from({ length: 4_999 }, (_, n) => ({
+      id: long("i", n),
+      type: "image",
+      assetId: long("a", n),
+      alt: "",
+      size: "text",
+    }));
+    const content = Array(200_000 - 10).fill({ type: "note", noteId: key });
+    const doc = docOf({ id: "p", type: "paragraph", content }, ...images);
+    const started = performance.now();
+    const answer = await save(id, version, essay({}, doc, new Map([[key, words("x")]])));
+    console.log(`worst case refused in ${Math.round(performance.now() - started)} ms`);
+    expect([answer.status, answer.problems?.map(({ path }) => path)]).toEqual([
+      "invalid",
+      ["body"],
+    ]);
+    expect(await dump()).toEqual(before);
+  }, 60_000);
+
   test("a text too large to store is refused with a path", async () => {
     const { id, version } = await made();
     const before = await dump();
@@ -577,7 +627,7 @@ describe.skipIf(skipReason !== "")("essays in the database", () => {
       values (${id}, 'stray', 'text', ${JSON.stringify(words("x"))}::text::jsonb)`;
     const found = await listed(id);
     expect(found?.state).toBe("unreadable");
-    expect(found?.reason).toContain("never cited");
+    expect(found?.reason).toBe("The note stray is never cited in the body.");
   });
 
   test("any valid document with notes is saved and read back equal", async () => {

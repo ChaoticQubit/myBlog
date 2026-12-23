@@ -14,6 +14,7 @@ import { type Database, withDatabase } from "./database.ts";
 
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 export const MAX_NOTE_BYTES = 100_000;
+const MAX_NOTES = 50;
 const MAX_PREVIOUS = 50;
 
 /**
@@ -235,6 +236,13 @@ const blanked = <T>(group: T): T =>
 function check({ fields, doc, notes }: EssayInput, rich: ReadonlySet<string>): Checked {
   const problems: Problem[] = [];
   const report = (path: string, reason: string) => problems.push({ path, reason });
+  if (typeof fields !== "object" || fields === null) {
+    report("fields", "The essay's details could not be read. Reload the page and try again.");
+  }
+  if (!(notes instanceof Map)) {
+    report("notes", "The notes could not be read. Reload the page and try again.");
+  }
+  if (problems.length > 0) return { ok: false, problems };
   const { state } = fields;
   if (state !== "draft" && state !== "ready") report("state", "Choose draft or ready.");
   const publishedOn = blank(fields.publishedOn);
@@ -250,7 +258,12 @@ function check({ fields, doc, notes }: EssayInput, rich: ReadonlySet<string>): C
   const write: [string, readonly Inline[]][] = [];
   const candidates: unknown[] = [];
   const parsedDoc = parseDoc(doc);
-  for (const key of parsedDoc.ok ? [...citedIn(parsedDoc.doc)].sort() : []) {
+  const cited = parsedDoc.ok ? [...citedIn(parsedDoc.doc)].sort() : [];
+  if (cited.length > MAX_NOTES) {
+    report("notes", `The text cites more than ${MAX_NOTES} notes. Remove some.`);
+    return { ok: false, problems };
+  }
+  for (const key of cited) {
     const content = notes.get(key);
     if (content === undefined && !rich.has(key)) {
       report(`notes.${key}`, `The note ${key} is cited in the text but has no words.`);
@@ -467,13 +480,18 @@ async function essayStates(connection: Connection): Promise<(id: string) => Wher
       }
     });
     const stateOf = itemStates("article", snapshots, live, problems);
+    const keys = await connection.sql<{ id: string; key: string }[]>`
+      select article_id::text as id, key from article_notes order by key collate "C"`;
     return (id) => {
       if (unread.has(id)) return { state: "unknown" };
       const state = stateOf(id);
       if (state !== "unreadable") return { state };
       const reason = problems
         .filter((problem) => problem.kind === "article" && problem.id === id)
-        .map((problem) => problemOf(problem.path, problem.reason, []).reason)
+        .map((problem) => {
+          const own = keys.filter((note) => note.id === id).map((note) => note.key);
+          return problemOf(problem.path, problem.reason, own).reason;
+        })
         .join(" ");
       return { state, reason };
     };
