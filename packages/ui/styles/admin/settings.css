@@ -375,18 +375,22 @@
   max-width: 47.5rem;
 }
 
-.admin .adm-steps {
+.admin .adm-jobs {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.admin .adm-steps li {
+.admin .adm-jobs li {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--a-line);
+  gap: var(--adm-space-3);
+  padding: var(--adm-space-2) 0;
+  border-bottom: 1px solid var(--adm-line);
+}
+
+.admin .adm-jobs li[data-state="failed"] span:last-child {
+  color: var(--adm-warn);
 }
 
 .admin .adm-folded summary {
@@ -397,4 +401,8 @@
 
 .admin .adm-folded ul {
   margin-block-start: var(--adm-space-2);
+}
+
+.admin .adm-jobs li span:last-child {
+  flex: none;
 }

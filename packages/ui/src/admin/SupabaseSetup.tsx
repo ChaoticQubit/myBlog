@@ -187,7 +187,7 @@ export function SupabaseDrawer({
       </p>
       {view.copy ? <p className="adm-note">{copied(view)}</p> : null}
       {job && job.steps.length > 0 ? (
-        <ol className="adm-steps" aria-label="Steps">
+        <ol className="adm-jobs" aria-label="Steps">
           {job.steps.map((step) => (
             <li key={step.title} data-state={step.state}>
               <span>{step.title}</span>
