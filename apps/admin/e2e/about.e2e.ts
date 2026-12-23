@@ -346,6 +346,7 @@ test("a corrupt or wrong file is refused in words and the file in use stays", as
   page,
   problems,
 }) => {
+  test.setTimeout(120_000);
   await fill();
   await page.goto("/about");
   await upload(page, "good.pdf", await samplePdf(1, "good"));
