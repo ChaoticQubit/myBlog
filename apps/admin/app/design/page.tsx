@@ -1,7 +1,7 @@
 import "@myblog/ui/styles/admin/settings.css";
 import { TEMPLATES } from "@myblog/templates/registry";
 import { PageHead } from "@myblog/ui/admin/parts";
-import { BrokenSettings, DesignForm, SaveSlot } from "@myblog/ui/admin/SettingsScreens";
+import { BrokenSettings, DesignForm } from "@myblog/ui/admin/SettingsScreens";
 import { designChoices, readStoredSite } from "../../lib/settings.ts";
 import { PageFrame } from "../page-frame.tsx";
 
@@ -24,7 +24,7 @@ async function Choices() {
 
 export default function DesignPage() {
   return (
-    <PageFrame actions={<SaveSlot />}>
+    <PageFrame>
       <PageHead title="Design" note="Your content stays the same whichever template you pick." />
       <Choices />
     </PageFrame>

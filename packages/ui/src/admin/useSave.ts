@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { invariant } from "../lib/invariant";
+import { changeSettled } from "./liveCount";
+import { follow, pageSaves, type SaveKind } from "./saveStore";
 
 export type Problem = { readonly path: string; readonly reason: string };
 export type SaveRequest<T> = { save: string; version: string | null; value: T };
@@ -26,7 +28,7 @@ export type SaveState<T> = {
   readonly inFlight: boolean;
   readonly retries: number;
   readonly requested: boolean;
-  readonly failure: { message: string; final: boolean } | null;
+  readonly failure: { message: string; final: boolean; cause: Cause } | null;
   readonly conflict: string | null;
   readonly problems: readonly Problem[];
 };
@@ -65,7 +67,9 @@ export function initialState<T>(value: T, version: string | null): SaveState<T> 
 
 const dirty = <T>(state: SaveState<T>): boolean => state.revision > state.stored;
 
-const failed = (message: string, final = false) => ({ message, final });
+type Cause = "field" | "lost" | "refused";
+
+const failed = (cause: Cause, message: string, final = false) => ({ message, final, cause });
 
 function answered<T, V>(
   state: SaveState<T>,
@@ -92,17 +96,20 @@ function answered<T, V>(
         failure:
           state.revision > sent
             ? null
-            : failed(general?.reason ?? "Not saved. Fix the marked fields."),
+            : failed("field", general?.reason ?? "Not saved. Fix the marked fields."),
       };
     }
     case "conflict":
       return { ...settled, conflict: answer.version, requested: false };
     case "not_found":
-      return { ...settled, failure: failed("Not saved. This no longer exists.", true) };
+      return { ...settled, failure: failed("refused", "Not saved. This no longer exists.", true) };
     case "unexpected":
       return {
         ...settled,
-        failure: failed(`Something went wrong and this was not saved. Reference: ${answer.id}`),
+        failure: failed(
+          "refused",
+          `Something went wrong and this was not saved. Reference: ${answer.id}`,
+        ),
       };
   }
 }
@@ -145,7 +152,7 @@ export function saveStep<T, V = T>(
         inFlight: false,
         retries,
         requested: false,
-        failure: gaveUp ? failed(event.message) : null,
+        failure: gaveUp ? failed(event.retry ? "lost" : "refused", event.message) : null,
       };
     }
     case "overwrite": {
@@ -171,6 +178,13 @@ export function saveStatus<T>(state: SaveState<T>): Status {
   if (state.failure) return "failed";
   if (state.pending) return "saving";
   return dirty(state) ? "unsaved" : "saved";
+}
+
+export function saveKind<T>(state: SaveState<T>): SaveKind {
+  const status = saveStatus(state);
+  if (status === "saving") return state.retries > 0 ? "retrying" : "saving";
+  if (status === "failed") return state.failure?.cause ?? "refused";
+  return status;
 }
 
 export function saveMessage<T>(state: SaveState<T>): string {
@@ -270,10 +284,12 @@ function isAnswer<V>(body: unknown): body is SaveAnswer<V> {
   }
 }
 
+let savers = 0;
+
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export function postSave<T, V = T>(url: string, send: Fetch = (u, init) => fetch(u, init)) {
-  return async (request: SaveRequest<T>): Promise<Reply<V>> => {
+  const post = async (request: SaveRequest<T>): Promise<Reply<V>> => {
     let response: Response;
     try {
       response = await send(url, {
@@ -300,6 +316,7 @@ export function postSave<T, V = T>(url: string, send: Fetch = (u, init) => fetch
           : "The dashboard gave an answer that could not be read. Try saving again.",
     };
   };
+  return (request: SaveRequest<T>): Promise<Reply<V>> => post(request).finally(changeSettled);
 }
 
 export function leavesPage(event: MouseEvent): boolean {
@@ -357,6 +374,11 @@ export function useSave<T, V = T>({
     createSaver<T, V>({ value, version, adopt, post: postSave<T, V>(url) }),
   );
   const state = useSyncExternalStore(saver.subscribe, saver.get, saver.get);
+  const [key] = useState(() => {
+    savers += 1;
+    return `save-${savers}`;
+  });
+  const following = useRef<ReturnType<typeof follow>>(null);
 
   useEffect(() => {
     const { beforeUnload, click } = leaveGuard(
@@ -365,12 +387,15 @@ export function useSave<T, V = T>({
     );
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", click, true);
+    const followed = follow(pageSaves, key, saver, saveKind);
+    following.current = followed;
     return () => {
       window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("click", click, true);
       saver.save();
+      followed.release();
     };
-  }, [saver]);
+  }, [saver, key]);
 
   const problems = new Map<string, string>();
   for (const { path, reason } of state.problems) {
@@ -386,6 +411,7 @@ export function useSave<T, V = T>({
     edit: saver.edit,
     save: saver.save,
     overwrite: saver.overwrite,
+    forget: () => following.current?.forget(),
     reload: () => {
       saver.discard();
       window.location.reload();

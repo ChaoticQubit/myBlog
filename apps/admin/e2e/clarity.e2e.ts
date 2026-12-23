@@ -137,11 +137,11 @@ test.describe("after a save", () => {
     await page.getByRole("button", { name: "Add to shelf" }).click();
     const drawer = page.getByRole("dialog");
     await drawer.getByLabel("Title", { exact: true }).fill(`${PREFIX} notice book`);
-    await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
+    await expect(drawer.getByRole("status")).toHaveText("All edits saved", { timeout: 10_000 });
     await expect(drawer).toContainText("Visitors cannot see this.");
     await drawer.getByRole("switch", { name: "Show to visitors" }).click();
     await expect(drawer).toContainText("Visitors see this after the next Make it live.");
-    await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
+    await expect(drawer.getByRole("status")).toHaveText("All edits saved", { timeout: 10_000 });
   });
 
   test("the profile says the file was saved and how to publish it", async ({ page }) => {

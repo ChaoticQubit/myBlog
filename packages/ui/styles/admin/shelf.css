@@ -67,11 +67,10 @@
   flex-direction: column;
 }
 
-.admin .adm-shelf-save > div {
+.admin .adm-shelf-end .adm-notice-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 8px;
 }
 
 .admin .adm-shelf-remove {

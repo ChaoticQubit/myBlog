@@ -137,6 +137,14 @@ async function open(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Sync now" })).toBeEnabled();
 }
 
+const words = (page: Page) => page.locator(".adm-save-words");
+const barHeard = (page: Page) => page.locator(".adm-save [role=status]");
+const SAVED = /^(All edits saved|Everything is live)$/;
+const waitingShown = async (page: Page) => {
+  const number = page.locator('.adm-actions a[href="/live"] b');
+  return (await number.count()) === 0 ? 0 : Number(await number.innerText());
+};
+
 async function sound(page: Page, label: string): Promise<void> {
   const found = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   expect(
@@ -161,6 +169,7 @@ async function everywhere(page: Page, label: string): Promise<void> {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(300);
+      await page.waitForFunction(() => document.getAnimations().length === 0);
       await sound(page, `${label} ${width} ${colorScheme}`);
     }
   }
@@ -253,8 +262,8 @@ test("the drawer opens by keyboard, saves by itself and gives focus back", async
   await everywhere(page, "drawer");
   const title = own("Trail map");
   await drawer.getByLabel("Title").fill(title);
-  await expect(drawer.getByRole("status")).toHaveText("Unsaved changes");
-  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await expect(words(page)).toHaveText("Unsaved changes");
+  await expect(drawer.getByRole("status")).toHaveText("All edits saved");
   await drawer.getByRole("button", { name: "Add a link" }).click();
   await drawer.getByLabel("Link 1 name").fill("Docs");
   await drawer.getByLabel("Link 1 address").fill("http://example.com");
@@ -263,7 +272,7 @@ test("the drawer opens by keyboard, saves by itself and gives focus back", async
   await drawer.getByLabel("Link 1 address").fill("https://example.com/docs");
   await drawer.getByRole("switch", { name: "Featured on the home page" }).click();
   await drawer.getByLabel("Status").selectOption("maintained");
-  await expect(drawer.getByRole("status")).toHaveText("Saved");
+  await expect(drawer.getByRole("status")).toHaveText("All edits saved");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const renamed = card(page, title);
@@ -296,21 +305,20 @@ test("two tabs that edit one project get a conflict, then reload or overwrite", 
     await tab.getByRole("dialog").getByLabel("Title").fill(title);
   };
   await edit(page, `${QUEUE} from the first tab`);
-  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("Saved");
+  await expect(page.getByRole("dialog").getByRole("status")).toHaveText("All edits saved");
   await edit(other, `${QUEUE} from the second tab`);
-  await expect(other.getByRole("dialog").getByRole("status")).toContainText(
-    "changed somewhere else",
-  );
+  await expect(other.getByRole("dialog")).toContainText("changed somewhere else");
+  await expect(words(other)).toHaveText("Not saved. Changed elsewhere.");
   await everywhere(other, "conflict");
   await other.getByRole("button", { name: "Done" }).click();
   await expect(other.getByText("Changes to the details are not saved.")).toBeVisible();
+  await expect(words(other)).toHaveText("Not saved. Changed elsewhere.");
   await opener(other).locator(".adm-project-open").click();
   await other.getByRole("button", { name: "Overwrite with mine" }).click();
-  await expect(other.getByRole("dialog").getByRole("status")).toHaveText("Saved");
+  await expect(other.getByRole("dialog").getByRole("status")).toHaveText("All edits saved");
   await edit(page, `${QUEUE} stale again`);
-  await expect(page.getByRole("dialog").getByRole("status")).toContainText(
-    "changed somewhere else",
-  );
+  await expect(page.getByRole("dialog")).toContainText("changed somewhere else");
+  await expect(words(page)).toHaveText("Not saved. Changed elsewhere.");
   page.once("dialog", (question) => void question.accept());
   await page.getByRole("button", { name: "Reload that version" }).click();
   await expect(opener(page).locator("h2")).toHaveText(`${QUEUE} from the second tab`);
@@ -324,11 +332,88 @@ test("a lost connection says so, puts the switch back and can be tried again", a
   await toggle.click();
   await expect(card(page, MARGIN).getByRole("alert")).toContainText("may not be saved");
   await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(words(page)).toHaveText("Not saved. Connection lost.");
+  await expect(barHeard(page)).toHaveText("");
   await everywhere(page, "lost");
   await page.unroute("**/projects/save/show");
   await card(page, MARGIN).getByRole("button", { name: "Try again" }).click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(card(page, MARGIN).getByRole("alert")).toHaveCount(0);
+  await expect(words(page)).toHaveText(SAVED);
+  await expect(barHeard(page)).toHaveText("All edits saved");
+});
+
+test("a refused switch says the same thing on its card as the top bar", async ({ page }) => {
+  await seed();
+  await open(page);
+  await page.route("**/projects/save/show", (route) => route.fulfill({ status: 403, body: "" }));
+  await page.getByRole("switch", { name: `Show ${MARGIN}` }).click();
+  await expect(card(page, MARGIN).getByRole("alert")).toContainText(
+    "The dashboard refused this save. Open it again from its start link.",
+  );
+  await expect(words(page)).toHaveText("Not saved. The dashboard refused it.");
+});
+
+for (const width of [390, 768, 1440]) {
+  test(`Done is fully in view in a drawer with a failed save at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width < 800 ? 844 : 900 });
+    await seed();
+    await open(page);
+    await page.route("**/projects/save/details", (route) => route.abort());
+    await page.locator(".adm-project-open").first().click();
+    const drawer = page.getByRole("dialog");
+    const done = drawer.getByRole("button", { name: "Done" });
+    await drawer.getByLabel("Summary").fill("A change that cannot be sent.");
+    await expect(drawer.locator(".adm-save-here p:not(.adm-hidden)")).toBeVisible();
+    await expect(done).toBeInViewport({ ratio: 1 });
+    await page.route("**/projects/save/details", (route) =>
+      route.fulfill({ status: 403, body: "" }),
+    );
+    await expect(drawer.getByRole("button", { name: "Discard mine and reload" })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(done).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test("two saves are one state, and a failed switch outlasts a good move", async ({ page }) => {
+  await seed();
+  await open(page);
+  const releases: (() => void)[] = [];
+  await page.route("**/projects/save/show", (route) => route.abort());
+  await page.route("**/projects/save/move", async (route) => {
+    await new Promise<void>((release) => releases.push(release));
+    await route.continue();
+  });
+  await expect(words(page)).toHaveText(SAVED);
+  await card(page, TRAIL).getByRole("button", { name: "Later" }).click();
+  await expect(words(page)).toHaveText("Saving");
+  await page.getByRole("switch", { name: `Show ${TRAIL}` }).click();
+  await expect.poll(() => releases.length).toBe(1);
+  releases[0]?.();
+  await expect(card(page, TRAIL).getByRole("alert")).toContainText("may not be saved");
+  await expect(words(page)).toHaveText("Not saved. Connection lost.");
+  const moved = page.waitForResponse((each) => each.url().endsWith("/projects/save/move"));
+  await card(page, TRAIL).getByRole("button", { name: "Earlier" }).click();
+  await expect.poll(() => releases.length).toBe(2);
+  releases[1]?.();
+  expect((await moved).status()).toBe(200);
+  await expect(card(page, TRAIL).getByRole("alert")).toContainText("may not be saved");
+  await expect(words(page)).toHaveText("Not saved. Connection lost.");
+});
+
+test("the number follows a switch without a reload, and focus stays", async ({ page }) => {
+  await seed();
+  await open(page);
+  const before = await waitingShown(page);
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+  const toggle = page.getByRole("switch", { name: `Show ${MARGIN}` });
+  await toggle.click();
+  await expect.poll(() => waitingShown(page)).not.toBe(before);
+  await expect(toggle).toBeFocused();
+  const review = await (await page.request.get("/live/review")).json();
+  expect(await waitingShown(page)).toBe(review.review.changes.length);
+  expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
 });
 
 test("a second press before the first answer still ends at what the server holds", async ({

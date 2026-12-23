@@ -1,7 +1,7 @@
 import "@myblog/ui/styles/admin/settings.css";
 import { ConnectionsPanel } from "@myblog/ui/admin/ConnectionsScreen";
 import { PageHead, TabLinks } from "@myblog/ui/admin/parts";
-import { BrokenSettings, FeaturesForm, SaveSlot, SiteForm } from "@myblog/ui/admin/SettingsScreens";
+import { BrokenSettings, FeaturesForm, SiteForm } from "@myblog/ui/admin/SettingsScreens";
 import { notFound } from "next/navigation";
 import { readConnections } from "../../../lib/connections.ts";
 import { readFeatureRows, readStoredSite, SETTINGS_TABS } from "../../../lib/settings.ts";
@@ -57,7 +57,7 @@ export default async function Settings({ params }: { params: Promise<{ tab?: str
   if (!current) notFound();
   const Panel = TABS[current.slug];
   return (
-    <PageFrame actions={<SaveSlot />}>
+    <PageFrame>
       <PageHead title="Settings" />
       <TabLinks
         label="Settings tabs"
