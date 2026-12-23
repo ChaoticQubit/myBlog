@@ -27,6 +27,7 @@ import { EMBED_VERSION } from "../../../packages/search/src/embed.ts";
 import { command, type Parsed, type SaveOutcome } from "./action.ts";
 import { type Database, withDatabase } from "./database.ts";
 import type { Env } from "./target.ts";
+import { rebuildSite } from "./vercel.ts";
 
 const PLACES: Record<ItemKind, { area: string; href: string | null }> = {
   article: { area: "Writing", href: "/writing" },
@@ -416,10 +417,10 @@ export async function readBackPlan(connection: Connection, to: string): Promise<
 }
 
 /**
- * The one door to the public site's rebuild. Its deploy hook does not exist yet.
+ * The one door to the public site's rebuild.
  */
 export async function requestRebuild(): Promise<Rebuild> {
-  return "not_connected";
+  return rebuildSite();
 }
 
 export type LiveDeps = {
@@ -521,6 +522,18 @@ export function liveRoutes({
   const deps = { database, log };
 
   return {
+    rebuild: command<null, { rebuild: Rebuild }>(
+      {
+        parse: () => ({ ok: true, data: null }),
+        run: async () => ({
+          status: "saved",
+          version: "rebuild",
+          value: { rebuild: await rebuild().catch((): Rebuild => "failed") },
+        }),
+      },
+      deps,
+    ),
+
     async review(): Promise<Response> {
       try {
         const review = await database(readReview);
