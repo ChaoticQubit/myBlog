@@ -412,6 +412,7 @@ export function useSave<T, V = T>({
     edit: saver.edit,
     save: saver.save,
     overwrite: saver.overwrite,
+    discard: saver.discard,
     forget: () => following.current?.forget(),
     reload: () => {
       saver.discard();

@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -55,10 +56,12 @@ function useReport(onChange: (essay: Essay) => void) {
     },
     [flush],
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
       flush();
     };
   }, [flush]);

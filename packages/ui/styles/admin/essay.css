@@ -1,0 +1,221 @@
+@import "./editor.css";
+
+.admin .es-head {
+  display: flex;
+  gap: var(--adm-space-3);
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: var(--adm-space-4);
+}
+
+.admin .es-back {
+  margin-inline-start: -12px;
+  text-decoration: none;
+}
+
+.admin .es-main {
+  min-width: 0;
+}
+
+.admin .es-side {
+  display: grid;
+  gap: var(--adm-space-4);
+  min-width: 0;
+}
+
+.admin .es-side .adm-sheet + .adm-sheet {
+  margin-block-start: 0;
+}
+
+.admin .es-card .adm-bar {
+  margin-block-end: var(--adm-space-3);
+}
+
+.admin .es-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--adm-space-1);
+}
+
+.admin .es-line {
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.admin .es-address p {
+  margin: 0 0 var(--adm-space-2);
+  overflow-wrap: anywhere;
+}
+
+.admin .es-url {
+  display: block;
+}
+
+.admin .es-address .adm-btn {
+  margin-inline-start: -12px;
+  font-size: var(--adm-text-small);
+}
+
+.admin .es-problem {
+  font-size: var(--adm-text-small);
+  color: var(--adm-warn);
+  overflow-wrap: anywhere;
+}
+
+.admin .es-remove {
+  min-height: 2.75rem;
+  padding: 0;
+  font: inherit;
+  font-size: var(--adm-text-small);
+  color: var(--adm-muted);
+  text-decoration: underline;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.admin .es-remove:hover {
+  color: var(--adm-ink);
+}
+
+.admin .es-confirm {
+  min-width: 0;
+  margin: var(--adm-space-3) 0 0;
+  padding: var(--adm-space-3) 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--adm-line);
+}
+
+.admin .es-notice {
+  margin-block-end: var(--adm-space-4);
+  padding: var(--adm-space-3) var(--adm-space-4);
+  overflow-wrap: anywhere;
+  background: var(--adm-card);
+  border: 1px solid var(--adm-accent);
+  border-radius: var(--adm-radius-large);
+}
+
+.admin .es-notice p {
+  margin: 0 0 var(--adm-space-2);
+}
+
+.admin .es-read {
+  padding: clamp(20px, 4vw, 56px);
+  overflow-wrap: break-word;
+  background: var(--adm-card);
+  border: 1px solid var(--adm-line);
+  border-radius: var(--adm-radius-large);
+}
+
+.admin .es-stale {
+  margin: 0 0 var(--adm-space-4);
+  font-size: var(--adm-text-small);
+  color: var(--adm-warn);
+}
+
+.admin .es-read h1 {
+  margin: 0 0 22px;
+  font: 600 clamp(30px, 3.6vw, 42px) / 1.12 var(--adm-serif);
+  letter-spacing: -0.015em;
+}
+
+.admin .es-text {
+  min-height: 420px;
+  font: 20px / 1.62 var(--adm-serif);
+}
+
+.admin .es-text h2,
+.admin .es-text h3,
+.admin .es-text h4 {
+  margin: 26px 0 10px;
+  font: 600 27px / 1.2 var(--adm-serif);
+}
+
+.admin .es-text h3,
+.admin .es-text h4 {
+  font-size: 22px;
+}
+
+.admin .es-text p,
+.admin .es-text ul,
+.admin .es-text ol,
+.admin .es-text figure,
+.admin .es-text pre,
+.admin .es-text .table-scroll,
+.admin .es-text .callout {
+  margin: 0 0 18px;
+}
+
+.admin .es-text blockquote {
+  margin: 0 0 18px;
+  padding-inline-start: 18px;
+  color: var(--adm-muted);
+  border-inline-start: 3px solid var(--adm-accent);
+}
+
+.admin .es-text :not(pre) > code {
+  padding: 2px 6px;
+  font-size: 16px;
+  background: var(--adm-sunk);
+  border-radius: 5px;
+}
+
+.admin .es-text pre {
+  padding: var(--adm-space-3) var(--adm-space-4);
+  overflow-x: auto;
+  font-size: 15px;
+  background: var(--adm-sunk);
+  border-radius: var(--adm-radius-control);
+}
+
+.admin .es-text img {
+  max-width: 100%;
+  height: auto;
+}
+
+.admin .es-text figcaption {
+  font-size: var(--adm-text-small);
+  color: var(--adm-muted);
+}
+
+.admin .es-text .callout {
+  padding: var(--adm-space-3) var(--adm-space-4) 1px;
+  background: var(--adm-sunk);
+  border-radius: var(--adm-radius-control);
+}
+
+.admin .es-text .table-scroll {
+  overflow-x: auto;
+}
+
+.admin .es-text table {
+  width: 100%;
+  font-size: 17px;
+  border-collapse: collapse;
+}
+
+.admin .es-text th,
+.admin .es-text td {
+  padding: var(--adm-space-2);
+  text-align: start;
+  border: 1px solid var(--adm-line);
+}
+
+.admin .es-text .contains-task-list {
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.admin .es-text .footnotes {
+  margin-block-start: 36px;
+  font-size: 16px;
+  border-block-start: 1px solid var(--adm-line);
+}
+
+.admin .es-text .footnotes h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
