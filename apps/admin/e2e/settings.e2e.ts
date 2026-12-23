@@ -214,6 +214,8 @@ test("a narrow screen hides the calm words and shows a failure", async ({ page }
   await openSite(page);
   await expect(status(page)).toHaveText(SAVED);
   await expect(status(page)).toBeHidden();
+  const title = await page.getByRole("heading", { level: 1, name: "Settings" }).boundingBox();
+  expect((await page.locator(".adm-actions .adm-btn").boundingBox())?.x).toBe(title?.x);
   await page.getByLabel("Site address").fill("https://example.com/");
   await expect(status(page)).toHaveText("Not saved. Fix the marked fields.");
   await expect(status(page)).toBeVisible();

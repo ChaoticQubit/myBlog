@@ -548,6 +548,10 @@ body {
     display: none;
   }
 
+  .admin .adm-save:not(:has([data-trouble])) {
+    position: absolute;
+  }
+
   .adm-top:has(.adm-actions:empty) {
     display: none;
   }
