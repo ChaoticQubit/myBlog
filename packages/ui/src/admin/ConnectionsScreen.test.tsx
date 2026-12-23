@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConnectionsPanel, type ConnectionsView, type KeyState, tagFor } from "./ConnectionsScreen";
+import { hostedLine, NO_HOSTED } from "./SupabaseSetup";
 
 const none: KeyState = { saved: false, test: null };
 const view = (vercel: KeyState = none): ConnectionsView => ({
@@ -8,7 +9,7 @@ const view = (vercel: KeyState = none): ConnectionsView => ({
   problem: null,
   github: { login: "sample-person", lastSync: "1 hour ago" },
   keys: { vercel, github: none, anthropic: vercel },
-  supabase: { saved: false, lastBackup: null },
+  supabase: { saved: false, lastBackup: null, hosted: NO_HOSTED },
   vercel: { project: null, build: null },
 });
 const card = (name: string, of: ConnectionsView) => {
@@ -72,20 +73,38 @@ describe("what is not a key", () => {
     expect(github).toContain("1 hour ago");
     const database = card("Supabase", view());
     expect(database).toContain("Not added");
-    expect(database).toContain(">Connected<");
+    expect(database).toContain(">Not connected<");
     expect(database).toContain(">Add key<");
-    expect(card("Supabase", { ...view(), database: "down" })).toContain("Not answering");
+    const online = { ...NO_HOSTED, use: "hosted" as const, setUp: true };
+    const supabase = { saved: true, lastBackup: null, hosted: online };
+    expect(card("Supabase", { ...view(), supabase })).toContain(">Connected<");
+    expect(card("Supabase", { ...view(), supabase, database: "down" })).toContain("Not answering");
   });
 
   test("says a saved address is kept and never shows it", () => {
     const saved = card("Supabase", {
       ...view(),
-      supabase: { saved: true, lastBackup: "2 hours ago" },
+      supabase: { saved: true, lastBackup: "2 hours ago", hosted: NO_HOSTED },
     });
     expect(saved).toContain("Database address");
     expect(saved).toContain(">Saved<");
     expect(saved).toContain("2 hours ago");
     expect(saved).toContain(">Replace key<");
+    expect(saved).toContain(">Set up<");
+    expect(saved).toContain(">Test<");
+    expect(saved).toContain(">Not in use<");
+  });
+
+  test("says where the content is, and what the last job ran into", () => {
+    expect(hostedLine(true, { ...NO_HOSTED, use: "hosted" }).words).toBe("Your content is online.");
+    const job = { verb: "copy" as const, state: "failed" as const, words: "No.", steps: [] };
+    expect(hostedLine(true, { ...NO_HOSTED, job })).toEqual({ words: "No.", bad: true });
+    const running = {
+      ...job,
+      state: "running" as const,
+      steps: [{ title: "Write it online", state: "running" as const }],
+    };
+    expect(hostedLine(true, { ...NO_HOSTED, job: running }).words).toBe("Write it online...");
   });
 
   test("shows the file problem and offers no key button", () => {

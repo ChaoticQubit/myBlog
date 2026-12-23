@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { freshState, takeJob, writeState } from "@myblog/db/hosted-state";
 import {
   connectionRoutes,
   connectionStore,
@@ -85,7 +86,14 @@ function routes(fetch: Fetch, timeoutMs = 200) {
   return connectionRoutes({ path: file, fetch, timeoutMs, now: () => NOW });
 }
 
-type Route = "key-save" | "key-test" | "key-remove" | "supabase-save" | "supabase-remove";
+type Route =
+  | "key-save"
+  | "key-test"
+  | "key-remove"
+  | "supabase-save"
+  | "supabase-remove"
+  | "supabase-run"
+  | "supabase-status";
 
 async function post(
   table: ReturnType<typeof routes>,
@@ -509,7 +517,11 @@ describe("what the page is told", () => {
       backedUp: () => "2026-12-22T09:00:00.000Z",
     });
     expect(view).toEqual({
-      supabase: { saved: false, lastBackup: "3 hours ago" },
+      supabase: {
+        saved: false,
+        lastBackup: "3 hours ago",
+        hosted: { use: "local", setUp: false, copy: null, job: null, problem: null },
+      },
       database: "up",
       problem: null,
       github: { login: "sample-person", lastSync: "1 hour ago" },
@@ -596,5 +608,50 @@ describe("the hosted database address", () => {
     expect(await kept()).toBeUndefined();
     const read = await connectionStore(file).read();
     expect(read.ok && read.keys.vercel.saved).toBe(true);
+  });
+});
+
+describe("the helper's jobs from the dashboard", () => {
+  const address =
+    "postgresql://postgres.abcdefghijklmnopqrst:hunter2-hunter2@aws-0-eu-west-1.pooler.supabase.com:5432/postgres";
+  const routes = () => connectionRoutes({ path: file, claimMs: 400 });
+  const dir = () => join(dirname(file), "supabase");
+  const state = (over: object) =>
+    writeState(dir(), { ...freshState("abcdefghijklmnopqrst"), ...over });
+  const run = (verb: string) => post(routes(), "supabase-run", { verb });
+
+  test("needs a saved address, and a known job", async () => {
+    expect((await run("setup")).body.problems[0].reason).toBe("Save the database address first.");
+    expect((await run("drop")).body.status).toBe("invalid");
+  });
+
+  test("is asked for by name alone, and said when no helper takes it", async () => {
+    await post(routes(), "supabase-save", { address });
+    expect((await run("setup")).body.problems[0].reason).toContain("helper is not running");
+    const asked = run("copy");
+    let taken = null;
+    while (taken === null) {
+      await Bun.sleep(5);
+      taken = takeJob(dir());
+    }
+    expect(taken).toBe("copy");
+    expect((await asked).body.value.job).toMatchObject({ verb: "copy", state: "running" });
+  });
+
+  test("keeps the address while the dashboard is online or a job runs", async () => {
+    await post(routes(), "supabase-save", { address });
+    state({ use: "hosted" });
+    const changed = await post(routes(), "supabase-save", { address });
+    expect(changed.body.problems[0].reason).toContain("Go back");
+    expect((await post(routes(), "supabase-remove", {})).body.status).toBe("invalid");
+    state({ job: { verb: "copy", state: "running", words: "", steps: [] } });
+    expect((await post(routes(), "supabase-remove", {})).body.status).toBe("invalid");
+    expect((await run("switch")).body.problems[0].reason).toBe("A step is still running.");
+  });
+
+  test("reads back the helper's state, which holds no secret", async () => {
+    state({ setUp: true });
+    const answer = await post(routes(), "supabase-status", {});
+    expect(answer.body.value).toMatchObject({ use: "local", setUp: true, problem: null });
   });
 });

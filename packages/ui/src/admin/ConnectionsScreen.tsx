@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invariant } from "../lib/invariant";
 import { Button, Drawer, Sheet, Tag, type TagState, TextField } from "./parts";
+import { type HostedView, hostedLine, NO_HOSTED, SupabaseDrawer, useHosted } from "./SupabaseSetup";
 import { pageSaves, type SaveKind } from "./saveStore";
 import { postSave } from "./useSave";
 import { VercelDrawer, type VercelView } from "./VercelSetup";
@@ -21,7 +22,11 @@ export type ConnectionsView = {
   readonly supabase: SupabaseView;
   readonly vercel: VercelView;
 };
-export type SupabaseView = { readonly saved: boolean; readonly lastBackup: string | null };
+export type SupabaseView = {
+  readonly saved: boolean;
+  readonly lastBackup: string | null;
+  readonly hosted: HostedView;
+};
 
 type Card = { name: string; does: string; field: string; mark: string };
 type Said = { words: string; bad: boolean };
@@ -147,6 +152,8 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState<Opened | null>(null);
   const [database, setDatabase] = useState(view.supabase);
+  const [setupOpen, setSetupOpen] = useState<boolean | null>(null);
+  const hosted = useHosted(view.supabase.hosted);
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<{ path: string; words: string } | null>(null);
   const [asking, setAsking] = useState(false);
@@ -228,6 +235,7 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
     if (sending.current) return;
     sending.current = true;
     setBusy("supabase");
+    setSaid((all) => ({ ...all, supabase: undefined }));
     setProblem(null);
     pageSaves.report("key-supabase", "saving", { quiet: true });
     const value = change === "supabase-save" ? { address: draft } : {};
@@ -243,6 +251,7 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
       pageSaves.forget("key-supabase");
       const saved = change === "supabase-save";
       setDatabase((held) => ({ ...held, saved }));
+      hosted.setView(NO_HOSTED);
       setSaid((all) => ({
         ...all,
         supabase: { words: saved ? "Saved." : "Removed.", bad: false },
@@ -274,14 +283,18 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
     open === "supabase" ? sendDatabase("supabase-save") : open && send("key-save", open);
   const remove = () =>
     open === "supabase" ? sendDatabase("supabase-remove") : open && send("key-remove", open);
-  const databaseTag: { state: TagState; words: string } =
-    view.database !== "up"
-      ? { state: "new", words: "Not answering" }
-      : { state: "live", words: "Connected" };
-  const stored = said.supabase ?? {
-    words: database.saved ? "Saved. Your content is still on this computer." : "",
-    bad: false,
-  };
+  const online = hosted.view.use === "hosted";
+  const databaseTag: { state: TagState; words: string } = !database.saved
+    ? { state: "off", words: "Not connected" }
+    : !online
+      ? { state: "new", words: "Not in use" }
+      : view.database === "up"
+        ? { state: "live", words: "Connected" }
+        : { state: "new", words: "Not answering" };
+  const stored =
+    hosted.view.job?.state === "running"
+      ? hostedLine(database.saved, hosted.view)
+      : (said.supabase ?? hostedLine(database.saved, hosted.view));
 
   return (
     <>
@@ -304,6 +317,11 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
           <p className="adm-conn-line" role="status" data-problem={stored.bad || undefined}>
             {busy === "supabase" ? "Saving..." : stored.words}
           </p>
+          {hosted.refused && setupOpen !== true ? (
+            <p className="adm-conn-line" data-problem role="alert">
+              {hosted.refused}
+            </p>
+          ) : null}
           {keys ? (
             <div className="adm-conn-actions">
               <Button
@@ -313,6 +331,32 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
               >
                 {database.saved ? "Replace key" : "Add key"}
               </Button>
+              {database.saved ? (
+                <>
+                  <Button
+                    aria-label="Set up Supabase"
+                    disabled={!ready}
+                    onClick={() => {
+                      setSaid((all) => ({ ...all, supabase: undefined }));
+                      setSetupOpen(true);
+                    }}
+                  >
+                    Set up
+                  </Button>
+                  <Button
+                    kind="ghost"
+                    aria-label="Test Supabase"
+                    aria-disabled={hosted.busy}
+                    disabled={!ready}
+                    onClick={() => {
+                      setSaid((all) => ({ ...all, supabase: undefined }));
+                      hosted.run("check");
+                    }}
+                  >
+                    Test
+                  </Button>
+                </>
+              ) : null}
             </div>
           ) : null}
         </Sheet>
@@ -400,6 +444,9 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
           );
         })}
       </div>
+      {setupOpen === null ? null : (
+        <SupabaseDrawer open={setupOpen} onClose={() => setSetupOpen(false)} hosted={hosted} />
+      )}
       {siteTurn > 0 ? (
         <VercelDrawer
           key={`site-${siteTurn}`}

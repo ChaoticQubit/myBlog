@@ -4,12 +4,14 @@ import * as files from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { Connection } from "@myblog/db/client";
 import { type HostedSecrets, isHostedSecrets, parseAddress } from "@myblog/db/hosted";
+import { askJob, readState, VERBS, type Verb } from "@myblog/db/hosted-state";
 import type {
   ConnectionsView,
   KeyState,
   Service,
   TestResult,
 } from "@myblog/ui/admin/ConnectionsScreen";
+import type { HostedView } from "@myblog/ui/admin/SupabaseSetup";
 import type { Problem } from "@myblog/ui/admin/useSave";
 import { action, type Parsed, type SaveOutcome } from "./action.ts";
 import { lastBackupAt } from "./backup.ts";
@@ -387,6 +389,12 @@ function parseNothing(value: unknown): Parsed<null> {
   return hasExactly(value, []) ? { ok: true, data: null } : unread("", RELOAD);
 }
 
+function parseVerb(value: unknown): Parsed<Verb> {
+  return hasExactly(value, ["verb"]) && VERBS.includes(value.verb as Verb)
+    ? { ok: true, data: value.verb as Verb }
+    : unread("", RELOAD);
+}
+
 function parseKey(value: unknown): Parsed<{ service: Service; key: string }> {
   if (!hasExactly(value, ["service", "key"]) || !isService(value.service)) {
     return unread("", RELOAD);
@@ -409,8 +417,10 @@ export function connectionRoutes({
   timeoutMs,
   rename,
   now = () => new Date(),
+  claimMs,
 }: {
   path?: string;
+  claimMs?: number;
   fetch?: Fetch;
   timeoutMs?: number;
   rename?: typeof files.rename;
@@ -445,14 +455,36 @@ export function connectionRoutes({
     return true;
   };
 
+  const hostedDir = join(dirname(path), "supabase");
+  const refused = (reason: string) => ({
+    status: "invalid" as const,
+    problems: [{ path: "", reason }],
+  });
+  const kept = <V>(value: V) => ({ status: "saved" as const, version: "kept", value });
   const answerDatabase = async (work: () => Promise<unknown>) => {
+    const why = held(hostedDir);
+    if (why) return refused(why);
     try {
       await work();
-      return { status: "saved" as const, version: "kept", value: null };
+      return kept(null);
     } catch (error) {
       if (!(error instanceof Unusable)) throw error;
-      return { status: "invalid" as const, problems: [{ path: "", reason: error.message }] };
+      return refused(error.message);
     }
+  };
+  const runJob = async (verb: Verb): Promise<SaveOutcome<HostedView>> => {
+    const view = hostedView(hostedDir, now());
+    const read = await store.read(now());
+    if (verb !== "back") {
+      if (!read.ok) return refused(read.problem);
+      if (!read.database) return refused("Save the database address first.");
+      if (view.problem) return refused(view.problem);
+    }
+    if (view.job?.state === "running") return refused("A step is still running.");
+    if (!(await askJob(hostedDir, verb, { claimMs }))) {
+      return refused("The backup helper is not running. Start the admin again, then try again.");
+    }
+    return kept({ ...view, job: { verb, state: "running", words: "", steps: [] } });
   };
   const route = <T, V = KeyState>(
     parse: (value: unknown) => Parsed<T>,
@@ -476,6 +508,8 @@ export function connectionRoutes({
       answerDatabase(() => store.saveDatabase(address, ref)),
     ),
     "supabase-remove": route(parseNothing, () => answerDatabase(() => store.removeDatabase())),
+    "supabase-run": route(parseVerb, runJob),
+    "supabase-status": route(parseNothing, async () => kept(hostedView(hostedDir, now()))),
   };
 }
 
@@ -488,6 +522,41 @@ const githubFacts = (database: Database) => (): Promise<GithubFacts> =>
       where status = 'complete' order by id desc limit 1`;
     return { login: await syncLogin(connection), synced: batch?.synced ?? null };
   });
+
+const UNKNOWN_STATE =
+  "secrets/supabase/state.json cannot be read, so nothing is written anywhere. Move it aside, then set up again.";
+
+/** What the dashboard shows of the helper's state. It holds no secret. */
+export function hostedView(dir: string, now: Date): HostedView {
+  const none = { use: "local", setUp: false, copy: null, job: null, problem: null } as const;
+  try {
+    const state = readState(dir);
+    if (!state) return none;
+    const { use, setUp, copy, job } = state;
+    return {
+      use,
+      setUp,
+      copy: copy && {
+        equal: copy.equal,
+        tables: copy.tables,
+        rows: copy.rows,
+        ago: ago(new Date(copy.at), now),
+      },
+      job,
+      problem: null,
+    };
+  } catch {
+    return { ...none, problem: UNKNOWN_STATE };
+  }
+}
+
+/** Why the address may not change now, or null. */
+function held(dir: string): string | null {
+  const view = hostedView(dir, new Date());
+  if (view.problem) return view.problem;
+  if (view.use === "hosted") return "Go back to this computer before changing the address.";
+  return view.job?.state === "running" ? "A step is still running. Wait for it to end." : null;
+}
 
 /** Everything the Connections tab is told. No key is part of it. */
 export async function readConnections({
@@ -517,6 +586,7 @@ export async function readConnections({
     supabase: {
       saved: read.ok && read.database,
       lastBackup: made === null ? null : ago(new Date(made), at),
+      hosted: hostedView(join(dirname(path), "supabase"), at),
     },
     github: {
       login: asked.facts?.login || null,
