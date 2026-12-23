@@ -10,6 +10,7 @@ const ICONS = {
   notes: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h4",
   projects: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
   shelf: "M5 4h4v16H5zM10 4h4v16h-4zM16 5l3-1 3 15-3 1z",
+  images: "M4 5h16v14H4zM4 16l5-5 5 5 2.5-2.5L20 17M15.5 9h.01",
   about: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-5 16-5 16 0",
   chat: "M4 5h16v11H10l-5 4v-4H4z",
   cv: "M6 3h12v18H6zM9 8h6M9 12h6M9 16h3",

@@ -371,7 +371,7 @@ test.describe("the menu", () => {
     await expect(button).toHaveAttribute("aria-expanded", "true");
     await expect(menu.getByRole("link", { name: "Shelf" })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(menu.getByRole("link", { name: "Unfinished" })).toBeFocused();
+    await expect(menu.getByRole("link", { name: "Images" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
     await expect(button).toBeFocused();

@@ -405,6 +405,7 @@ export function useSave<T, V = T>({
 
   return {
     value: state.value,
+    version: state.version,
     status: saveStatus(state),
     message: saveMessage(state),
     problems: problems as ReadonlyMap<string, string>,
