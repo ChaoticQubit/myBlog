@@ -7,7 +7,8 @@ const view = (vercel: KeyState = none): ConnectionsView => ({
   database: "up",
   problem: null,
   github: { login: "sample-person", lastSync: "1 hour ago" },
-  keys: { vercel, github: none, anthropic: none },
+  keys: { vercel, github: none, anthropic: vercel },
+  vercel: { project: null, build: null },
 });
 const card = (name: string, of: ConnectionsView) => {
   const html = renderToStaticMarkup(<ConnectionsPanel view={of} />);
@@ -43,11 +44,23 @@ describe("a key card", () => {
 
   test("keeps the last result and its time, and says what is wrong", () => {
     const refused = card(
-      "Vercel",
+      "Anthropic",
       view({ saved: true, test: { result: "refused", ago: "2 days ago" } }),
     );
     expect(refused).toContain("Refused, 2 days ago");
     expect(refused).toContain("The key was refused. Replace it.");
+  });
+
+  test("shows Vercel's last build and offers its project only with a token", () => {
+    expect(card("Vercel", view())).toContain("Never");
+    expect(card("Vercel", view())).not.toContain("Set up site");
+    const works = view({ saved: true, test: { result: "works", ago: "just now" } });
+    expect(card("Vercel", works)).toContain("Choose your project");
+    const chosen = { project: "sample-site", build: "Ready in 9 s, 2 hours ago" };
+    const built = card("Vercel", { ...works, vercel: chosen });
+    expect(built).toContain("Project: sample-site.");
+    expect(built).toContain("Ready in 9 s, 2 hours ago");
+    expect(built).toContain("Set up site");
   });
 });
 

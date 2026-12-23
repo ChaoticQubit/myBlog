@@ -29,6 +29,7 @@ export const SETTINGS_TABS = [
   { slug: "", href: "/settings", label: "Features" },
   { slug: "connections", href: "/settings/connections", label: "Connections" },
   { slug: "site", href: "/settings/site", label: "Site" },
+  { slug: "data", href: "/settings/data", label: "Data" },
 ] as const;
 
 export type Part = keyof typeof SITE_KEYS;

@@ -5,6 +5,7 @@ import { invariant } from "../lib/invariant";
 import { Button, Drawer, Sheet, Tag, type TagState, TextField } from "./parts";
 import { pageSaves, type SaveKind } from "./saveStore";
 import { postSave } from "./useSave";
+import { VercelDrawer, type VercelView } from "./VercelSetup";
 
 export type Service = "vercel" | "github" | "anthropic";
 export type TestResult = "works" | "refused" | "unreachable" | "unexpected";
@@ -17,6 +18,7 @@ export type ConnectionsView = {
   readonly problem: string | null;
   readonly keys: Readonly<Record<Service, KeyState>> | null;
   readonly github: { readonly login: string | null; readonly lastSync: string | null };
+  readonly vercel: VercelView;
 };
 
 type Card = { name: string; does: string; field: string; mark: string };
@@ -82,6 +84,13 @@ function outcome(change: Change, service: Service, state: KeyState): Said {
   return { words: `${saved}${words}`.trim(), bad: result !== undefined && result !== "works" };
 }
 
+function chosenProject({ project }: VercelView): Said {
+  const words = project
+    ? `Project: ${project}.`
+    : "Choose your project to send it the keys your site needs.";
+  return { words, bad: false };
+}
+
 const newId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 
 function Mark({ path }: { path: string }) {
@@ -136,6 +145,9 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
   const [turn, setTurn] = useState(0);
   const [busy, setBusy] = useState<Service | null>(null);
   const [said, setSaid] = useState<Partial<Record<Service, Said>>>({});
+  const [site, setSite] = useState(view.vercel);
+  const [siteOpen, setSiteOpen] = useState(false);
+  const [siteTurn, setSiteTurn] = useState(0);
   const sending = useRef(false);
   const shown = useRef<Service | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -183,6 +195,7 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
       pageSaves.forget(`key-${service}`);
       const state = reply.answer.value;
       setKeys((all) => all && { ...all, [service]: state });
+      if (service === "vercel" && change !== "key-test") setSite({ project: null, build: null });
       setSaid((all) => ({ ...all, [service]: outcome(change, service, state) }));
       if (shown.current === service) show(null);
       return;
@@ -210,7 +223,7 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
     <>
       <p className="adm-lead">
         Keys are stored on this computer, never in the code or the database. After you save one,
-        this page can only replace it, not show it. Nothing uses a saved key yet.
+        this page can only replace it, not show it.
       </p>
       {view.problem ? (
         <Sheet pad className="adm-notice">
@@ -238,7 +251,9 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
         {(Object.keys(CARDS) as Service[]).map((service) => {
           const { name, does, field: label, mark } = CARDS[service];
           const state = keys?.[service];
-          const line = said[service] ?? (state ? standing(service, state) : undefined);
+          const stood = state ? standing(service, state) : undefined;
+          const hosted = service === "vercel" && state?.saved && stood?.words === "";
+          const line = said[service] ?? (hosted ? chosenProject(site) : stood);
           const saved = state ? (state.saved ? "Saved" : "Not added") : "Not known";
           const tested = state?.test
             ? `${RESULT[state.test.result].row}, ${state.test.ago}`
@@ -256,7 +271,15 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
                 tag={state ? tagFor(state) : { state: "off", words: "Not known" }}
               />
               <dl>
-                {service === "github" ? (
+                {service === "vercel" ? (
+                  <>
+                    <Fact label={label} value={saved} />
+                    <Fact
+                      label="Last build"
+                      value={site.build ?? (state?.saved ? "Not known" : "Never")}
+                    />
+                  </>
+                ) : service === "github" ? (
                   <>
                     <Fact label="Username" value={view.github.login ?? known("Not set")} />
                     <Fact label="Last sync" value={view.github.lastSync ?? known("Never")} />
@@ -280,6 +303,18 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
                   >
                     {state.saved ? "Replace key" : "Add key"}
                   </Button>
+                  {service === "vercel" && state.saved ? (
+                    <Button
+                      aria-label="Set up site for Vercel"
+                      disabled={!ready}
+                      onClick={() => {
+                        setSiteTurn((last) => last + 1);
+                        setSiteOpen(true);
+                      }}
+                    >
+                      Set up site
+                    </Button>
+                  ) : null}
                   {state.saved ? (
                     <Button
                       kind="ghost"
@@ -297,6 +332,14 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
           );
         })}
       </div>
+      {siteTurn > 0 ? (
+        <VercelDrawer
+          key={`site-${siteTurn}`}
+          open={siteOpen}
+          onClose={() => setSiteOpen(false)}
+          onView={setSite}
+        />
+      ) : null}
       <Drawer
         key={turn}
         open={editing !== null}

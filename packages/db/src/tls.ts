@@ -99,3 +99,11 @@ export function decideSslMode(
     `sslmode=${mode} does not require TLS; a non-local database host needs TLS`,
   );
 }
+
+const CERTIFICATE_BLOCK = /-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]*?-----END CERTIFICATE-----/g;
+
+/** True for PEM text that is one or more certificates and nothing else, so never a key. */
+export function certificatesOnly(text: string): boolean {
+  const rest = text.replace(CERTIFICATE_BLOCK, "");
+  return rest !== text && rest.trim() === "";
+}

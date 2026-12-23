@@ -5,6 +5,7 @@ import { parse } from "yaml";
 import { PREVIEW_DATABASE } from "./seed-preview";
 
 type Service = {
+  networks?: string[];
   profiles?: string[];
   ports?: string[];
   image?: string;
@@ -21,6 +22,17 @@ describe("docker-compose.yml", () => {
     expect(admin?.profiles).toEqual(["admin"]);
     expect(admin?.ports).toEqual(["127.0.0.1:4100:4100"]);
   });
+  test("only the backup service holds the database password the backup needs", () => {
+    const backup = compose.services.backup;
+    expect(backup?.profiles).toEqual(["admin"]);
+    expect(backup?.ports).toBeUndefined();
+    expect(backup?.networks).toBeUndefined();
+    expect(Object.keys(backup?.environment ?? {})).toEqual(["DATABASE_URL_LOCAL"]);
+    expect(Object.keys(compose.services.admin?.environment ?? {})).not.toContain(
+      "DATABASE_URL_LOCAL",
+    );
+  });
+
   test("the web service is in the preview profile and publishes only 127.0.0.1:3000:3000", () => {
     const web = compose.services.web;
     expect(web?.profiles).toEqual(["preview"]);
