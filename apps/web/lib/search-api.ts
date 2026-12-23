@@ -4,6 +4,7 @@ import { EMBED_DIMENSIONS, EmbedError, embedAll } from "@myblog/search/embed";
 import {
   type Candidate,
   CursorError,
+  hasPage,
   MAX_CANDIDATES,
   MAX_QUERY_CHARS,
   normalizeQuery,
@@ -11,6 +12,7 @@ import {
   parseCursor,
   rank,
 } from "@myblog/search/rank";
+import { isOn, parseFeatures } from "@myblog/site/features";
 
 export const EMBED_TIMEOUT_MS = 1500;
 export const DEADLINE_MS = 5000;
@@ -21,10 +23,11 @@ export type Searchable = {
 };
 
 export type SearchDeps = {
-  readonly searchable: Searchable;
   readonly embed: (text: string) => Promise<number[] | null>;
-  readonly query: (text: string, embedding: number[] | null) => Promise<Candidate[]>;
-  readonly liveProjects: (slugs: readonly string[]) => Promise<ReadonlySet<string>>;
+  /**
+   * Null when nothing is released or the live release has search turned off.
+   */
+  readonly query: (text: string, embedding: number[] | null) => Promise<Candidate[] | null>;
   readonly deadlineMs?: number;
 };
 
@@ -97,22 +100,11 @@ async function answer(url: URL, deps: SearchDeps): Promise<Response> {
   }
   const embedding = await deps.embed(text);
   const found = await deps.query(text, embedding);
-  const slugs = [
-    ...new Set(found.filter((c) => c.sourceType === "project").map((c) => c.sourceId)),
-  ];
-  const live = slugs.length === 0 ? new Set<string>() : await deps.liveProjects(slugs);
-  const allow = (c: Candidate): boolean => {
-    if (c.sourceType === "essay" || c.sourceType === "update") {
-      return deps.searchable.essays.has(c.sourceId);
-    }
-    if (c.sourceType === "unfinished") return deps.searchable.unfinished.has(c.sourceId);
-    if (c.sourceType === "project") return live.has(c.sourceId);
-    return c.sourceType === "resume";
-  };
-  const { results, next } = pageOf(rank(found, text, allow), offset);
+  if (found === null) return failure("unavailable");
+  const { results, next } = pageOf(rank(found, text, hasPage), offset);
   return Response.json(
     { mode: embedding === null ? "keyword" : "hybrid", results, next },
-    { headers: { ...JSON_HEADERS, "Cache-Control": "public, max-age=30" } },
+    { headers: { ...JSON_HEADERS, "Cache-Control": "no-store" } },
   );
 }
 
@@ -122,7 +114,6 @@ async function answer(url: URL, deps: SearchDeps): Promise<Response> {
  * and any other failure becomes a bare 503 with no detail about the cause.
  */
 export async function searchResponse(url: URL, deps: SearchDeps): Promise<Response> {
-  assert.ok(deps.searchable !== undefined, "search needs the build's searchable list");
   try {
     return await within(deps.deadlineMs ?? DEADLINE_MS, answer(url, deps));
   } catch (error) {
@@ -151,7 +142,10 @@ export function embedFromEnv(
   };
 }
 
+type Missing = { features: unknown; passage_id: null };
+
 type Row = {
+  features: unknown;
   passage_id: string | number;
   source_type: string;
   source_id: string;
@@ -164,53 +158,69 @@ type Row = {
   published_on: string | null;
 };
 
-let shared: Connection | undefined;
+const readers = new Map<string, Connection>();
 
-function reader(env: Env): Connection {
-  shared ??= connect("web_reader", env);
-  return shared;
+/** One `web_reader` pool per address, kept for the life of the process. */
+export function reader(env: Env): Connection {
+  const key = env.DATABASE_URL_WEB_READER ?? "";
+  let found = readers.get(key);
+  if (found === undefined) {
+    found = connect("web_reader", env);
+    readers.set(key, found);
+  }
+  return found;
 }
 
-/** Queries and project checks as `web_reader`, through the public function and view only. */
-export function databaseDeps(env: Env): Pick<SearchDeps, "query" | "liveProjects"> {
+/** Which of these project slugs the working tables still show. */
+export function liveProjects(env: Env) {
+  return async (slugs: readonly string[]): Promise<ReadonlySet<string>> => {
+    const { sql } = reader(env);
+    const rows = await sql<{ slug: string }[]>`
+      select slug from public_projects where slug in ${sql(slugs)}`;
+    return new Set(rows.map((row) => row.slug));
+  };
+}
+
+/**
+ * Reads the live switch and the matching passages in one statement, as `web_reader`. No site item
+ * means nothing is released, and the function is not run while search is off.
+ */
+export function databaseDeps(env: Env): Pick<SearchDeps, "query"> {
   return {
     async query(text, embedding) {
       const { sql } = reader(env);
       const vector = embedding === null ? null : `[${embedding.join(",")}]`;
-      const rows = await sql<Row[]>`
-        select passage_id, source_type, source_id, anchor, url, title, passage, method, score,
-               published_on::text as published_on
-        from search_passages_query(${text}, ${vector}, ${MAX_CANDIDATES})`;
-      return rows.map((row) => ({
-        passageId: Number(row.passage_id),
-        sourceType: row.source_type,
-        sourceId: row.source_id,
-        anchor: row.anchor,
-        url: row.url,
-        title: row.title,
-        passage: row.passage,
-        method: row.method,
-        score: Number(row.score),
-        publishedOn: row.published_on,
-      }));
-    },
-    async liveProjects(slugs) {
-      const { sql } = reader(env);
-      const rows = await sql<{ slug: string }[]>`
-        select slug from public_projects where slug in ${sql(slugs)}`;
-      return new Set(rows.map((row) => row.slug));
+      const rows = await sql<(Row | Missing)[]>`
+        select s.data -> 'features' as features, p.*
+        from public_items s
+        left join lateral (
+          select passage_id, source_type, source_id, anchor, url, title, passage, method, score,
+                 published_on::text as published_on
+          from search_live_passages(${text}, ${vector}, ${MAX_CANDIDATES})
+          where s.data -> 'features' -> 'search' = 'true'::jsonb
+        ) p on true
+        where s.kind = 'site' and s.item_id = 'site'`;
+      const [site] = rows;
+      if (site === undefined || !isOn(parseFeatures(site.features), "search")) return null;
+      return rows
+        .filter((row): row is Row => row.passage_id !== null)
+        .map((row) => ({
+          passageId: Number(row.passage_id),
+          sourceType: row.source_type,
+          sourceId: row.source_id,
+          anchor: row.anchor,
+          url: row.url,
+          title: row.title,
+          passage: row.passage,
+          method: row.method,
+          score: Number(row.score),
+          publishedOn: row.published_on,
+        }));
     },
   };
 }
 
-/** The dependencies the route uses: the build's searchable list, the embed function and the database. */
+/** The dependencies the route uses: the embed function and the database. */
 export function productionDeps(env: Env = process.env): SearchDeps {
-  return {
-    searchable: readSearchable({
-      ...env,
-      MYBLOG_SEARCHABLE: env.MYBLOG_SEARCHABLE ?? process.env.MYBLOG_SEARCHABLE,
-    }),
-    embed: embedFromEnv(env),
-    ...databaseDeps(env),
-  };
+  return { embed: embedFromEnv(env), ...databaseDeps(env) };
 }

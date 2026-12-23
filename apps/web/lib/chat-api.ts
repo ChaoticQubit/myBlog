@@ -13,7 +13,7 @@ import { ProviderError, providerFromEnv } from "@myblog/persona/provider";
 import type { FactView, RetrievedRow } from "@myblog/persona/retrieve";
 import { MAX_CANDIDATES } from "@myblog/search/rank";
 import { assertNotProduction } from "../../../fixtures/guard";
-import { databaseDeps, embedFromEnv, readSearchable, type Searchable } from "./search-api";
+import { embedFromEnv, liveProjects, readSearchable, type Searchable } from "./search-api";
 
 export const MAX_BODY_BYTES = 20_000;
 export const DEADLINE_MS = 20_000;
@@ -183,7 +183,7 @@ export function databaseChat(
 ): Omit<ChatDeps, "provider"> & Pick<ChatApiDeps, "aiEnabled" | "takeBudget"> {
   const searchable = readSearchable(env);
   const embed = embedFromEnv(env);
-  const projects = databaseDeps(env).liveProjects;
+  const projects = liveProjects(env);
   return {
     async retrieve(question) {
       const { sql } = reader(env);
