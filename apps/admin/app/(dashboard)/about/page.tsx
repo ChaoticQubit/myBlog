@@ -2,8 +2,8 @@ import "@myblog/ui/styles/admin/editor.css";
 import "@myblog/ui/styles/admin/about.css";
 import { AboutScreen } from "@myblog/ui/admin/AboutScreen";
 import { Empty, PageHead, Sheet } from "@myblog/ui/admin/parts";
-import { readAbout } from "../../lib/about.ts";
-import { currentTarget, resolveTarget } from "../../lib/target.ts";
+import { readAbout } from "../../../lib/about.ts";
+import { currentTarget, resolveTarget } from "../../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
 
 export const dynamic = "force-dynamic";

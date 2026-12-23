@@ -4,10 +4,10 @@ import { DataPanel } from "@myblog/ui/admin/DataScreen";
 import { PageHead, TabLinks } from "@myblog/ui/admin/parts";
 import { BrokenSettings, FeaturesForm, SiteForm } from "@myblog/ui/admin/SettingsScreens";
 import { notFound } from "next/navigation";
-import { lastBackupAt } from "../../../lib/backup.ts";
-import { readConnections } from "../../../lib/connections.ts";
-import { readFeatureRows, readStoredSite, SETTINGS_TABS } from "../../../lib/settings.ts";
-import { lastBuild } from "../../../lib/vercel.ts";
+import { lastBackupAt } from "../../../../lib/backup.ts";
+import { readConnections } from "../../../../lib/connections.ts";
+import { readFeatureRows, readStoredSite, SETTINGS_TABS } from "../../../../lib/settings.ts";
+import { lastBuild } from "../../../../lib/vercel.ts";
 import { PageFrame } from "../../page-frame.tsx";
 
 export const dynamic = "force-dynamic";

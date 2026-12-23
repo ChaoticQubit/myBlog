@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ShelfPage from "./page.tsx";
+import ShelfPage from "../(dashboard)/shelf/page.tsx";
 
 const SECRET = "sample-secret-in-the-address";
 const kept = process.env.DATABASE_URL_OWNER_ADMIN;

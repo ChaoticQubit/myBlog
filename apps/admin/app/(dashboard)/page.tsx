@@ -1,5 +1,5 @@
 import { OverviewScreen } from "@myblog/ui/admin/Overview";
-import { type Overview, readOverview } from "../lib/overview.ts";
+import { type Overview, readOverview } from "../../lib/overview.ts";
 import { PageFrame } from "./page-frame.tsx";
 
 async function Contents({ reading }: { reading: Promise<Overview | null> }) {

@@ -1,8 +1,8 @@
 import "@myblog/ui/styles/admin/writing.css";
 import { Empty, PageHead, Sheet } from "@myblog/ui/admin/parts";
 import type { WritingRow } from "@myblog/ui/admin/WritingScreen";
-import { listArticles } from "../../lib/articles.ts";
-import { resolveTarget } from "../../lib/target.ts";
+import { listArticles } from "../../../lib/articles.ts";
+import { resolveTarget } from "../../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
 import { WritingList } from "./WritingList.tsx";
 

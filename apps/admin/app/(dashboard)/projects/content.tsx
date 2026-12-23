@@ -1,7 +1,7 @@
 import { ProjectsScreen } from "@myblog/ui/admin/ProjectScreens";
 import { PageHead } from "@myblog/ui/admin/parts";
-import { type Database, withDatabase } from "../../lib/database.ts";
-import { readCards, syncLogin } from "../../lib/project-cards.ts";
+import { type Database, withDatabase } from "../../../lib/database.ts";
+import { readCards, syncLogin } from "../../../lib/project-cards.ts";
 
 const DOWN =
   "The projects could not be read from the database. Run scripts/preview.sh to start it, then reload this page.";

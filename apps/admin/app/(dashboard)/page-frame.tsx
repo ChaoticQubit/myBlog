@@ -2,9 +2,9 @@ import { AdminFrame } from "@myblog/ui/admin/AdminFrame";
 import { LiveButton } from "@myblog/ui/admin/MakeLive";
 import { SaveBar } from "@myblog/ui/admin/SaveState";
 import type { ReactNode } from "react";
-import { countWaiting } from "../lib/make-live.ts";
-import { menuFor, readBrand, readFrameState } from "../lib/sections.ts";
-import { connectResolved, resolveTarget } from "../lib/target.ts";
+import { countWaiting } from "../../lib/make-live.ts";
+import { menuFor, readBrand, readFrameState } from "../../lib/sections.ts";
+import { connectResolved, resolveTarget } from "../../lib/target.ts";
 
 /**
  * Wraps one page in the admin frame. Every page renders it, so each navigation checks the

@@ -1,8 +1,8 @@
 import "@myblog/ui/styles/admin/shelf.css";
 import { Empty, PageHead, Sheet } from "@myblog/ui/admin/parts";
 import { ShelfScreen } from "@myblog/ui/admin/ShelfScreen";
-import { readShelf } from "../../lib/shelf.ts";
-import { resolveTarget } from "../../lib/target.ts";
+import { readShelf } from "../../../lib/shelf.ts";
+import { resolveTarget } from "../../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
 
 export const dynamic = "force-dynamic";

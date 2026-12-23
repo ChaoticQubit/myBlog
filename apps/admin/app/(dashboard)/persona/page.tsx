@@ -1,8 +1,8 @@
 import { fakeProvider, groundedPreview } from "@myblog/persona/preview";
 import { PersonaEditor, type PreviewResult } from "@myblog/ui/PersonaEditor";
-import { readNotice } from "../../lib/notice.ts";
-import { loadPersona, previewRows } from "../../lib/persona.ts";
-import { connectResolved, resolveTarget } from "../../lib/target.ts";
+import { readNotice } from "../../../lib/notice.ts";
+import { loadPersona, previewRows } from "../../../lib/persona.ts";
+import { connectResolved, resolveTarget } from "../../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
 
 export const dynamic = "force-dynamic";

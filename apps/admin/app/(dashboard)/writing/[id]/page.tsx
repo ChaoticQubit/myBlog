@@ -2,9 +2,9 @@ import "@myblog/ui/styles/admin/essay.css";
 import { EssayScreen } from "@myblog/ui/admin/EssayScreen";
 import { Empty, PageHead, Sheet } from "@myblog/ui/admin/parts";
 import { notFound } from "next/navigation";
-import { readEssayPage } from "../../../lib/essay-page.ts";
-import { readBrand } from "../../../lib/sections.ts";
-import { connectResolved, resolveTarget } from "../../../lib/target.ts";
+import { readEssayPage } from "../../../../lib/essay-page.ts";
+import { readBrand } from "../../../../lib/sections.ts";
+import { connectResolved, resolveTarget } from "../../../../lib/target.ts";
 import { PageFrame } from "../../page-frame.tsx";
 import { EssayRead } from "./EssayRead.tsx";
 

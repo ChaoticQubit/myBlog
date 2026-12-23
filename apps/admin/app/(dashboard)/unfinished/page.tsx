@@ -2,9 +2,9 @@ import { UNFINISHED_STATUSES } from "@myblog/content/unfinished";
 import { Field } from "@myblog/ui/Field";
 import { AdminNotice, PageIntro } from "@myblog/ui/PageIntro";
 import { TargetForm } from "@myblog/ui/TargetForm";
-import { readNotice } from "../../lib/notice.ts";
-import { currentTarget } from "../../lib/target.ts";
-import { contentRoot, listEntries, StoreError } from "../../lib/unfinished-store.ts";
+import { readNotice } from "../../../lib/notice.ts";
+import { currentTarget } from "../../../lib/target.ts";
+import { contentRoot, listEntries, StoreError } from "../../../lib/unfinished-store.ts";
 import { PageFrame } from "../page-frame.tsx";
 
 export const dynamic = "force-dynamic";

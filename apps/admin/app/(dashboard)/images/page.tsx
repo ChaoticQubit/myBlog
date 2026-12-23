@@ -1,8 +1,8 @@
 import "@myblog/ui/styles/admin/images.css";
 import { ImagesScreen } from "@myblog/ui/admin/ImagesScreen";
 import { Empty, PageHead, Sheet } from "@myblog/ui/admin/parts";
-import { listPictures } from "../../lib/pictures.ts";
-import { resolveTarget } from "../../lib/target.ts";
+import { listPictures } from "../../../lib/pictures.ts";
+import { resolveTarget } from "../../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
 
 export const dynamic = "force-dynamic";

@@ -1,6 +1,6 @@
 import { LiveScreen } from "@myblog/ui/admin/MakeLive";
-import { withDatabase } from "../../lib/database.ts";
-import { readBackPlan, readHistory, readReview } from "../../lib/make-live.ts";
+import { withDatabase } from "../../../lib/database.ts";
+import { readBackPlan, readHistory, readReview } from "../../../lib/make-live.ts";
 import { PageFrame } from "../page-frame.tsx";
 
 export const dynamic = "force-dynamic";

@@ -1,7 +1,7 @@
 import { outline } from "@myblog/blocks/outline";
 import { type BlockProps, type DocImages, DocView } from "@myblog/blocks/render";
-import type { Essay } from "../../../lib/articles.ts";
-import { listPictures } from "../../../lib/pictures.ts";
+import type { Essay } from "../../../../lib/articles.ts";
+import { listPictures } from "../../../../lib/pictures.ts";
 
 /** The dashboard lets no other site into a frame, so a video is named rather than played. */
 function Video({ block }: BlockProps<"embed">) {

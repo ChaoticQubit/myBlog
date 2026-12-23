@@ -1,6 +1,6 @@
 import { HealthPanel } from "@myblog/ui/HealthPanel";
-import { contentRoot, gatherHealth } from "../../lib/health.ts";
-import { connectResolved, resolveTarget } from "../../lib/target.ts";
+import { contentRoot, gatherHealth } from "../../../lib/health.ts";
+import { connectResolved, resolveTarget } from "../../../lib/target.ts";
 import { PageFrame } from "../page-frame.tsx";
 
 export const dynamic = "force-dynamic";
