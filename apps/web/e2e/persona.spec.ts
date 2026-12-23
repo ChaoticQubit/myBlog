@@ -154,6 +154,38 @@ test.describe("A12 answers with evidence", () => {
   });
 });
 
+test.describe("moving between pages", () => {
+  const follow = (page: Page) =>
+    page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("link", { name: "Writing" })
+      .click();
+
+  test("keeps the open panel and its conversation", async ({ page }) => {
+    await openPanel(page);
+    await ask(page, "agent");
+    await expect(panel(page).getByRole("link").first()).toBeVisible();
+    const said = await panel(page).innerText();
+    await follow(page);
+    await expect(page).toHaveURL(/\/writing$/);
+    await expect(panel(page)).toBeVisible();
+    await expect(anyLauncher(page)).toHaveAttribute("aria-expanded", "true");
+    expect(await panel(page).innerText()).toContain(said.split("\n").at(2) as string);
+    await expect(panel(page).getByRole("heading").first()).not.toBeFocused();
+  });
+
+  test("lets a running answer arrive, and Stop still works there", async ({ page }) => {
+    const requests = countRequests(page);
+    await openPanel(page);
+    await ask(page, SLOW);
+    await follow(page);
+    await expect(page).toHaveURL(/\/writing$/);
+    await panel(page).getByRole("button", { name: "Stop" }).click();
+    await expect(panel(page).getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(requests.count()).toBe(1);
+  });
+});
+
 test.describe("A15 recovery", () => {
   test("Stop aborts the request and sends nothing more; Retry sends exactly one", async ({
     page,

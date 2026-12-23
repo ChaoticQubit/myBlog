@@ -8,6 +8,7 @@ type Service = {
   ports?: string[];
   image?: string;
   environment?: Record<string, string>;
+  command?: string[];
 };
 const compose = parse(readFileSync(join(import.meta.dir, "..", "docker-compose.yml"), "utf8")) as {
   services: Record<string, Service>;
@@ -62,6 +63,33 @@ describe("docker-compose.yml", () => {
     const web = compose.services.web;
     expect(web?.environment?.EMBED_URL).toBe("http://functions:9000");
     expect(web?.environment?.EMBED_SECRET).toBe(["$", "{EMBED_SECRET:-}"].join(""));
+  });
+  test("the preview site's build is told which source to read", () => {
+    const web = compose.services.web;
+    expect(web?.environment?.MYBLOG_SITE).toBe(["$", "{MYBLOG_SITE:-}"].join(""));
+  });
+  test("only a sample preview gives the site the credentials that make a sample database", () => {
+    const environment = compose.services.web?.environment ?? {};
+    for (const name of [
+      "DATABASE_URL_LOCAL",
+      "WEB_READER_PASSWORD",
+      "INDEXER_PASSWORD",
+      "OWNER_ADMIN_PASSWORD",
+    ]) {
+      expect(environment[name]).toStartWith(["$", "{MYBLOG_PREVIEW_FIXTURES:+"].join(""));
+    }
+  });
+  test("the preview server starts without the build's credentials", () => {
+    const command = compose.services.web?.command?.join(" ") ?? "";
+    expect(command).toContain(
+      "exec env -u DATABASE_URL_LOCAL -u WEB_READER_PASSWORD -u INDEXER_PASSWORD -u OWNER_ADMIN_PASSWORD bun --bun next start",
+    );
+  });
+  test("scripts/preview.sh builds sample data from fixtures and real data from the live release", () => {
+    const text = readFileSync(join(import.meta.dir, "preview.sh"), "utf8");
+    expect(text).toContain("site=fixtures\nsample=1\n");
+    expect(text).toMatch(/--real\)\n\s+content=\n\s+site=live\n\s+sample=\n/);
+    expect(text).toContain("export MYBLOG_SITE=$site MYBLOG_PREVIEW_FIXTURES=$sample");
   });
   test("every published port in the file is bound to 127.0.0.1", () => {
     for (const [name, service] of Object.entries(compose.services)) {

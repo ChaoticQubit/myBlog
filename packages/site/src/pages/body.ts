@@ -245,7 +245,7 @@ export function sessionOf(index: SiteIndex, article: Published): Session | undef
   if (sources.length === 0 && !project && !book && !film && !game && !note) return undefined;
   return {
     date: dayOf(article.publishedOn, "long"),
-    ...(project ? { project: { label: project.title, href: `/projects/${project.slug}` } } : {}),
+    ...(project ? { project: { label: project.slug, href: `/projects/${project.slug}` } } : {}),
     sources,
     ...(book ? { book } : {}),
     ...(film ? { film } : {}),

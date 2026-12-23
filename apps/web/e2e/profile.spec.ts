@@ -9,9 +9,9 @@ if (EMPTY) {
   test.describe("with no profile supplied", () => {
     test("/ names the site and shows no invented profile", async ({ page }) => {
       await page.goto("/");
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("armansinghal.com");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("My site");
       await expect(page.getByRole("main")).not.toContainText("Sample Person");
-      await expect(page.locator(".bio")).toHaveCount(0);
+      await expect(page.locator(".bio")).toHaveText("Nothing has been published here yet.");
     });
     for (const path of ["/about", "/contact"]) {
       test(`${path} is a 404 with no invented content`, async ({ page }) => {
@@ -50,14 +50,18 @@ if (EMPTY) {
       expect(await main.innerText()).not.toMatch(PLACEHOLDER);
     });
 
-    test("/contact lists only the handles, with no empty database list", async ({ page }) => {
+    test("/contact lists the released contacts, then the profile handles", async ({ page }) => {
       const response = await page.goto("/contact");
       expect(response?.status()).toBe(200);
       const main = page.getByRole("main");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Contact");
-      await expect(main.getByRole("link")).toHaveCount(2);
-      await expect(main.locator("ul")).toHaveCount(1);
-      await expect(main.getByRole("heading", { level: 2 })).toHaveCount(0);
+      await expect(main.getByRole("link")).toHaveText([
+        "Sample mail",
+        "Sample code",
+        "Sample code host",
+        "Sample social",
+      ]);
+      await expect(main.getByRole("heading", { level: 2 })).toHaveText("Elsewhere");
       expect(await main.innerText()).not.toMatch(PLACEHOLDER);
     });
 

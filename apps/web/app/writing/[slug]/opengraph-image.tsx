@@ -1,27 +1,25 @@
-import { join } from "node:path";
-import { loadEssays } from "@myblog/content/load";
+import assert from "node:assert/strict";
+import { shareOf } from "@myblog/site/pages/discovery";
+import { articleSlugs } from "@myblog/site/pages/site";
 import { CARD_SIZE, CARD_TYPE, card } from "../../../lib/card";
+import { openSite } from "../../../lib/site-data";
 
 export const dynamicParams = false;
 export const alt = "Essay";
 export const size = CARD_SIZE;
 export const contentType = CARD_TYPE;
 
-const REPO_ROOT = join(process.cwd(), "..", "..");
-
 type Params = { slug: string };
 
-function published() {
-  return loadEssays({ root: REPO_ROOT, env: process.env }).published;
-}
-
-export function generateStaticParams(): Params[] {
-  return published().map((essay) => ({ slug: essay.front.slug }));
+export async function generateStaticParams(): Promise<Params[]> {
+  const site = await openSite();
+  return site ? articleSlugs(site.index).map((slug) => ({ slug })) : [];
 }
 
 export default async function EssayCard({ params }: { params: Promise<Params> }) {
   const { slug } = await params;
-  const essay = published().find((candidate) => candidate.front.slug === slug);
-  if (!essay) throw new Error(`no published essay has the slug ${slug}`);
-  return card(essay.front.title);
+  const site = await openSite();
+  const article = site?.index.articles.find((candidate) => candidate.slug === slug);
+  assert.ok(site && article, `no published essay has the slug ${slug}`);
+  return card(shareOf(article).title, site.index.settings.name);
 }
