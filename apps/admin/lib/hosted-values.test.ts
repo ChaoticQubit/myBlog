@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freshState, writeState } from "@myblog/db/hosted-state";
 import { SUPABASE_ROOT_CA } from "@myblog/db/supabase-ca";
+import { PLAIN } from "@myblog/ui/admin/VercelSetup";
+import { SENT } from "./site-env.ts";
 import { readSources, siteValues } from "./site-values.ts";
 
 const REF = "abcdefghijklmnopqrst";
@@ -53,5 +55,11 @@ describe("the values a set up project gives the Vercel step", () => {
     for (const secret of ["root-password", "owner-password", "indexer-password"]) {
       expect(all).not.toContain(secret);
     }
+  });
+});
+
+describe("every variable the drawer lists", () => {
+  test("has plain words", () => {
+    expect(SENT.map((each) => each.name).filter((name) => !PLAIN[name])).toEqual([]);
   });
 });
