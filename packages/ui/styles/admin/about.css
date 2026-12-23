@@ -1,0 +1,156 @@
+.admin .adm-about {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin .adm-about-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--adm-space-4);
+  min-width: 0;
+}
+
+.admin .adm-about-card p,
+.admin .adm-about-body p {
+  margin: 0;
+}
+
+.admin .adm-about-card .adm-field,
+.admin .adm-about-body .adm-field {
+  min-width: 0;
+}
+
+.admin .adm-about-card [role="status"]:empty {
+  display: none;
+}
+
+.admin .adm-about-file {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  min-width: 0;
+  padding: 0.5625rem 0.75rem;
+  border-radius: 0.5625rem;
+  background: var(--adm-sunk);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.admin .adm-about-file b {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.admin .adm-about-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.admin .adm-about-actions a.adm-btn {
+  text-decoration: none;
+}
+
+.admin .adm-about-earlier summary,
+.admin .adm-about-fold summary {
+  cursor: pointer;
+  min-height: 2rem;
+}
+
+.admin .adm-about-earlier ul {
+  display: grid;
+  gap: var(--adm-space-4);
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin .adm-about-earlier li {
+  display: grid;
+  gap: 0.375rem;
+  overflow-wrap: anywhere;
+}
+
+.admin .adm-about-earlier li span.adm-sm {
+  display: block;
+}
+
+.admin .adm-about-fold {
+  margin-block-start: var(--adm-space-4);
+}
+
+.admin .adm-about-fold summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  padding: 0.875rem 1.375rem;
+}
+
+.admin .adm-about-fold summary::before {
+  content: "+";
+  width: 1ch;
+  color: var(--adm-muted);
+  font-weight: 600;
+}
+
+.admin .adm-about-fold details[open] > summary::before {
+  content: "\2212";
+}
+
+.admin .adm-about-fold summary h2 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.admin .adm-about-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--adm-space-4);
+  padding: 0 1.375rem 1.25rem;
+}
+
+.admin .adm-about-stopped {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0 1.375rem 1.25rem;
+}
+
+.admin .adm-about-card .adm-about-stopped {
+  padding: 0;
+}
+
+.admin .adm-about-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.875rem;
+  border: 1px solid var(--adm-line);
+  border-radius: 0.5625rem;
+}
+
+.admin .adm-about-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.admin .adm-about-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 1.5rem;
+}
+
+.admin .adm-about-check input {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+}

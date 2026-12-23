@@ -9,8 +9,8 @@ export type Version = {
   readonly filename: string;
   readonly sizeBytes: number;
   readonly sha256: string;
-  readonly uploadedAt: Date;
-  readonly activatedAt: Date | null;
+  readonly uploadedAt: string;
+  readonly activatedAt: string | null;
   readonly active: boolean;
   readonly pages: number | null;
   readonly sanitized: boolean;
@@ -63,14 +63,16 @@ export async function listVersions(sql: Sql): Promise<Version[]> {
       filename: string;
       size_bytes: number;
       sha256: string;
-      uploaded_at: Date;
-      activated_at: Date | null;
+      uploaded_at: string;
+      activated_at: string | null;
       active: boolean;
       pages: number | null;
       sanitized: boolean;
     }[]
-  >`select id, filename, size_bytes, sha256, uploaded_at, activated_at, active, pages, sanitized
-    from resume_pdfs order by uploaded_at desc, id desc`;
+  >`select id, filename, size_bytes, sha256,
+      to_char(uploaded_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as uploaded_at,
+      activated_at, active, pages, sanitized
+    from resume_pdfs order by resume_pdfs.uploaded_at desc, id desc`;
   return rows.map((row) => ({
     id: Number(row.id),
     filename: row.filename,
