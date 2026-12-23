@@ -260,6 +260,22 @@ test("leaving with unsaved words asks first", async ({ page }) => {
   await saved(page);
 });
 
+test("leaving with two unsaved parts asks once", async ({ page }) => {
+  await fill();
+  await page.goto("/about");
+  let asked = 0;
+  page.on("dialog", (dialog) => {
+    asked += 1;
+    void dialog.accept();
+  });
+  await page.getByLabel("Name").fill("Two Parts Person");
+  await page.locator("summary", { hasText: "Longer introduction" }).click();
+  await page.getByLabel("A few paragraphs about you").fill("Unsaved words.");
+  await page.getByRole("link", { name: "Shelf", exact: true }).click();
+  await expect(page).toHaveURL(/\/shelf$/);
+  expect(asked).toBe(1);
+});
+
 test("the keyboard alone fills the card, adds a link and reaches the résumé", async ({ page }) => {
   await fill();
   await page.goto("/about");

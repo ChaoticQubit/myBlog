@@ -18,6 +18,7 @@ export const EMPTY_ROOT = join(tmpdir(), "myblog-admin-e2e-root");
 export const CONTENT_ROOT = join(tmpdir(), "myblog-admin-e2e-content");
 export const HOOK_PORT = 4199;
 export const GITHUB_PORT = 4197;
+export const VERCEL_PORT = 4198;
 export const PROD_DB_URL = process.env.E2E_PROD_ADMIN_URL || "";
 export const LOCAL_DB_URL = localUrl;
 
@@ -35,7 +36,7 @@ export default defineConfig({
       name: "webkit",
       use: { browserName: "webkit" },
       testMatch:
-        "**/{about,cookie-scope,csp,data,editor,editor-blocks,editor-paste,editor-screen,essay,live,picture-picker,pictures,projects-screen,settings,shelf}.e2e.ts",
+        "**/{about,cookie-scope,csp,data,editor,editor-blocks,editor-paste,editor-screen,essay,live,picture-picker,pictures,projects-screen,settings,shelf,vercel}.e2e.ts",
     },
   ],
   use: {
@@ -71,6 +72,7 @@ export default defineConfig({
       VERCEL_DEPLOY_HOOK_URL: `http://127.0.0.1:${HOOK_PORT}/hook`,
       ADMIN_DEPLOY_ALLOW_LOOPBACK: "1",
       ADMIN_GITHUB_API_BASE: `http://127.0.0.1:${GITHUB_PORT}`,
+      ADMIN_VERCEL_API_BASE: `http://127.0.0.1:${VERCEL_PORT}`,
       ADMIN_DEPLOY_DEBOUNCE_MS: "400",
       GITHUB_LOGIN: "",
     },

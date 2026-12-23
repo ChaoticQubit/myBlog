@@ -321,6 +321,43 @@
   position: absolute;
 }
 
+.admin .adm-keys {
+  display: grid;
+  gap: var(--adm-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin .adm-keys li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.625rem;
+  align-items: baseline;
+  padding: 0.5625rem 0.75rem;
+  font-size: var(--adm-text-small);
+  background: var(--adm-sunk);
+  border-radius: 0.5625rem;
+}
+
+.admin .adm-keys code {
+  overflow-wrap: anywhere;
+}
+
+.admin .adm-keys span {
+  margin-inline-start: auto;
+  font-weight: 600;
+}
+
+.admin .adm-keys small {
+  flex-basis: 100%;
+  color: var(--adm-muted);
+}
+
+.admin .adm-keys li:is([data-status="failed"], [data-status="blocked"]) small {
+  color: var(--adm-warn);
+}
+
 .admin .adm-conn-actions {
   display: flex;
   flex-wrap: wrap;

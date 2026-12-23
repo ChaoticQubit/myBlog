@@ -13,10 +13,18 @@ import type { Problem } from "@myblog/ui/admin/useSave";
 import { action, type Parsed, type SaveOutcome } from "./action.ts";
 import { type Database, withDatabase } from "./database.ts";
 import { syncLogin } from "./project-cards.ts";
+import { type Project, vercelBase } from "./vercel-api.ts";
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-type Kept = { id: string; key: string; test: { result: TestResult; at: string } | null };
+export type Sent = { print: string; id: string; updatedAt: number };
+export type Site = { project: Project; sent: Record<string, Sent> };
+type Kept = {
+  id: string;
+  key: string;
+  test: { result: TestResult; at: string } | null;
+  site?: Site;
+};
 type Stored = { version: 1; services: Partial<Record<Service, Kept>> };
 type Env = Record<string, string | undefined>;
 
@@ -36,7 +44,7 @@ const TOO_OPEN = `${NAME} is open to more than its owner. Run: chmod 600 ${NAME}
 class Unusable extends Error {}
 
 /** The repository folder: ADMIN_CONTENT_ROOT when a test names one, else two levels up. */
-const contentRoot = (env: Env, cwd: string): string =>
+export const contentRoot = (env: Env, cwd: string): string =>
   env.ADMIN_CONTENT_ROOT || resolve(cwd, "../..");
 
 /** The one file that holds the keys, under the same repository folder the content uses. */
@@ -65,16 +73,44 @@ function isTest(value: unknown): boolean {
   );
 }
 
+const isSent = (value: unknown): boolean =>
+  hasExactly(value, ["print", "id", "updatedAt"]) &&
+  typeof value.print === "string" &&
+  typeof value.id === "string" &&
+  typeof value.updatedAt === "number";
+
+const isText = (value: unknown) => typeof value === "string";
+
+function isSite(value: unknown): boolean {
+  if (!hasExactly(value, ["project", "sent"]) || !isObject(value.sent)) return false;
+  const { project, sent } = value;
+  return (
+    hasExactly(project, ["id", "teamId", "name", "team"]) &&
+    isText(project.id) &&
+    isText(project.name) &&
+    (project.teamId === null || isText(project.teamId)) &&
+    (project.team === null || isText(project.team)) &&
+    Object.values(sent).every(isSent)
+  );
+}
+
+function isKept(service: string, kept: unknown): boolean {
+  if (!isObject(kept)) return false;
+  const chosen = service === "vercel" && Object.hasOwn(kept, "site");
+  if (chosen && !isSite(kept.site)) return false;
+  return (
+    hasExactly(kept, ["id", "key", "test", ...(chosen ? ["site"] : [])]) &&
+    typeof kept.id === "string" &&
+    isKey(kept.key) &&
+    isTest(kept.test)
+  );
+}
+
 function isStored(value: unknown): value is Stored {
   if (!hasExactly(value, ["version", "services"]) || value.version !== 1) return false;
   if (!isObject(value.services)) return false;
   return Object.entries(value.services).every(
-    ([service, kept]) =>
-      isService(service) &&
-      hasExactly(kept, ["id", "key", "test"]) &&
-      typeof kept.id === "string" &&
-      isKey(kept.key) &&
-      isTest(kept.test),
+    ([service, kept]) => isService(service) && isKept(service, kept),
   );
 }
 
@@ -134,7 +170,7 @@ function inTurn<T>(path: string, work: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function ago(then: Date, now: Date): string {
+export function ago(then: Date, now: Date): string {
   const seconds = Math.floor((now.getTime() - then.getTime()) / 1000);
   if (seconds < 60) return "just now";
   const [size, unit] =
@@ -183,6 +219,24 @@ export function connectionStore(path: string, { rename = files.rename } = {}) {
     remove: (service: Service) =>
       change((services) => {
         delete services[service];
+      }),
+    /** The saved Vercel token with the project chosen for it, or null without a token. */
+    async vercel() {
+      const kept = (await load(path)).services.vercel;
+      return kept ? { id: kept.id, key: kept.key, site: kept.site ?? null } : null;
+    },
+    /** Keeps the choice beside the token it was made with; a replaced token starts over. */
+    choose: (id: string, project: Project) =>
+      change((services) => {
+        const kept = services.vercel;
+        if (kept?.id !== id) return false;
+        if (kept.site?.project.id !== project.id) kept.site = { project, sent: {} };
+        return true;
+      }),
+    remember: (id: string, projectId: string, sent: Record<string, Sent>) =>
+      change((services) => {
+        const site = services.vercel?.id === id ? services.vercel.site : undefined;
+        if (site?.project.id === projectId) site.sent = { ...site.sent, ...sent };
       }),
     async use(service: Service) {
       const kept = (await load(path)).services[service];
@@ -255,11 +309,12 @@ function judge(call: Call, text: string | null): TestResult {
 export async function testKey(
   service: Service,
   key: string,
-  { fetch = globalThis.fetch as Fetch, timeoutMs = TIMEOUT_MS } = {},
+  { fetch = globalThis.fetch as Fetch, timeoutMs = TIMEOUT_MS, env = process.env as Env } = {},
 ): Promise<TestResult> {
   const call = CALLS[service];
+  const url = service === "vercel" ? `${vercelBase(env)}/v2/user` : call.url;
   try {
-    const response = await fetch(call.url, {
+    const response = await fetch(url, {
       method: "GET",
       headers: { ...call.headers, authorization: `Bearer ${key}` },
       redirect: "manual",
@@ -300,7 +355,7 @@ function parseKey(value: unknown): Parsed<{ service: Service; key: string }> {
 }
 
 /** Keys do not live in the database, so their routes must not need it to be running. */
-const noDatabase: Database = (use) =>
+export const noDatabase: Database = (use) =>
   use({
     sql: { begin: (work: (tx: null) => unknown) => work(null) },
   } as unknown as Connection);
@@ -387,7 +442,7 @@ export async function readConnections({
   path?: string;
   now?: () => Date;
   github?: () => Promise<GithubFacts>;
-} = {}): Promise<ConnectionsView> {
+} = {}): Promise<Omit<ConnectionsView, "vercel">> {
   const at = now();
   const [read, asked] = await Promise.all([
     connectionStore(path).read(at),

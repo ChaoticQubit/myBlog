@@ -281,12 +281,16 @@ export function DoneView({
   previous,
   retrying,
   onRetry,
+  rebuilding,
+  onRebuild,
   onClose,
 }: {
   shipped: Shipped;
   previous: string | null;
   retrying: boolean;
   onRetry: () => void;
+  rebuilding?: boolean;
+  onRebuild?: () => void;
   onClose?: () => void;
 }) {
   const one = shipped.count === 1;
@@ -310,6 +314,13 @@ export function DoneView({
         {counted(shipped.count, "change")} {one ? "is" : "are"} live now.
       </p>
       <p className="adm-mut">{REBUILT[shipped.rebuild]}</p>
+      {shipped.rebuild === "failed" && onRebuild ? (
+        <p>
+          <Button aria-disabled={rebuilding} onClick={onRebuild}>
+            {rebuilding ? "Trying" : "Try the rebuild again"}
+          </Button>
+        </p>
+      ) : null}
       {shipped.search === "behind" ? (
         <div className="adm-issues">
           <p>Search is still catching up, so it may miss the newest words.</p>
@@ -530,9 +541,16 @@ function useSender<V>(url: string) {
 function Finished({ shipped, onClose }: { shipped: Sent; onClose?: () => void }) {
   const search = useSender<{ search: Search }>("/live/search");
   const [state, setState] = useState(shipped.search);
+  const rebuilder = useSender<{ rebuild: Rebuild }>("/live/rebuild");
+  const [rebuild, setRebuild] = useState(shipped.rebuild);
   return (
     <DoneView
-      shipped={{ ...shipped, search: state }}
+      shipped={{ ...shipped, search: state, rebuild }}
+      rebuilding={rebuilder.sending}
+      onRebuild={async () => {
+        const outcome = await rebuilder.send({});
+        if (outcome?.kind === "saved") setRebuild(outcome.value.rebuild);
+      }}
       previous={shipped.previous}
       retrying={search.sending}
       onClose={onClose}

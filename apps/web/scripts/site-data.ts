@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readdir, rm } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { assertRole, connect, DatabaseUrlError, type Env } from "@myblog/db/client";
 import { UnreadableItem } from "@myblog/site/live";
 import { indexSite, mediaFiles, resumePdf } from "@myblog/site/pages/site";
 import { DEFAULT_SITE_DESIGN } from "@myblog/site/settings";
 import { encodeSite, readSiteData, type SiteData, writeWhole } from "@myblog/site/site-data";
 import { accentCss, activeTemplateId } from "@myblog/templates/registry";
+import { CERTIFICATE } from "../lib/certificate.ts";
 import { sitePaths } from "../lib/site-data";
+import { CertificateError, writeCertificate } from "./certificate.ts";
 
 export class SiteStepError extends Error {}
 
@@ -44,7 +46,7 @@ const TEMPORARY = String.raw`(\.[0-9a-f]{12}\.tmp)?`;
 const IMAGE = String.raw`[0-9a-f]{64}-[1-9][0-9]*\.(webp|png|jpg)`;
 const IMAGE_PATH = new RegExp(`^/media/(${IMAGE})$`);
 const OWN_IMAGES = new RegExp(`^${IMAGE}${TEMPORARY}$`);
-const OWN_DATA = new RegExp(String.raw`^(site\.json|accent\.css)${TEMPORARY}$`);
+const OWN_DATA = new RegExp(String.raw`^(site\.json|accent\.css|db-ca\.crt)${TEMPORARY}$`);
 const OWN_RESUME_LEFTOVERS = /^resume\.pdf(\.[0-9a-f]{12})?\.tmp$/;
 
 export function chooseSource(env: Env): Source {
@@ -145,7 +147,7 @@ async function sweep(folder: string, own: RegExp, keep: ReadonlySet<string>) {
   return { removed, strangers };
 }
 
-async function write(app: string, source: Source, release: Release): Promise<Written> {
+async function write(app: string, source: Source, release: Release, env: Env): Promise<Written> {
   const paths = sitePaths(app);
   await mkdir(paths.folder, { recursive: true });
   await mkdir(paths.media, { recursive: true });
@@ -165,7 +167,9 @@ async function write(app: string, source: Source, release: Release): Promise<Wri
   await writeWhole(paths.data, encodeSite(release.data));
 
   const media = await sweep(paths.media, OWN_IMAGES, new Set(release.images.keys()));
-  const folder = await sweep(paths.folder, OWN_DATA, new Set(["site.json", "accent.css"]));
+  const kept = new Set(["site.json", "accent.css"]);
+  if (await writeCertificate(app, env)) kept.add(basename(CERTIFICATE));
+  const folder = await sweep(paths.folder, OWN_DATA, kept);
   const named = (all: readonly string[]) => all.map((path) => relative(app, path)).sort();
   return {
     source,
@@ -183,12 +187,13 @@ async function write(app: string, source: Source, release: Release): Promise<Wri
 export async function buildSiteData(options: Options): Promise<Written> {
   const { app, env } = options;
   const source = chooseSource(env);
-  if (source === "empty") return write(app, source, nothing(env));
-  if (source === "live") return write(app, source, await readRelease(options));
+  await writeCertificate(app, env);
+  if (source === "empty") return write(app, source, nothing(env), env);
+  if (source === "live") return write(app, source, await readRelease(options), env);
   const { FixtureError, withFixtureSite } = await import("../../../scripts/scratch-db");
   try {
     return await withFixtureSite(env, async (reader) =>
-      write(app, source, await readRelease({ ...options, env: reader })),
+      write(app, source, await readRelease({ ...options, env: reader }), env),
     );
   } catch (error) {
     if (error instanceof FixtureError) throw new SiteStepError(error.message);
@@ -203,6 +208,7 @@ export async function buildSiteData(options: Options): Promise<Written> {
 export function explain(error: unknown): string {
   if (
     error instanceof SiteStepError ||
+    error instanceof CertificateError ||
     error instanceof UnreadableItem ||
     error instanceof assert.AssertionError
   ) {

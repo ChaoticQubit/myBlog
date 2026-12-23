@@ -7,6 +7,7 @@ const posts = new Map([
   ["release", routes.release],
   ["back", routes.back],
   ["search", routes.search],
+  ["rebuild", routes.rebuild],
 ]);
 
 type Context = { params: Promise<{ step: string }> };
