@@ -1,27 +1,60 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeAll, connect } from "@myblog/db/client";
+import postgres from "postgres";
 import { samplePdf } from "../../../fixtures/resume-pdf.ts";
+import { migrate, realRun } from "../../../scripts/db.ts";
 import { readAbout } from "./about.ts";
 import { createDeployer, type NotifyResult } from "./deploy.ts";
 import type { Resolved } from "./target.ts";
 
 const required = process.env.REQUIRE_DB === "1";
-const localUrl = process.env.DATABASE_URL_OWNER_ADMIN ?? "";
+const adminUrl = process.env.DATABASE_URL_LOCAL ?? "";
+const passwords = {
+  web_reader: process.env.WEB_READER_PASSWORD ?? "",
+  indexer: process.env.INDEXER_PASSWORD ?? "",
+  owner_admin: process.env.OWNER_ADMIN_PASSWORD ?? "",
+};
+const scratch = `deploy_saves_${randomBytes(6).toString("hex")}`;
+const root = join(import.meta.dir, "../../..");
 const HOST = "admin.localhost:4100";
 const PROD_URL = "postgres://owner_admin:x@prod.example.test:5432/postgres";
 
+function urlFor(user: string, password: string): string {
+  const url = new URL(adminUrl);
+  url.username = user;
+  url.password = password;
+  url.pathname = `/${scratch}`;
+  return url.toString();
+}
+
 async function probe(): Promise<string> {
-  if (localUrl === "") return "DATABASE_URL_OWNER_ADMIN is not set";
+  if (adminUrl === "") return "DATABASE_URL_LOCAL is not set";
+  if (Object.values(passwords).includes("")) return "a role password is not set";
+  const server = postgres(adminUrl, { max: 1, connect_timeout: 3, onnotice: () => {} });
   try {
-    await connect("owner_admin").sql`select 1`;
+    await server`select 1`;
     return "";
   } catch (error) {
     return `database is not reachable: ${(error as Error).message}`;
+  } finally {
+    await server.end({ timeout: 1 });
   }
 }
+
+/** The saves under test write to a database made for this run, never to the one that is there. */
+async function onServer(statement: string): Promise<void> {
+  const server = postgres(adminUrl, { max: 1, onnotice: () => {} });
+  try {
+    await server.unsafe(statement);
+  } finally {
+    await server.end({ timeout: 1 });
+  }
+}
+
 const skipReason = await probe();
 if (skipReason !== "" && required) throw new Error(`deploy-saves.db.test.ts: ${skipReason}`);
 if (skipReason !== "") console.warn(`deploy-saves.db.test.ts skipped: ${skipReason}`);
@@ -134,13 +167,32 @@ async function resumeIntent(target: string, intent: string, id: number): Promise
   return resumeRoute.POST(request);
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "admin-deploy-saves-"));
   mkdirSync(join(dir, "content", "unfinished"), { recursive: true });
   process.env.ADMIN_CONTENT_ROOT = dir;
   process.env.ADMIN_TARGET_FILE = join(dir, ".admin-target");
   process.env.PROD_OWNER_ADMIN_URL = PROD_URL;
-});
+  if (skipReason !== "") return;
+  await onServer(`create database ${scratch}`);
+  const base = new URL(adminUrl);
+  const env = {
+    DATABASE_URL_LOCAL: urlFor(
+      decodeURIComponent(base.username),
+      decodeURIComponent(base.password),
+    ),
+    WEB_READER_PASSWORD: passwords.web_reader,
+    INDEXER_PASSWORD: passwords.indexer,
+    OWNER_ADMIN_PASSWORD: passwords.owner_admin,
+  };
+  migrate(
+    { run: realRun, env, dotenv: () => ({}), now: () => new Date(), root, log: () => {} },
+    "local",
+    "packages/db/migrations",
+  );
+  await closeAll();
+  process.env.DATABASE_URL_OWNER_ADMIN = urlFor("owner_admin", passwords.owner_admin);
+}, 120_000);
 
 beforeEach(() => {
   notified = [];
@@ -155,11 +207,8 @@ afterEach(() => {
 afterAll(async () => {
   process.env = { ...saved };
   rmSync(dir, { recursive: true, force: true });
-  if (skipReason === "") {
-    await connect("owner_admin").sql`delete from media_entries
-      where title like 'Deploy leftover %' or title = 'Deploy shelf local'`;
-  }
   await closeAll();
+  if (skipReason === "") await onServer(`drop database if exists ${scratch} with (force)`);
 });
 
 describe.skipIf(skipReason !== "")("no save calls the deploy hook or leaves the local copy", () => {
