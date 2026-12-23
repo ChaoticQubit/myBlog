@@ -219,3 +219,12 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+.admin .es-text .es-video {
+  padding: var(--adm-space-4);
+  font-family: var(--adm-font);
+  font-size: var(--adm-text-small);
+  color: var(--adm-muted);
+  border: 1px solid var(--adm-line);
+  border-radius: var(--adm-radius-control);
+}
