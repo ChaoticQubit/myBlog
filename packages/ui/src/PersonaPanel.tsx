@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  type FormEvent,
-  type KeyboardEvent,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useReducer, useRef, useState } from "react";
 import { invariant } from "./lib/invariant";
 
 export type Citation = { id: string; label: string; url: string };
@@ -191,31 +184,6 @@ export function release(controller: AbortController): void {
   held = null;
 }
 
-let conversation = initial;
-let stopping = false;
-const kept = { draft: "", withPage: true };
-const watchers = new Set<() => void>();
-
-function watch(watcher: () => void) {
-  watchers.add(watcher);
-  return () => void watchers.delete(watcher);
-}
-
-function dispatch(action: Action): void {
-  conversation = reduce(conversation, action);
-  for (const watcher of watchers) watcher();
-}
-
-/** A value that is still there when the next page mounts the panel again. */
-function useKept<K extends keyof typeof kept>(key: K) {
-  const [value, setValue] = useState(kept[key]);
-  function keep(next: (typeof kept)[K]) {
-    kept[key] = next;
-    setValue(next);
-  }
-  return [value, keep] as const;
-}
-
 const STARTERS = [
   "What is Arman working on?",
   "Which essay should I read first?",
@@ -287,7 +255,6 @@ type PanelProps = {
   open: boolean;
   /** The first line of the chat, from the site settings. */
   opener: string;
-  restored: boolean;
   onClose: () => void;
   pathname: string;
   unavailable: boolean;
@@ -295,21 +262,24 @@ type PanelProps = {
 };
 
 /**
- * The nonmodal chat panel. It holds the conversation in memory only, across pages until a reload:
- * nothing is stored, a request is aborted on Stop, Clear and Close, and a failed or stopped
- * question is resent only when the visitor presses Retry.
+ * The nonmodal chat panel. It holds the conversation in memory only: nothing is stored, a request
+ * is aborted on Stop, Clear, Close and unmount, and a failed or stopped question is resent only
+ * when the visitor presses Retry.
  */
-export function PersonaPanel(props: PanelProps) {
-  const { open, opener, restored, onClose, pathname, unavailable, onUnavailable } = props;
-  const state = useSyncExternalStore(
-    watch,
-    () => conversation,
-    () => initial,
-  );
-  const [draft, setDraft] = useKept("draft");
-  const [withPage, setWithPage] = useKept("withPage");
+export function PersonaPanel({
+  open,
+  opener,
+  onClose,
+  pathname,
+  unavailable,
+  onUnavailable,
+}: PanelProps) {
+  const [state, dispatch] = useReducer(reduce, initial);
+  const [draft, setDraft] = useState("");
+  const [withPage, setWithPage] = useState(true);
   const [blocked, setBlocked] = useState(false);
-  const quiet = useRef(restored);
+  const live = useRef<AbortController | null>(null);
+  const stopping = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const slug = pageSlug(pathname);
@@ -318,8 +288,7 @@ export function PersonaPanel(props: PanelProps) {
   const pending = phase.name === "pending";
 
   useEffect(() => {
-    if (open && !quiet.current) heading.current?.focus();
-    quiet.current = false;
+    if (open) heading.current?.focus();
   }, [open]);
 
   useEffect(() => {
@@ -330,10 +299,19 @@ export function PersonaPanel(props: PanelProps) {
     return () => clearTimeout(timer);
   }, [phase]);
 
+  useEffect(
+    () => () => {
+      stopping.current = false;
+      live.current?.abort();
+    },
+    [],
+  );
+
   async function run(question: string, prior: readonly Turn[]) {
     const controller = acquire();
     if (controller === null) return;
-    stopping = false;
+    live.current = controller;
+    stopping.current = false;
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
@@ -357,24 +335,25 @@ export function PersonaPanel(props: PanelProps) {
       });
     } catch {
       if (controller.signal.aborted) {
-        if (stopping) dispatch({ type: "stopped" });
+        if (stopping.current) dispatch({ type: "stopped" });
       } else {
         dispatch({ type: "failed", failure: "network" });
       }
     } finally {
       release(controller);
+      live.current = null;
     }
   }
 
   function stop() {
-    stopping = true;
-    held?.abort();
+    stopping.current = true;
+    live.current?.abort();
   }
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
     const question = draft.trim();
-    if (question === "" || pending || unavailable || blocked || held !== null) return;
+    if (question === "" || pending || unavailable || blocked || live.current !== null) return;
     const prior = state.turns;
     setDraft("");
     dispatch({ type: "send", question });
@@ -383,14 +362,14 @@ export function PersonaPanel(props: PanelProps) {
 
   function retry() {
     if (phase.name !== "failed" && phase.name !== "stopped") return;
-    if (blocked || unavailable || held !== null) return;
+    if (blocked || unavailable || live.current !== null) return;
     dispatch({ type: "retry" });
     void run(phase.question, state.turns.slice(0, -1));
   }
 
   function clear() {
-    stopping = false;
-    held?.abort();
+    stopping.current = false;
+    live.current?.abort();
     dispatch({ type: "clear" });
     setDraft("");
     heading.current?.focus();
