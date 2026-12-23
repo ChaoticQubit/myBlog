@@ -366,7 +366,9 @@ test("removes what is unused, keeps what is used, and says what the site still s
   await review.getByRole("button", { name: "Make it live" }).click();
   await expect(review.getByText("Nothing went live.")).toBeVisible();
   await expect(review.getByText(`${PREFIX} essay`).first()).toBeVisible();
-  await expect(review.getByText("It uses an image which is not in this release.")).toBeVisible();
+  await expect(
+    review.getByText("It uses an image which would not be on the site. Tick the changes to both"),
+  ).toBeVisible();
   expect(await asOwner(async ({ sql }) => sql`select hash from live_items`)).toEqual(liveBefore);
 });
 
