@@ -38,6 +38,12 @@ export const SECTIONS: readonly Section[] = [
     label: "Shelf",
   },
   {
+    slug: "images",
+    group: "Content",
+    icon: "images",
+    label: "Images",
+  },
+  {
     slug: "profile",
     group: "Site",
     icon: "about",
