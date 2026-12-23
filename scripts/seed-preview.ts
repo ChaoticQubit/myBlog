@@ -5,12 +5,12 @@ import { createScratchDatabase, type Scratch, seedFixtureSite } from "./scratch-
 export const PREVIEW_DATABASE = "preview_fixtures";
 
 /**
- * Makes the sample database again: a release of `fixtures/` that the sample preview's pages,
+ * Makes the sample database `name` again: a release of `fixtures/` that the sample preview's pages,
  * search and chat all read. The owner's own database on the same server is not touched. Without
  * the embed function search still matches by word.
  */
-export async function seedPreview(env: Env = process.env): Promise<Scratch> {
-  const scratch = createScratchDatabase(PREVIEW_DATABASE, env);
+export async function seedPreview(name: string, env: Env = process.env): Promise<Scratch> {
+  const scratch = createScratchDatabase(name, env);
   await seedFixtureSite(scratch);
   const url = env.EMBED_URL ?? "";
   const secret = env.EMBED_SECRET ?? "";
@@ -27,6 +27,6 @@ export async function seedPreview(env: Env = process.env): Promise<Scratch> {
 }
 
 if (import.meta.main) {
-  await seedPreview();
+  await seedPreview(PREVIEW_DATABASE);
   console.log(`seed-preview: the sample site is in the database ${PREVIEW_DATABASE}`);
 }
