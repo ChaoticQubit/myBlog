@@ -5,10 +5,9 @@ import { itemStates } from "@myblog/site/states";
 import { readWorking } from "@myblog/site/working";
 import type { ShelfData, ShelfItem } from "@myblog/ui/admin/ShelfScreen";
 import type { Problem, SaveAnswer } from "@myblog/ui/admin/useSave";
-import { SHELF_KINDS, type ShelfEntry, type ShelfKind, snapshotShelf } from "@myblog/ui/lib/shelf";
+import { SHELF_KINDS, type ShelfEntry, type ShelfKind } from "@myblog/ui/lib/shelf";
 import { type ActionDeps, action, type Parsed, type SaveOutcome, type Tx } from "./action.ts";
 import { type Database, withDatabase } from "./database.ts";
-import { appendShelfSnapshot } from "./essays.ts";
 import { cleanText, MAX_POSITION } from "./github-sync.ts";
 
 export const MAX_TITLE = 300;
@@ -482,19 +481,4 @@ export async function listPublicMedia(connection: Connection): Promise<ShelfEntr
     finishedOn: row.finished_on,
     position: row.position,
   }));
-}
-
-/**
- * Copies the current shelf into the session of the extra YAML. With nothing current there is
- * nothing to copy, so the result is a refusal and the existing session is left untouched.
- */
-export function snapshotExtra(
-  extra: string,
-  entries: readonly ShelfEntry[],
-): { ok: true; extra: string } | { ok: false; reason: string } {
-  const snapshot = snapshotShelf(entries);
-  if (Object.keys(snapshot).length === 0) {
-    return { ok: false, reason: "nothing is current on the shelf, the session is unchanged" };
-  }
-  return { ok: true, extra: appendShelfSnapshot(extra, snapshot) };
 }

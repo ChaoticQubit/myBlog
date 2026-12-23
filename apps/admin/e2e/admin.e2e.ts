@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
@@ -10,14 +9,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { type Connection, connect as connectDb } from "@myblog/db/client";
 import { DEFAULT_FEATURES } from "@myblog/site/features";
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
-import {
-  ADMIN_KEY,
-  HOOK_PORT,
-  LOCAL_DB_URL,
-  PIN_PORT,
-  TARGET_FILE,
-  WRITING_ROOT,
-} from "../playwright.config.ts";
+import { ADMIN_KEY, HOOK_PORT, LOCAL_DB_URL, TARGET_FILE } from "../playwright.config.ts";
 
 function rawRequest(
   host: string,
@@ -332,13 +324,20 @@ test.describe("the menu", () => {
     page,
   }) => {
     await storeFeatures({ writing: true, shelf: false });
-    await page.goto("/writing/new");
+    const connection = owner();
+    const [essay] = await connection.sql`insert into articles (slug, body)
+      values ('e2e-menu', '{"version": 1, "blocks": []}') returning id::text as id`;
+    await connection.close();
+    await page.goto(`/writing/${essay?.id}`);
     const menu = page.getByRole("navigation", { name: "Admin sections" });
     await expect(menu.locator('[aria-current="page"]')).toHaveText("Writing");
     await expect(menu.getByRole("link", { name: "Shelf Off" })).toHaveAttribute("href", "/shelf");
     await expect(menu.getByRole("link", { name: "Writing", exact: true })).toBeVisible();
     await expect(page.getByText("Database connected")).toBeVisible();
     await expect(page.locator(".adm-top")).not.toContainText("Writing");
+    const after = owner();
+    await after.sql`delete from articles where slug = 'e2e-menu'`;
+    await after.close();
   });
 
   test("a broken settings row leaves the menu unmarked and says so", async ({ page }) => {
@@ -726,224 +725,6 @@ async function fetchNoFollow(path: string, authed = false): Promise<Response> {
 }
 
 const ORIGIN = { Origin: "http://admin.localhost:4100" };
-const PIN_SHA = "b".repeat(40);
-const PIN_FILE = "fn main() {}\nfn other() {}\nfn third() {}\n";
-
-function blobSha(text: string): string {
-  return createHash("sha1")
-    .update(`blob ${Buffer.byteLength(text)}\0`)
-    .update(text)
-    .digest("hex");
-}
-
-function fakeGithub(): Server {
-  const repo = (priv: boolean) => ({
-    id: 7,
-    private: priv,
-    visibility: priv ? "private" : "public",
-    default_branch: "main",
-  });
-  return createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://x");
-    const json = (body: unknown, status = 200) => {
-      res.writeHead(status, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(body));
-    };
-    const path = url.pathname;
-    if (path === "/repos/pub/lib") return json(repo(false));
-    if (path === "/repos/priv/lib") return json(repo(true));
-    if (/^\/repos\/(pub|priv)\/lib\/commits\//.test(path)) return json({ sha: PIN_SHA });
-    if (path.startsWith("/repos/pub/lib/compare/")) return json({ status: "identical" });
-    if (path === "/repos/pub/lib/contents/src/main.rs") {
-      return json({
-        type: "file",
-        sha: blobSha(PIN_FILE),
-        size: Buffer.byteLength(PIN_FILE),
-        encoding: "base64",
-        content: Buffer.from(PIN_FILE).toString("base64"),
-      });
-    }
-    return json({ message: "Not Found" }, 404);
-  });
-}
-
-const PUBLISHED = [
-  "---",
-  "title: Published one",
-  "slug: published-one",
-  "summary: Out.",
-  "status: published",
-  "date: 2026-12-12",
-  "---",
-  "",
-  "Public text.",
-  "",
-].join("\n");
-
-test.describe("writing", () => {
-  let github: Server;
-
-  test.beforeAll(async () => {
-    github = fakeGithub();
-    await new Promise<void>((done) => github.listen(PIN_PORT, "127.0.0.1", done));
-  });
-
-  test.afterAll(async () => {
-    await new Promise((done) => github.close(done));
-    rmSync(WRITING_ROOT, { recursive: true, force: true });
-  });
-
-  test.beforeEach(() => {
-    rmSync(WRITING_ROOT, { recursive: true, force: true });
-    mkdirSync(join(WRITING_ROOT, "content", "writing"), { recursive: true });
-    writeFileSync(join(WRITING_ROOT, "content", "writing", "published-one.md"), PUBLISHED);
-  });
-
-  const draftFile = () => join(WRITING_ROOT, "drafts", "e2e-draft.md");
-
-  async function writeDraft(page: Page, body = "Hello **world**.") {
-    await page.goto("/writing/new");
-    await page.getByLabel("Title").fill("E2E draft");
-    await page.getByLabel("Slug").fill("e2e-draft");
-    await page.getByLabel("Summary").fill("A summary.");
-    await page.getByLabel("Body (Markdown)").fill(body);
-  }
-
-  test("lists drafts and published essays, and a saved draft persists", async ({ page }) => {
-    await writeDraft(page);
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect(page).toHaveURL(/\/writing\/e2e-draft\?place=drafts$/);
-    expect(readFileSync(draftFile(), "utf8")).toContain("Hello **world**.");
-    expect(existsSync(join(WRITING_ROOT, "content", "writing", "e2e-draft.md"))).toBe(false);
-
-    await page.close();
-    const back = await page.context().newPage();
-    await back.goto("/writing");
-    await expect(back.getByRole("link", { name: "E2E draft" })).toBeVisible();
-    await expect(back.getByRole("link", { name: "Published one" })).toBeVisible();
-    await back.getByRole("link", { name: "E2E draft" }).click();
-    await expect(back.getByLabel("Body (Markdown)")).toHaveValue(/Hello \*\*world\*\*\./);
-  });
-
-  test("a draft is never part of the public content", async ({ page }) => {
-    await writeDraft(page);
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect(page).toHaveURL(/e2e-draft/);
-    const { loadEssays } = await import("@myblog/content/load");
-    const set = loadEssays({ root: WRITING_ROOT, env: { NODE_ENV: "production" } });
-    expect(set.published.map((essay) => essay.front.slug)).toEqual(["published-one"]);
-  });
-
-  test("a save over a newer edit is refused with 409 and keeps the newer file", async ({
-    page,
-  }) => {
-    await writeDraft(page);
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect(page).toHaveURL(/e2e-draft/);
-    await page.getByLabel("Body (Markdown)").fill("My stale edit.");
-    const newer = readFileSync(draftFile(), "utf8").replace("Hello **world**.", "Newer elsewhere.");
-    writeFileSync(draftFile(), newer);
-    const [response] = await Promise.all([
-      page.waitForResponse((res) => res.url().endsWith("/writing/edit")),
-      page.getByRole("button", { name: "Save" }).click(),
-    ]);
-    expect(response.status()).toBe(409);
-    expect(readFileSync(draftFile(), "utf8")).toBe(newer);
-  });
-
-  test("the preview is rendered by the server, safe, in both themes and at phone width", async ({
-    page,
-  }) => {
-    await writeDraft(page, "Hello **bold**.\n\n<script>window.hacked = 1</script>\n");
-    await page.getByRole("button", { name: "Preview" }).click();
-    const preview = page.getByRole("region", { name: "Preview" });
-    await expect(preview.locator("strong")).toHaveText("bold");
-    await expect(preview.locator("script")).toHaveCount(0);
-    expect(await page.evaluate(() => "hacked" in window)).toBe(false);
-    expect(existsSync(draftFile())).toBe(false);
-
-    const paper: Record<string, string> = {
-      dark: "rgb(24, 25, 23)",
-      light: "rgb(250, 248, 242)",
-    };
-    for (const theme of ["dark", "light"]) {
-      await page.evaluate((t) => {
-        document.documentElement.dataset.theme = t;
-      }, theme);
-      const color = await preview.evaluate((el) => getComputedStyle(el).backgroundColor);
-      expect(color).toBe(paper[theme]);
-    }
-    await page.setViewportSize({ width: 375, height: 700 });
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
-  });
-
-  async function fillPin(page: Page, owner: string) {
-    await page.getByLabel("Owner", { exact: true }).fill(owner);
-    await page.getByLabel("Repository", { exact: true }).fill("lib");
-    await page.getByLabel("Branch, tag or commit").fill("main");
-    await page.getByLabel("Path in the repository").fill("src/main.rs");
-    await page.getByLabel("First line").fill("1");
-    await page.getByLabel("Last line").fill("2");
-    await page.getByLabel("Id", { exact: true }).fill("entry");
-    await page.getByLabel("Label", { exact: true }).fill("The entry point");
-    await page.getByLabel("Primary source").check();
-    await page.getByRole("button", { name: "Verify and insert pin" }).click();
-  }
-
-  test("a pin is inserted only after the resolver verifies it", async ({ page }) => {
-    await writeDraft(page);
-    await fillPin(page, "priv");
-    await expect(page.getByRole("alert").filter({ hasText: "Pin not added" })).toBeVisible();
-    await expect(page.getByLabel(/Other front matter/)).toHaveValue("");
-    await expect(page.getByLabel("Title")).toHaveValue("E2E draft");
-
-    await fillPin(page, "pub");
-    await expect(page.getByRole("status").filter({ hasText: "Pin verified" })).toBeVisible();
-    await expect(page.getByLabel(/Other front matter/)).toHaveValue(new RegExp(PIN_SHA));
-    await page.getByRole("button", { name: "Save" }).click();
-    await expect(page).toHaveURL(/e2e-draft/);
-    const saved = readFileSync(draftFile(), "utf8");
-    expect(saved).toContain("repository: pub/lib");
-    expect(saved).toContain(`commit: ${PIN_SHA}`);
-  });
-
-  test("a write is refused for a stale target, a bad key or a path in the slug", async ({
-    request,
-  }) => {
-    const form = {
-      displayedTarget: "local",
-      key: "new-0123456789abcdef",
-      base: "none",
-      place: "drafts",
-      intent: "save",
-      title: "T",
-      slug: "../../escape",
-      summary: "",
-      tags: "",
-      status: "draft",
-      date: "",
-      extra: "",
-      body: "x",
-    };
-    const post = (over: Record<string, string>) =>
-      request.post("/writing/edit", {
-        headers: ORIGIN,
-        form: { ...form, ...over },
-        maxRedirects: 0,
-      });
-    expect((await post({ displayedTarget: "prod" })).status()).toBe(409);
-    expect((await post({ displayedTarget: "" })).status()).toBe(400);
-    expect((await post({ key: "../x" })).status()).toBe(400);
-    expect((await post({ place: "../etc" })).status()).toBe(400);
-    expect((await post({})).status()).toBe(303);
-    expect(existsSync(join(WRITING_ROOT, "escape.md"))).toBe(false);
-    expect(existsSync(join(WRITING_ROOT, "drafts", "escape.md"))).toBe(false);
-  });
-});
-
 test.describe("health", () => {
   test("the health page shows every signal and never the hook address", async ({ page }) => {
     await page.goto("/health");

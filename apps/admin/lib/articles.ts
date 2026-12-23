@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Notes } from "@myblog/blocks/from-markdown";
-import type { Doc, Inline } from "@myblog/blocks/model";
+import { type Doc, type Inline, walk } from "@myblog/blocks/model";
 import { parseDoc } from "@myblog/blocks/parse";
 import type { Connection } from "@myblog/db/client";
 import type { ArticleSource } from "@myblog/site/kinds";
@@ -18,9 +18,9 @@ const MAX_NOTES = 50;
 const MAX_PREVIOUS = 50;
 
 /**
- * The request limit of an essay save. The largest text `parseDoc` accepts is 200,000 references
- * to 100 character note ids plus 4,999 images, about 27 MB of JSON, and 50 notes add 5 MB.
- * The table stores far less, and `saveArticle` refuses that with a path instead of a bare 413.
+ * The request limit of an essay save. Editor JSON measured under 1.25 times the stored text for
+ * the densest marks and links, so a full body and fifty notes stay far under it. `saveArticle`
+ * refuses what the table cannot store with a path instead of a bare 413.
  */
 export const MAX_ESSAY_BYTES = 32 * 1024 * 1024;
 
@@ -233,7 +233,11 @@ const blanked = <T>(group: T): T =>
  * Checks everything with the parser of the live site, so a ready essay that saves can also be
  * published. A draft may still lack its title, summary and date.
  */
-function check({ fields, doc, notes }: EssayInput, rich: ReadonlySet<string>): Checked {
+function check(
+  { fields, doc, notes }: EssayInput,
+  rich: ReadonlySet<string>,
+  held: string,
+): Checked {
   const problems: Problem[] = [];
   const report = (path: string, reason: string) => problems.push({ path, reason });
   if (typeof fields !== "object" || fields === null) {
@@ -244,7 +248,8 @@ function check({ fields, doc, notes }: EssayInput, rich: ReadonlySet<string>): C
   }
   if (problems.length > 0) return { ok: false, problems };
   const { state } = fields;
-  if (state !== "draft" && state !== "ready") report("state", "Choose draft or ready.");
+  const kept = state === "withdrawn" && held === "withdrawn";
+  if (state !== "draft" && state !== "ready" && !kept) report("state", "Choose draft or ready.");
   const publishedOn = blank(fields.publishedOn);
   const updatedOn = blank(fields.updatedOn);
   const session = blanked(fields.session);
@@ -317,6 +322,24 @@ async function addressProblem(tx: Tx, id: string, slug: string): Promise<Problem
   return { path: "slug", reason };
 }
 
+const LOST_PICTURE: Problem = {
+  path: "body",
+  reason: "A picture in the text is not in your library. Remove it or add it again.",
+};
+
+async function holdsEveryPicture(tx: Tx, doc: Doc): Promise<boolean> {
+  const named = new Set<string>();
+  for (const visit of walk(doc.blocks)) {
+    if (visit.kind === "block" && visit.block.type === "image") named.add(visit.block.assetId);
+  }
+  const ids = [...named].flatMap((id) => idOf(id) ?? []);
+  if (ids.length < named.size) return false;
+  const [row] = await tx<{ found: number }[]>`
+    select count(*)::int as found from media_assets
+    where id::text in (select jsonb_array_elements_text(${json(ids)}::text::jsonb))`;
+  return row?.found === new Set(ids).size;
+}
+
 /** A project may name its essay by address alone, so those links move with a new address. */
 async function moveProjectLinks(tx: Tx, id: string, from: string, to: string): Promise<void> {
   await tx`with gone as (
@@ -340,8 +363,8 @@ export async function saveArticle(
   const id = idOf(input.id);
   if (!id) return { status: "not_found" };
   if (version === null || !VERSION_PATTERN.test(version)) return UNVERSIONED;
-  const [held] = await tx<{ slug: string; previous: string[]; version: string }[]>`
-    select slug, previous_slugs as previous, version::text as version
+  const [held] = await tx<{ slug: string; previous: string[]; state: string; version: string }[]>`
+    select slug, previous_slugs as previous, state, version::text as version
     from articles where id = ${id} for update`;
   if (!held) return { status: "not_found" };
   if (held.version !== version) return { status: "conflict", version: held.version };
@@ -349,7 +372,7 @@ export async function saveArticle(
   const rich = new Set(
     (await noteRows(tx, id)).filter((note) => note.kind !== "text").map((note) => note.key),
   );
-  const checked = check(input, rich);
+  const checked = check(input, rich, held.state);
   if (!checked.ok) return invalid(checked.problems);
   const { fields, doc, write, keys } = checked;
   const { slug, session, share } = fields;
@@ -372,6 +395,10 @@ export async function saveArticle(
       const reason = "The share image is not in the library. Choose another one.";
       problems.push({ path: "share.imageId", reason });
     }
+  }
+
+  if (lengths.body <= MAX_BODY_BYTES && !(await holdsEveryPicture(tx, doc))) {
+    problems.push(LOST_PICTURE);
   }
 
   await lockAddresses(tx);
@@ -499,6 +526,18 @@ async function essayStates(connection: Connection): Promise<(id: string) => Wher
     console.error("the essay states could not be read", error instanceof Error && error.name);
     return () => ({ state: "unknown" });
   }
+}
+
+/** Where one essay stands against the live site, and why it cannot be read when it cannot. */
+export function essayState(
+  given: string,
+  database: Database = withDatabase,
+): Promise<Pick<EssayListItem, "state" | "reason">> {
+  return database(async (connection) => {
+    assert(connection.role === "owner_admin", "essays must be read as owner_admin");
+    const where = await essayStates(connection);
+    return where(idOf(given) ?? "");
+  });
 }
 
 /** Every essay, undated drafts first and then the newest date, each with its true state. */

@@ -197,7 +197,7 @@ test("a link: added by key, refused in plain words, opened, changed and removed"
 
   await context.route("https://example.com/**", (route) => route.fulfill({ body: "there" }));
   await text(page).locator("a").click();
-  expect(page.url()).toContain("/editor-sample");
+  expect(page.url()).toContain("/writing/");
   await axe(page, "link settings");
   const popup = page.waitForEvent("popup");
   await press(page, "Open link");

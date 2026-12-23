@@ -4,8 +4,9 @@ import AxeBuilder from "@axe-core/playwright";
 import { connect } from "@myblog/db/client";
 import { unlabelledControls } from "@myblog/ui/lib/label-check";
 import { expect, type Page, test } from "@playwright/test";
-import { CONTENT_ROOT, TARGET_FILE, WRITING_ROOT } from "../playwright.config.ts";
+import { CONTENT_ROOT, TARGET_FILE } from "../playwright.config.ts";
 
+const ESSAY = "00000000-0000-4000-8000-00000000c1a1";
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const PAGES = [
   "/",
@@ -16,8 +17,8 @@ const PAGES = [
   "/about",
   "/persona",
   "/health",
-  "/writing/new",
-  "/writing/a-clean-install-is-a-useful-constraint?place=content",
+  `/writing/${ESSAY}`,
+  `/writing/${ESSAY}?view=read`,
 ];
 const AUDIT_DIR = process.env.AUDIT_DIR ?? "";
 
@@ -26,20 +27,17 @@ const PREFIX = "e2e-clarity";
 
 function seedFiles(): void {
   rmSync(CONTENT_ROOT, { recursive: true, force: true });
-  rmSync(WRITING_ROOT, { recursive: true, force: true });
   mkdirSync(join(CONTENT_ROOT, "content", "unfinished"), { recursive: true });
-  mkdirSync(join(WRITING_ROOT, "content", "writing"), { recursive: true });
   cpSync(new URL("about.md", FIXTURES), join(CONTENT_ROOT, "content", "about.md"));
   cpSync(new URL("unfinished", FIXTURES), join(CONTENT_ROOT, "content", "unfinished"), {
-    recursive: true,
-  });
-  cpSync(new URL("essays", FIXTURES), join(WRITING_ROOT, "content", "writing"), {
     recursive: true,
   });
 }
 
 async function seedRows(): Promise<void> {
   const owner = connect("owner_admin");
+  await owner.sql`insert into articles (id, slug, title, body)
+    values (${ESSAY}, ${`${PREFIX}-essay`}, 'A sample essay', '{"version": 1, "blocks": []}')`;
   await owner.sql`insert into media_entries (kind, title, creator, position, private)
     values ('book', ${`${PREFIX} sample book`}, 'Sample Author', 1, true)`;
   await owner.sql`insert into persona_facts (label, body, audience)
@@ -58,6 +56,7 @@ async function seedRows(): Promise<void> {
 
 async function clearRows(): Promise<void> {
   const owner = connect("owner_admin");
+  await owner.sql`delete from articles where id = ${ESSAY}`;
   await owner.sql`delete from media_entries where title like ${`${PREFIX}%`}`;
   await owner.sql`delete from persona_facts where label like ${`${PREFIX}%`}`;
   await owner.sql`delete from contact_links where label like ${`${PREFIX}%`}`;
@@ -76,7 +75,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await clearRows();
   rmSync(CONTENT_ROOT, { recursive: true, force: true });
-  rmSync(WRITING_ROOT, { recursive: true, force: true });
   rmSync(TARGET_FILE, { force: true });
 });
 
@@ -102,7 +100,7 @@ for (const path of PAGES) {
       const problems = unlabelledControls(await page.content());
       if (AUDIT_DIR) {
         mkdirSync(AUDIT_DIR, { recursive: true });
-        const name = path === "/" ? "home" : path.slice(1).split("?")[0]?.replaceAll("/", "-");
+        const name = path === "/" ? "home" : path.slice(1).replace(/[/?=]/g, "-");
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.screenshot({ path: join(AUDIT_DIR, `${name}.png`), fullPage: true });
         writeFileSync(

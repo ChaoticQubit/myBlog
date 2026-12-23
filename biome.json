@@ -32,7 +32,6 @@
       "includes": [
         "apps/web/app/layout.tsx",
         "apps/web/app/writing/**/page.tsx",
-        "apps/admin/app/writing/\\[slug\\]/page.tsx",
         "apps/web/app/writing/**/essay-view.tsx",
         "apps/web/app/profile-views.tsx",
         "apps/web/app/privacy/page.tsx"

@@ -1,8 +1,15 @@
+import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { type EditorJson, fromEditor } from "@myblog/blocks/editor";
 import { connect } from "@myblog/db/client";
 import { expect, type Page, test } from "@playwright/test";
 import sharp from "sharp";
+import { SAMPLES } from "./editor-samples.ts";
+
+type Sent = { title: string; content: EditorJson };
+
+const SEEDED = "e2e-editor-";
+const sent: Sent[] = [];
 
 const broken: string[] = [];
 
@@ -25,7 +32,10 @@ export function underPolicy(): void {
     broken.length = 0;
     await watch(page);
   });
-  test.afterEach(() => expect(broken).toEqual([]));
+  test.afterEach(async () => {
+    await sql((q) => q`delete from articles where slug like ${`${SEEDED}%`}`);
+    expect(broken).toEqual([]);
+  });
 }
 
 export const text = (page: Page) => page.getByRole("textbox", { name: "Essay" });
@@ -35,8 +45,35 @@ export const dock = (page: Page) =>
   page.getByRole("region", { name: "Settings for what is selected" });
 export const menu = (page: Page) => page.getByRole("listbox", { name: "Things to add" });
 
+/** Stores a new essay that holds one of the sample texts, and answers its id. */
+async function seed(sample: string): Promise<string> {
+  const make = SAMPLES[sample];
+  if (!make) throw new Error(`no sample called ${sample}`);
+  const { doc, notes } = make();
+  return sql(async (q) => {
+    const [made] = await q<{ id: string }[]>`
+      insert into articles (slug, title, body)
+      values (${`${SEEDED}${randomUUID()}`}, 'A test essay',
+        ${JSON.stringify(doc)}::text::jsonb)
+      returning id::text as id`;
+    if (!made) throw new Error("the essay was not stored");
+    for (const [key, content] of notes) {
+      await q`insert into article_notes (article_id, key, kind, text)
+        values (${made.id}, ${key}, 'text', ${JSON.stringify(content)}::text::jsonb)`;
+    }
+    return made.id;
+  });
+}
+
+/** Opens a sample on the page essays are written on, and keeps what that page sends to save. */
 export async function open(page: Page, sample = "mock") {
-  const answer = await page.goto(`/editor-sample?sample=${sample}`);
+  const id = await seed(sample);
+  sent.length = 0;
+  page.on("request", (request) => {
+    if (request.method() !== "POST" || !request.url().endsWith("/writing/save")) return;
+    sent.push((request.postDataJSON() as { value: Sent }).value);
+  });
+  const answer = await page.goto(`/writing/${id}`);
   expect(answer?.status()).toBe(200);
   expect(answer?.headers()["content-security-policy"]).toContain("default-src 'none'");
   await expect(text(page)).toBeVisible();
@@ -60,29 +97,40 @@ const settled = (page: Page) =>
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
 
-async function reported(page: Page) {
+let marks = 0;
+
+/** What the page sends to save once everything typed so far has reached it. */
+export async function reported(page: Page): Promise<Sent> {
   await settled(page);
-  const before = await page.evaluate(() => window.reports ?? 0);
-  await page.getByRole("textbox", { name: "Title", exact: true }).focus();
+  marks += 1;
+  const mark = `~${marks}`;
+  const title = page.getByRole("textbox", { name: "Title", exact: true });
+  await title.focus();
   await page.keyboard.press("End");
-  await page.keyboard.type("!");
-  await page.keyboard.press("Backspace");
-  await page.getByRole("textbox", { name: "Title", exact: true }).blur();
-  await expect.poll(() => page.evaluate(() => window.reports ?? 0)).toBeGreaterThan(before);
-  return page.evaluate(() => window.essay?.content);
+  await page.keyboard.type(mark);
+  await title.blur();
+  const marked = () => sent.findLast((each) => each.title.endsWith(mark));
+  await expect.poll(() => marked() !== undefined, { timeout: 30_000 }).toBe(true);
+  const found = marked() as Sent;
+  await title.focus();
+  await page.keyboard.press("End");
+  for (let at = 0; at < mark.length; at += 1) await page.keyboard.press("Backspace");
+  await title.blur();
+  await expect(page.locator(".adm-save-words")).not.toHaveAttribute("data-state", /unsaved|saving/);
+  return { title: found.title.slice(0, -mark.length), content: found.content };
 }
 
 /** The document the server reads from what the editor reports, which it must accept. */
 export async function saved(page: Page) {
-  const result = fromEditor(await reported(page));
+  const { content: json } = await reported(page);
+  const result = fromEditor(json);
   if (!result.ok) throw new Error(JSON.stringify(result.problems));
-  const json = (await page.evaluate(() => window.essay?.content)) as EditorJson;
   return { blocks: result.doc.blocks, notes: result.notes, json };
 }
 
 /** The sentences the server refuses the document with. */
 export async function refused(page: Page) {
-  const result = fromEditor(await reported(page));
+  const result = fromEditor((await reported(page)).content);
   return result.ok ? [] : result.problems.map((problem) => problem.reason);
 }
 

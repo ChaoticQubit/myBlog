@@ -39,7 +39,7 @@ const PLACES: Record<ItemKind, { area: string; href: string | null }> = {
   contact: { area: "About you", href: "/about" },
   fact: { area: "Persona", href: "/persona" },
   voice: { area: "Persona", href: "/persona" },
-  asset: { area: "Images", href: null },
+  asset: { area: "Images", href: "/images" },
   page: { area: "Pages", href: null },
   site: { area: "Settings", href: "/settings" },
 };
@@ -202,10 +202,14 @@ function sentenceOf({ kind, path, reason }: ItemProblem): string {
   return `${fieldWords(path)} ${plain}${plain.endsWith(".") ? "" : "."}`;
 }
 
+/** Where an item is edited. An essay that still exists has a page of its own. */
+const screenOf = (kind: ItemKind, id: string): string | null =>
+  kind === "article" ? `/writing/${id}` : PLACES[kind].href;
+
 const issueOf = (problem: ItemProblem): Issue => ({
   title: problem.title,
   sentence: sentenceOf(problem),
-  href: PLACES[problem.kind].href,
+  href: screenOf(problem.kind, problem.id),
 });
 
 function unreadableIssues(problems: readonly ItemProblem[]): Issue[] {
@@ -400,7 +404,8 @@ export async function readBackPlan(connection: Connection, to: string): Promise<
     if (parsed.ok) return [];
     const title = titleOf(kind, id, next);
     const sentence = "Its old copy can no longer be read.";
-    return [{ title, sentence, href: PLACES[kind].href }];
+    const there = today.working.has(itemKey({ kind, id }));
+    return [{ title, sentence, href: there ? screenOf(kind, id) : PLACES[kind].href }];
   });
   const token = digest([
     releaseId,
