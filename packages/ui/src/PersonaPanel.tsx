@@ -1,6 +1,15 @@
 "use client";
 
-import { type FormEvent, type KeyboardEvent, useEffect, useReducer, useRef, useState } from "react";
+import PageLink from "next/link";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { invariant } from "./lib/invariant";
 
 export type Citation = { id: string; label: string; url: string };
@@ -198,6 +207,8 @@ const FAILURE_TEXT: Record<Exclude<Failure, "rate_limited">, string> = {
   network: "The answer did not arrive. Check your connection.",
 };
 
+const FILLS_THE_SCREEN = "(max-width: 640px)";
+
 function Links({ links }: { links: readonly Link[] }) {
   const safe = links.flatMap((l) => {
     const href = safeHref(l.url);
@@ -208,7 +219,7 @@ function Links({ links }: { links: readonly Link[] }) {
     <ul className="persona-sources">
       {safe.map((l) => (
         <li key={`${l.href} ${l.label}`}>
-          <a href={l.href}>{l.label}</a>
+          <PageLink href={l.href}>{l.label}</PageLink>
         </li>
       ))}
     </ul>
@@ -380,6 +391,11 @@ export function PersonaPanel({
     onClose();
   }
 
+  function onClick(event: MouseEvent) {
+    const followed = event.defaultPrevented && (event.target as Element).closest("a") !== null;
+    if (followed && window.matchMedia(FILLS_THE_SCREEN).matches) onClose();
+  }
+
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.stopPropagation();
@@ -406,6 +422,7 @@ export function PersonaPanel({
       className="persona-panel"
       aria-labelledby="persona-title"
       hidden={!open}
+      onClick={onClick}
       onKeyDown={onKeyDown}
     >
       <div className="persona-head">
@@ -422,7 +439,7 @@ export function PersonaPanel({
         <p className="persona-intro">
           I'm an AI guide to Arman's work, built from his published writing and notes he has
           approved for answers. I can make mistakes. If you want to reach Arman personally, use{" "}
-          <a href="/contact">Contact</a>.
+          <PageLink href="/contact">Contact</PageLink>.
         </p>
         {state.turns.length === 0 && (
           <div className="persona-disclosure">
@@ -434,7 +451,7 @@ export function PersonaPanel({
               Clear, or closing the tab, removes it. To limit use, the site counts requests per hour
               against a one-way hash of your network address and deletes the counts after two days.
               Please leave out sensitive details. Nothing is sent until you press Send. See{" "}
-              <a href="/privacy">Privacy</a>.
+              <PageLink href="/privacy">Privacy</PageLink>.
             </p>
           </div>
         )}
@@ -453,8 +470,9 @@ export function PersonaPanel({
 
         {unavailable && (
           <p className="persona-notice">
-            The AI guide is off or out of reach. You can still <a href="/search">search</a> the site
-            or use <a href="/contact">Contact</a>.
+            The AI guide is off or out of reach. You can still{" "}
+            <PageLink href="/search">search</PageLink> the site or use{" "}
+            <PageLink href="/contact">Contact</PageLink>.
           </p>
         )}
 
@@ -537,7 +555,7 @@ export function PersonaPanel({
         <button type="button" className="persona-link" onClick={clear}>
           Clear conversation
         </button>
-        <a href="/contact">Contact</a>
+        <PageLink href="/contact">Contact</PageLink>
       </div>
     </aside>
   );
