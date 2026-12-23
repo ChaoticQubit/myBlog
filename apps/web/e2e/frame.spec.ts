@@ -40,6 +40,12 @@ test.describe("the frame stays across pages", () => {
     expect(await header?.evaluate((node) => node.isConnected)).toBe(true);
     await expect(page.locator("header.site-header")).toHaveCount(1);
     await expect(page.locator("main")).toHaveCount(1);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+    await page.goForward();
+    await expect(page).toHaveURL(/\/writing$/);
+    await expect(page.locator("h1")).toHaveText("Writing");
+    expect(await header?.evaluate((node) => node.isConnected)).toBe(true);
   });
 
   test("Tab goes on to the next menu link after one is followed", async ({ page }) => {
