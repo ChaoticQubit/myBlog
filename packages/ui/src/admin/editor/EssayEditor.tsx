@@ -245,13 +245,19 @@ export function EssayEditor({
       box.style.height = `${box.scrollHeight}px`;
     };
     fit();
+    let frame = 0;
     const watch = new ResizeObserver(() => {
-      if (box.clientWidth !== Number(box.dataset.width)) fit();
-      box.dataset.width = String(box.clientWidth);
+      const width = box.clientWidth;
+      if (width === 0 || width === Number(box.dataset.width)) return;
+      box.dataset.width = String(width);
+      frame = requestAnimationFrame(fit);
     });
     watch.observe(box);
     void document.fonts.ready.then(fit);
-    return () => watch.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+    };
   }, [title]);
 
   return (
