@@ -36,7 +36,7 @@ export default defineConfig({
       name: "webkit",
       use: { browserName: "webkit" },
       testMatch:
-        "**/{about,cookie-scope,csp,data,editor,editor-blocks,editor-paste,editor-screen,essay,live,picture-picker,pictures,projects-screen,settings,shelf,supabase,vercel}.e2e.ts",
+        "**/{about,cookie-scope,csp,data,editor,editor-blocks,editor-paste,editor-screen,essay,live,picture-picker,pictures,preview,projects-screen,settings,shelf,supabase,vercel}.e2e.ts",
     },
   ],
   use: {
