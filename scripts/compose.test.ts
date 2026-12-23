@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
+import { PREVIEW_DATABASE } from "./seed-preview";
 
 type Service = {
   profiles?: string[];
@@ -78,6 +79,18 @@ describe("docker-compose.yml", () => {
       expect(environment[name]).toStartWith(["$", "{MYBLOG_PREVIEW_FIXTURES:+"].join(""));
     }
   });
+  test("a sample preview's pages, search and chat read the one sample database", () => {
+    const web = compose.services.web;
+    expect(web?.environment?.DATABASE_URL_WEB_READER).toEndWith(
+      ["@db:5432/$", "{MYBLOG_PREVIEW_FIXTURES:-postgres}"].join(""),
+    );
+    const command = web?.command?.join(" ") ?? "";
+    const seed = command.indexOf(
+      'if [ -n "$$MYBLOG_PREVIEW_FIXTURES" ]; then bun scripts/seed-preview.ts; fi',
+    );
+    expect(seed).toBeGreaterThan(-1);
+    expect(command.indexOf("@myblog/web build")).toBeGreaterThan(seed);
+  });
   test("the preview server starts without the build's credentials", () => {
     const command = compose.services.web?.command?.join(" ") ?? "";
     expect(command).toContain(
@@ -86,9 +99,9 @@ describe("docker-compose.yml", () => {
   });
   test("scripts/preview.sh builds sample data from fixtures and real data from the live release", () => {
     const text = readFileSync(join(import.meta.dir, "preview.sh"), "utf8");
-    expect(text).toContain("site=fixtures\nsample=1\n");
-    expect(text).toMatch(/--real\)\n\s+content=\n\s+site=live\n\s+sample=\n/);
-    expect(text).toContain("export MYBLOG_SITE=$site MYBLOG_PREVIEW_FIXTURES=$sample");
+    expect(text).toContain(`\nsample=${PREVIEW_DATABASE}\n`);
+    expect(text).toMatch(/--real\)\n\s+content=\n\s+sample=\n/);
+    expect(text).toContain("export MYBLOG_SITE=live MYBLOG_PREVIEW_FIXTURES=$sample");
   });
   test("every published port in the file is bound to 127.0.0.1", () => {
     for (const [name, service] of Object.entries(compose.services)) {

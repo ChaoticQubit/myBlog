@@ -6,8 +6,7 @@ export MYBLOG_GIT_COMMON
 compose() { docker compose --profile supabase --profile preview --profile admin "$@"; }
 
 content=fixtures
-site=fixtures
-sample=1
+sample=preview_fixtures
 shows="sample data (fixtures); run scripts/preview.sh --real to show your own content"
 for arg in "$@"; do
   case "$arg" in
@@ -17,7 +16,6 @@ for arg in "$@"; do
       ;;
     --real)
       content=
-      site=live
       sample=
       shows="your content (from the database and content/); run scripts/preview.sh to show sample data again"
       ;;
@@ -25,7 +23,7 @@ for arg in "$@"; do
   esac
 done
 export MYBLOG_CONTENT=$content
-export MYBLOG_SITE=$site MYBLOG_PREVIEW_FIXTURES=$sample
+export MYBLOG_SITE=live MYBLOG_PREVIEW_FIXTURES=$sample
 echo "preview will show: $shows"
 
 fill_env() {
