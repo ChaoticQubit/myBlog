@@ -42,18 +42,18 @@ function leaksContract(text: string): boolean {
 }
 
 /**
- * Releases a reply only when every cited id is in the retrieved set, at least one is cited, no
- * fact the model saw has been withdrawn meanwhile, and the sanitized text is non-empty, bounded
- * and does not repeat the instructions. Anything else becomes the fixed abstention.
+ * Releases a reply only when every cited id is in the retrieved set, at least one is cited, nothing
+ * the model saw has been withdrawn meanwhile, and the sanitized text is non-empty, bounded and does
+ * not repeat the instructions. Anything else becomes the fixed abstention.
  */
 export function checkReply(
   reply: { text: string; citations: readonly string[] },
   evidence: readonly Evidence[],
-  stillEligible: (item: Evidence) => boolean,
+  stillLive: (item: Evidence) => boolean,
 ): Checked {
   const known = new Map(evidence.map((e) => [e.id, e]));
   assert.equal(known.size, evidence.length, "evidence ids are unique");
-  if (!evidence.every(stillEligible)) return abstain;
+  if (!evidence.every(stillLive)) return abstain;
   const cited = [...new Set(reply.citations)];
   if (cited.length === 0 || !cited.every((id) => known.has(id))) return abstain;
   const text = sanitize(reply.text);

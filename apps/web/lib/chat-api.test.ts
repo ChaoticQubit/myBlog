@@ -24,7 +24,7 @@ const essay: RetrievedRow = {
   passage: "The second process takes the same run id.",
   method: "fulltext",
   score: 1,
-  generation: 1,
+  hash: "a".repeat(64),
 };
 
 type Spy = { budget: string[]; provided: number; signals: (AbortSignal | undefined)[] };
@@ -50,10 +50,9 @@ function setup(over: Partial<ChatApiDeps> = {}, answer?: ChatProvider["answer"])
     },
     chat: {
       retrieve: async () => [essay],
-      facts: async () => new Map(),
+      live: async (hashes) => new Set(hashes),
       persona: async () => ({ voice: "plain", boundaries: "", styleExamples: [] }),
       allow: () => true,
-      now: () => new Date("2026-06-01T00:00:00Z"),
     },
     host: "x.test",
     ...over,
@@ -263,7 +262,21 @@ describe("the end-to-end fake, which is off unless asked for and never on a Verc
   const on = { [FAKE_CHAT_FLAG]: "1" };
   const req = (question: string, visitor: string, signal?: AbortSignal) =>
     post({ question }, { "x-forwarded-for": visitor }, signal);
-  const fake = () => productionDeps(post(ask), on);
+  const sample: RetrievedRow = {
+    ...essay,
+    url: "/writing/where-does-an-agent-wake-up",
+    title: "Where does an agent wake up?",
+    passage: `A second process takes the run. ${"word ".repeat(400)}`,
+  };
+  const fake = (): ChatApiDeps => {
+    const deps = productionDeps(post(ask), on);
+    const released = setup().deps.chat;
+    return {
+      ...deps,
+      aiEnabled: async () => true,
+      chat: { ...deps.chat, ...released, retrieve: async () => [sample] },
+    };
+  };
 
   test("without the flag the deps are the real ones, which are unavailable with no key", async () => {
     const deps = productionDeps(post(ask), {});
@@ -281,7 +294,7 @@ describe("the end-to-end fake, which is off unless asked for and never on a Verc
     }
   });
 
-  test("a question the samples cover is answered with a citation to a real page", async () => {
+  test("a question a released passage covers is quoted and cited, within the answer limit", async () => {
     const res = await chatResponse(req("How does an agent wake up?", "a"), fake());
     expect(res.status).toBe(200);
     const body = (await res.json()) as { kind: string; citations: { url: string }[] };

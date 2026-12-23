@@ -17,11 +17,6 @@ import { isOn, parseFeatures } from "@myblog/site/features";
 export const EMBED_TIMEOUT_MS = 1500;
 export const DEADLINE_MS = 5000;
 
-export type Searchable = {
-  readonly essays: ReadonlySet<string>;
-  readonly unfinished: ReadonlySet<string>;
-};
-
 export type SearchDeps = {
   readonly embed: (text: string) => Promise<number[] | null>;
   /**
@@ -47,27 +42,6 @@ function failure(error: Failure): Response {
     { error },
     { status: STATUS[error], headers: { ...JSON_HEADERS, "Cache-Control": "no-store" } },
   );
-}
-
-/**
- * Reads the build's list of what may be searched from MYBLOG_SEARCHABLE, a JSON object of
- * essay and unfinished slugs. Missing or malformed input yields an empty list, which hides
- * every essay and note rather than showing one that might have been withdrawn.
- */
-export function readSearchable(env: Env): Searchable {
-  const empty = { essays: new Set<string>(), unfinished: new Set<string>() };
-  const raw = env.MYBLOG_SEARCHABLE;
-  if (raw === undefined || raw === "") return empty;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return empty;
-  }
-  const { essays, unfinished } = (parsed ?? {}) as Record<string, unknown>;
-  const strings = (value: unknown): Set<string> =>
-    new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
-  return { essays: strings(essays), unfinished: strings(unfinished) };
 }
 
 async function within<T>(ms: number, work: Promise<T>): Promise<T> {
@@ -169,16 +143,6 @@ export function reader(env: Env): Connection {
     readers.set(key, found);
   }
   return found;
-}
-
-/** Which of these project slugs the working tables still show. */
-export function liveProjects(env: Env) {
-  return async (slugs: readonly string[]): Promise<ReadonlySet<string>> => {
-    const { sql } = reader(env);
-    const rows = await sql<{ slug: string }[]>`
-      select slug from public_projects where slug in ${sql(slugs)}`;
-    return new Set(rows.map((row) => row.slug));
-  };
 }
 
 /**

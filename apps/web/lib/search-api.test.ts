@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { EMBED_DIMENSIONS } from "@myblog/search/embed";
 import type { Candidate } from "@myblog/search/rank";
-import { embedFromEnv, readSearchable, type SearchDeps, searchResponse } from "./search-api";
+import { embedFromEnv, type SearchDeps, searchResponse } from "./search-api";
 
 let id = 1;
 
@@ -235,18 +235,5 @@ describe("embedFromEnv", () => {
     expect(performance.now() - started).toBeLessThan(2000);
     expect(await embedFromEnv({})("hello")).toBeNull();
     expect(await embedFromEnv({ EMBED_URL: env().EMBED_URL })("hello")).toBeNull();
-  });
-});
-
-describe("readSearchable", () => {
-  test("reads the build's slugs and ignores anything malformed", () => {
-    const ok = readSearchable({ MYBLOG_SEARCHABLE: '{"essays":["a","b"],"unfinished":["n"]}' });
-    expect([...ok.essays]).toEqual(["a", "b"]);
-    expect([...ok.unfinished]).toEqual(["n"]);
-    for (const bad of ["", "not json", "null", "[]", '{"essays":"a"}', '{"essays":[1,{}]}']) {
-      const none = readSearchable({ MYBLOG_SEARCHABLE: bad });
-      expect(none.essays.size).toBe(0);
-      expect(none.unfinished.size).toBe(0);
-    }
   });
 });
