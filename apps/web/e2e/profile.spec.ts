@@ -11,6 +11,8 @@ if (EMPTY) {
       await page.goto("/");
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("My site");
       await expect(page.getByRole("main")).not.toContainText("Sample Person");
+      await expect(page.getByRole("button", { name: "Search" })).toHaveCount(0);
+      await expect(page.locator(".persona-launcher")).toHaveCount(0);
       await expect(page.locator(".bio")).toHaveText("Nothing has been published here yet.");
     });
     for (const path of ["/about", "/contact"]) {

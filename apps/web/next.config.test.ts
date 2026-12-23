@@ -57,11 +57,10 @@ function config(release: SiteData | undefined, env: Record<string, string> = {})
 }
 
 describe("next.config.ts", () => {
-  test("takes redirects, withdrawn and searchable addresses and the template from the release", () => {
+  test("takes redirects, withdrawn addresses and the template from the release", () => {
     expect(config(hostile())).toEqual({
       env: {
         MYBLOG_WITHDRAWN: '["/writing/gone"]',
-        MYBLOG_SEARCHABLE: '{"essays":["kept"],"unfinished":[]}',
       },
       alias: { "@myblog/active-template": "@myblog/templates/margin-notes" },
       redirects: [
@@ -80,7 +79,7 @@ describe("next.config.ts", () => {
   test("is empty before the first release and where the step has not run", () => {
     for (const release of [NOTHING, undefined]) {
       expect(config(release)).toMatchObject({
-        env: { MYBLOG_WITHDRAWN: "[]", MYBLOG_SEARCHABLE: '{"essays":[],"unfinished":[]}' },
+        env: { MYBLOG_WITHDRAWN: "[]" },
         redirects: [],
       });
     }

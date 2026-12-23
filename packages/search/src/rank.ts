@@ -9,7 +9,7 @@ export const SEMANTIC_MIN = 0.79;
 export const SNIPPET_CHARS = 240;
 
 const METHODS = ["fulltext", "fuzzy", "semantic"] as const;
-const KINDS = ["essay", "project", "unfinished", "resume"] as const;
+const KINDS = ["essay", "project", "unfinished", "resume", "page", "shelf"] as const;
 const EXACT_BONUS = 1;
 
 export type Method = (typeof METHODS)[number];
@@ -37,6 +37,18 @@ export type Hit = {
 };
 
 export class CursorError extends Error {}
+
+const PAGES_WITH_A_ROUTE: ReadonlySet<string> = new Set(["privacy"]);
+
+/**
+ * False for a released page the site serves at no address, so no hit or citation leads to a 404.
+ */
+export function hasPage(found: {
+  readonly sourceType: string;
+  readonly sourceId: string;
+}): boolean {
+  return found.sourceType !== "page" || PAGES_WITH_A_ROUTE.has(found.sourceId);
+}
 
 /**
  * Folds a query for matching: Unicode composed, control and format characters turned into
@@ -128,7 +140,7 @@ function fuse(candidates: readonly Candidate[]): Fused[] {
  * Ranks passages into pages. Candidates are fused by reciprocal rank across the three methods,
  * a passage that only meaning found must clear SEMANTIC_MIN, the filter drops hits the caller
  * cannot show, and each page keeps its strongest passage. A page whose title equals the query
- * comes first. Ties break on the newest date, then the url, so the order never varies.
+ * comes first. Ties break on the newest date, the url, then the title, so the order never varies.
  */
 export function rank(
   candidates: readonly Candidate[],
@@ -160,7 +172,8 @@ export function rank(
       (a, b) =>
         b.score - a.score ||
         (b.best.candidate.publishedOn ?? "").localeCompare(a.best.candidate.publishedOn ?? "") ||
-        a.best.candidate.url.localeCompare(b.best.candidate.url),
+        a.best.candidate.url.localeCompare(b.best.candidate.url) ||
+        a.best.candidate.title.localeCompare(b.best.candidate.title),
     );
   return ordered.map(({ best }) => ({
     kind: kindOf(best.candidate.sourceType),

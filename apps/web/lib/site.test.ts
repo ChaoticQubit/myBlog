@@ -104,7 +104,6 @@ describe("buildValues", () => {
         { source: "/writing/kept-before", destination: "/writing/kept", permanent: true },
       ],
       withdrawn: ["/writing/gone", "/writing/gone-before"],
-      searchable: { essays: ["kept"], unfinished: ["paused"] },
     });
   });
 
@@ -112,7 +111,6 @@ describe("buildValues", () => {
     expect(buildValues(undefined)).toEqual({
       redirects: [],
       withdrawn: [],
-      searchable: { essays: [], unfinished: [] },
     });
   });
 
@@ -125,7 +123,6 @@ describe("buildValues", () => {
     expect(buildValues(index)).toMatchObject({
       redirects: [],
       withdrawn: [],
-      searchable: { essays: [], unfinished: [] },
     });
   });
 

@@ -2,13 +2,7 @@ import assert from "node:assert/strict";
 import { MAX_PASSAGES } from "./preview";
 import type { ChatInput, ChatProvider, ChatTurn } from "./prompt";
 import { ProviderError } from "./provider";
-import {
-  type Evidence,
-  type FactView,
-  factStillEligible,
-  type RetrievedRow,
-  selectEvidence,
-} from "./retrieve";
+import { type RetrievedRow, selectEvidence } from "./retrieve";
 import { ABSTAIN_TEXT, type Checked, checkReply } from "./validate";
 
 export const MAX_QUESTION_CHARS = 2000;
@@ -21,11 +15,11 @@ export type PersonaDefinition = { voice: string; boundaries: string; styleExampl
 
 export type ChatDeps = {
   retrieve(question: string): Promise<RetrievedRow[]>;
-  facts(ids: readonly number[]): Promise<ReadonlyMap<number, FactView>>;
+  /** Which of these snapshots are live and inside their dates right now. */
+  live(hashes: readonly string[]): Promise<ReadonlySet<string>>;
   persona(): Promise<PersonaDefinition>;
   provider: ChatProvider;
   allow(row: RetrievedRow): boolean;
-  now(): Date;
 };
 
 export type ChatOutcome = Checked | { kind: "failed"; failure: string };
@@ -68,13 +62,10 @@ export function parseChatRequest(body: unknown): ChatRequest {
   return { question: q, history: parsed, page: typeof page === "string" ? page : null };
 }
 
-const ids = (evidence: readonly Evidence[]): number[] =>
-  evidence.flatMap((e) => (e.fact === null ? [] : [e.fact.id]));
-
 /**
- * Answers one question from approved evidence. Facts are rechecked against the canonical view
- * before retrieval is used and again after the model replies, so a fact revoked while the answer
- * was in flight cannot support it. A provider failure is reported by kind only.
+ * Answers one question from released evidence. Every source the model saw is checked against what
+ * is live once it has replied, so a release that lands meanwhile cannot leave its text or its
+ * citation behind. A provider failure is reported by kind only.
  */
 export async function answerChat(
   request: ChatRequest,
@@ -84,11 +75,7 @@ export async function answerChat(
   assert.ok(request.question.length <= MAX_QUESTION_CHARS, "the question is bounded");
   assert.ok(request.history.length <= MAX_TURNS, "the history is bounded");
   const rows = await deps.retrieve(request.question);
-  const factIds = [
-    ...new Set(rows.filter((r) => r.sourceType === "fact").map((r) => Number(r.sourceId))),
-  ].filter((n) => Number.isInteger(n));
-  const facts = await deps.facts(factIds);
-  const evidence = selectEvidence(rows, facts, deps.now(), deps.allow, request.page);
+  const evidence = selectEvidence(rows, deps.allow, request.page);
   assert.ok(evidence.length <= MAX_PASSAGES, "retrieval is capped");
   if (evidence.length === 0) return { kind: "abstain", text: ABSTAIN_TEXT };
   const persona = await deps.persona();
@@ -107,11 +94,6 @@ export async function answerChat(
     if (error instanceof ProviderError) return { kind: "failed", failure: error.failure };
     return { kind: "failed", failure: "unavailable" };
   }
-  const after = await deps.facts(ids(evidence));
-  const at = deps.now();
-  return checkReply(
-    reply,
-    evidence,
-    (e) => e.fact === null || factStillEligible(e.fact, after, at),
-  );
+  const live = await deps.live([...new Set(evidence.map((e) => e.hash))]);
+  return checkReply(reply, evidence, (e) => live.has(e.hash));
 }

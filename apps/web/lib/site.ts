@@ -85,10 +85,9 @@ function writingPath(path: string): string {
 
 /**
  * What `next.config.ts` takes from the release: the chosen template, the redirects it serves,
- * the addresses that answer 410 and the slugs search may return. All empty before a release.
+ * and the addresses that answer 410. All empty before a release.
  */
 export function buildValues(index: SiteIndex | undefined) {
-  const on = (feature: "writing" | "unfinished") => index?.on(feature) === true;
   return {
     ...(index ? { templateId: index.settings.templateId } : {}),
     redirects: (index ? redirects(index) : []).map(({ from, to }) => ({
@@ -97,9 +96,5 @@ export function buildValues(index: SiteIndex | undefined) {
       permanent: true,
     })),
     withdrawn: (index ? gonePaths(index) : []).map(writingPath),
-    searchable: {
-      essays: on("writing") ? (index?.articles.map((article) => article.slug) ?? []) : [],
-      unfinished: on("unfinished") ? (index?.unfinished.map((entry) => entry.slug) ?? []) : [],
-    },
   };
 }

@@ -16,13 +16,15 @@ import { invariant } from "./lib/invariant";
 
 const MAX_QUERY_CHARS = 200;
 const DEBOUNCE_MS = 250;
-const KINDS = ["essay", "project", "unfinished", "resume"] as const;
+const KINDS = ["essay", "project", "unfinished", "resume", "page", "shelf"] as const;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const KIND_LABEL: Record<Kind, string> = {
   essay: "Essay",
   project: "Project",
   unfinished: "Unfinished",
   resume: "R\u00e9sum\u00e9",
+  page: "Page",
+  shelf: "Shelf",
 };
 
 type Kind = (typeof KINDS)[number];
@@ -376,7 +378,7 @@ export function SearchPanel({ variant, inputRef, onDone }: PanelProps) {
           {state.hits.map((hit) => {
             const day = formatDay(hit.date);
             return (
-              <li key={hit.url} className="search-hit">
+              <li key={`${hit.url} ${hit.title} ${hit.snippet}`} className="search-hit">
                 <Link className="search-hit-link" href={hit.url} onClick={onDone}>
                   {hit.title}
                 </Link>

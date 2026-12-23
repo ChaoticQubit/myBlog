@@ -319,6 +319,41 @@ test.describe("the search dialog", () => {
   }
 });
 
+test("an essay, a project and a shelf entry are found and open the right page", async ({
+  page,
+}) => {
+  const cases = [
+    ["agent wake", "Where does an agent wake up?", "Where does an agent wake up?"],
+    ["troupekit", "troupekit", "troupekit"],
+    ["Sample film", "Sample film", "Shelf"],
+  ] as const;
+  for (const [query, hit, heading] of cases) {
+    await page.goto(`/search?q=${encodeURIComponent(query)}`);
+    const link = page.locator("a.search-hit-link", { hasText: hit }).first();
+    const href = (await link.getAttribute("href")) ?? "";
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    const anchor = href.split("#")[1];
+    if (anchor !== undefined) await expect(page.locator(`[id="${anchor}"]`)).toHaveCount(1);
+  }
+});
+
+test.describe("switched off and made live", () => {
+  test.use({ baseURL: "http://localhost:3103" });
+
+  test("search refuses before the pages are rebuilt, and says so", async ({ page }) => {
+    const response = await page.request.get("/api/search?q=troupekit");
+    expect(response.status()).toBe(503);
+    expect(await response.text()).toBe('{"error":"unavailable"}');
+    await page.goto("/");
+    const dialog = await openDialog(page);
+    await dialog.getByRole("searchbox").fill("troupekit");
+    await expect(dialog.getByRole("status")).toContainText("Search is unavailable right now");
+    await expect(dialog.locator("a.search-hit-link")).toHaveCount(0);
+  });
+});
+
 test("the 404 page links to search", async ({ page }) => {
   const response = await page.goto("/no-such-page");
   expect(response?.status()).toBe(404);

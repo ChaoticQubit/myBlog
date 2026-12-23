@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { RRF_K, SEMANTIC_MIN } from "../../search/src/rank";
-import { isEligible, type PersonaFactState } from "./eligibility";
 import { MAX_PASSAGES } from "./preview";
 
 export type RetrievedRow = {
@@ -12,14 +11,8 @@ export type RetrievedRow = {
   passage: string;
   method: "fulltext" | "fuzzy" | "semantic";
   score: number;
-  generation: number;
-};
-
-export type FactView = {
-  id: number;
-  effectiveFrom: Date | null;
-  effectiveTo: Date | null;
-  generation: number;
+  /** The released snapshot the passage was cut from. */
+  hash: string;
 };
 
 export type Evidence = {
@@ -27,61 +20,26 @@ export type Evidence = {
   label: string;
   text: string;
   url: string;
-  fact: { id: number; generation: number } | null;
+  hash: string;
 };
 
 const PAGE_BOOST = 0.02;
+const SNAPSHOT_HASH = /^[0-9a-f]{64}$/;
 
 /**
- * Rebuilds a fact's state from the public facts view, which lists only facts that are public,
- * approved, unexpired and unrevoked right now, so those four fields are fixed here.
- */
-export function factState(view: FactView): PersonaFactState {
-  return {
-    audience: "public",
-    approvedAt: new Date(0),
-    effectiveFrom: view.effectiveFrom,
-    effectiveTo: view.effectiveTo,
-    expiresAt: null,
-    revokedAt: null,
-    generation: view.generation,
-  };
-}
-
-/** True when a fact passage is still eligible at the passage's own generation. */
-export function factStillEligible(
-  fact: { id: number; generation: number },
-  facts: ReadonlyMap<number, FactView>,
-  now: Date,
-): boolean {
-  const view = facts.get(fact.id);
-  return view !== undefined && isEligible(factState(view), now, fact.generation);
-}
-
-/**
- * Picks the evidence for one question. A fact passage is dropped unless its fact is eligible at the
- * passage's generation; the caller's filter drops anything else that may not be shown. Survivors
- * are fused by reciprocal rank across the three methods and capped at six.
+ * Picks the evidence for one question from released passages. The caller's filter drops what may
+ * not be shown; survivors are fused by reciprocal rank across the three methods and capped at six.
  */
 export function selectEvidence(
   rows: readonly RetrievedRow[],
-  facts: ReadonlyMap<number, FactView>,
-  now: Date,
   allow: (row: RetrievedRow) => boolean,
   page: string | null,
 ): Evidence[] {
   const seen = new Map<number, { row: RetrievedRow; fused: number; methods: Set<string> }>();
   const position = { fulltext: 0, fuzzy: 0, semantic: 0 };
   for (const row of rows) {
+    assert.match(row.hash, SNAPSHOT_HASH, "every passage carries its snapshot hash");
     const rank = position[row.method]++;
-    if (row.sourceType === "fact") {
-      const id = Number(row.sourceId);
-      if (
-        !Number.isInteger(id) ||
-        !factStillEligible({ id, generation: row.generation }, facts, now)
-      )
-        continue;
-    }
     if (!allow(row)) continue;
     const entry = seen.get(row.passageId) ?? { row, fused: 0, methods: new Set<string>() };
     entry.fused += 1 / (RRF_K + rank + 1);
@@ -98,16 +56,15 @@ export function selectEvidence(
     }))
     .sort((a, b) => b.score - a.score || a.row.passageId - b.row.passageId)
     .slice(0, MAX_PASSAGES);
-  const evidence = ranked.map(({ row }, index): Evidence => {
-    const isFact = row.sourceType === "fact";
-    return {
+  const evidence = ranked.map(
+    ({ row }, index): Evidence => ({
       id: `s${index + 1}`,
       label: row.title,
       text: row.passage,
       url: row.url,
-      fact: isFact ? { id: Number(row.sourceId), generation: row.generation } : null,
-    };
-  });
+      hash: row.hash,
+    }),
+  );
   assert.ok(evidence.length <= MAX_PASSAGES, "at most six passages reach the model");
   return evidence;
 }

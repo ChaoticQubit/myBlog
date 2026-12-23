@@ -239,7 +239,7 @@ function Links({ links }: { links: readonly Link[] }) {
   return (
     <ul className="persona-sources">
       {safe.map((l) => (
-        <li key={l.href}>
+        <li key={`${l.href} ${l.label}`}>
           <a href={l.href}>{l.label}</a>
         </li>
       ))}
@@ -285,6 +285,8 @@ function statusText(state: State, unavailable: boolean): string {
 
 type PanelProps = {
   open: boolean;
+  /** The first line of the chat, from the site settings. */
+  opener: string;
   restored: boolean;
   onClose: () => void;
   pathname: string;
@@ -298,7 +300,7 @@ type PanelProps = {
  * question is resent only when the visitor presses Retry.
  */
 export function PersonaPanel(props: PanelProps) {
-  const { open, restored, onClose, pathname, unavailable, onUnavailable } = props;
+  const { open, opener, restored, onClose, pathname, unavailable, onUnavailable } = props;
   const state = useSyncExternalStore(
     watch,
     () => conversation,
@@ -437,6 +439,7 @@ export function PersonaPanel(props: PanelProps) {
       </div>
 
       <div className="persona-body">
+        <p className="persona-intro">{opener}</p>
         <p className="persona-intro">
           I'm an AI guide to Arman's work, built from his published writing and notes he has
           approved for answers. I can make mistakes. If you want to reach Arman personally, use{" "}

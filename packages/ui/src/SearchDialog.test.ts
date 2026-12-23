@@ -38,6 +38,14 @@ describe("searchUrl", () => {
 });
 
 describe("parseBody", () => {
+  test("accepts a page and a shelf entry", () => {
+    const results = [
+      { ...hit, kind: "page", url: "/privacy" },
+      { ...hit, kind: "shelf", url: "/shelf" },
+    ];
+    expect(parseBody({ mode: "keyword", results, next: null })?.results).toHaveLength(2);
+  });
+
   test("accepts the shape of /api/search", () => {
     expect(parseBody({ mode: "hybrid", results: [hit], next: "10" })).toEqual({
       mode: "hybrid",
@@ -59,7 +67,7 @@ describe("parseBody", () => {
       { mode: "other", results: [], next: null },
       { mode: "hybrid", results: {}, next: null },
       { mode: "hybrid", results: [], next: 10 },
-      { mode: "hybrid", results: [{ ...hit, kind: "page" }], next: null },
+      { mode: "hybrid", results: [{ ...hit, kind: "fact" }], next: null },
       { mode: "hybrid", results: [{ ...hit, title: 3 }], next: null },
       { mode: "hybrid", results: [{ ...hit, date: 3 }], next: null },
       { mode: "hybrid", results: [{ ...hit, url: "https://elsewhere.test/" }], next: null },
