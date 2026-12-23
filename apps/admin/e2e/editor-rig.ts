@@ -75,13 +75,32 @@ async function reported(page: Page) {
 export async function saved(page: Page) {
   const result = fromEditor(await reported(page));
   if (!result.ok) throw new Error(JSON.stringify(result.problems));
-  return { blocks: result.doc.blocks, notes: result.notes, json: (await page.evaluate(() => window.essay?.content)) as EditorJson };
+  const json = (await page.evaluate(() => window.essay?.content)) as EditorJson;
+  return { blocks: result.doc.blocks, notes: result.notes, json };
 }
 
 /** The sentences the server refuses the document with. */
 export async function refused(page: Page) {
   const result = fromEditor(await reported(page));
   return result.ok ? [] : result.problems.map((problem) => problem.reason);
+}
+
+/** Copies with the real keyboard, then pastes into wherever the cursor is left. */
+export async function copied(page: Page, data: Record<string, string>) {
+  await page.evaluate((entries) => {
+    const onCopy = (event: ClipboardEvent) => {
+      for (const [type, value] of Object.entries(entries))
+        event.clipboardData?.setData(type, value);
+      event.preventDefault();
+    };
+    document.addEventListener("copy", onCopy, { capture: true, once: true });
+  }, data);
+  await page.keyboard.press("ControlOrMeta+c");
+}
+
+export async function paste(page: Page, data: Record<string, string>) {
+  await copied(page, data);
+  await page.keyboard.press("ControlOrMeta+v");
 }
 
 export async function axe(page: Page, state: string) {

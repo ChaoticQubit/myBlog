@@ -17,6 +17,7 @@ function keep(essay: Essay): void {
 export function EditorSample({ title, content }: Essay) {
   return (
     <div className="ed-beside">
+      <h1 className="adm-hidden">Write an essay</h1>
       <EssayEditor title={title} content={content} onChange={keep} />
       <div />
     </div>

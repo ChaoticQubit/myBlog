@@ -78,6 +78,16 @@ export function insertBlock(editor: Editor, json: JSONContent, at?: number): voi
   view.dispatch(tr.scrollIntoView());
 }
 
+/** For a choice made before the text was ever touched: an empty line after everything. */
+export function newLastLine(editor: Editor): void {
+  const { doc } = editor.state;
+  const last = doc.lastChild;
+  if (last?.type.name !== "paragraph" || last.content.size > 0) {
+    insertBlock(editor, paragraph, doc.content.size);
+  }
+  editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+}
+
 function turnInto(editor: Editor, kind: BlockKind): boolean {
   const chain = editor.chain().focus();
   switch (kind) {

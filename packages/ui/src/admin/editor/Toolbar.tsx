@@ -6,20 +6,20 @@ import { nextTab } from "../parts";
 import type { Context } from "./context";
 
 const TOOLS = [
-  { label: "Bold", on: "bold", run: (e: Editor) => e.chain().focus().toggleBold().run() },
-  { label: "Italic", on: "italic", run: (e: Editor) => e.chain().focus().toggleItalic().run() },
+  { label: "Bold", on: "bold", run: (e: Editor) => e.chain().toggleBold().run() },
+  { label: "Italic", on: "italic", run: (e: Editor) => e.chain().toggleItalic().run() },
   {
     label: "Heading",
     on: "heading",
-    run: (e: Editor) => e.chain().focus().toggleHeading({ level: 2 }).run(),
+    run: (e: Editor) => e.chain().toggleHeading({ level: 2 }).run(),
   },
-  { label: "Quote", on: "quoted", run: (e: Editor) => e.chain().focus().toggleBlockquote().run() },
-  { label: "Code", on: "code", run: (e: Editor) => e.chain().focus().toggleCode().run() },
+  { label: "Quote", on: "quoted", run: (e: Editor) => e.chain().toggleBlockquote().run() },
+  { label: "Code", on: "code", run: (e: Editor) => e.chain().toggleCode().run() },
 ] as const;
 
 /**
- * The tools of the sheet, one tab stop with arrow keys between them. A press keeps the
- * cursor in the text.
+ * The tools of the sheet, one tab stop with arrow keys between them. A pointer press leaves
+ * the cursor in the text, a key press leaves it on the tool, and Escape goes back.
  */
 export function Toolbar({
   editor,

@@ -98,6 +98,7 @@ export const SAMPLES: Readonly<Record<string, () => Sample>> = {
   mock,
   full,
   bare,
+  line: () => doc([paragraph("one", words("One line."))]),
   empty: () => doc([]),
   normal: long(12),
   large: long(510),

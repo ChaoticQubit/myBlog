@@ -12,7 +12,7 @@ import {
 } from "react";
 import { UploadList, useLibrary } from "../PictureLibrary";
 import { PicturePicker } from "../PicturePicker";
-import { apply, insertBlock, type Panel } from "./actions";
+import { apply, insertBlock, newLastLine, type Panel } from "./actions";
 import { behaviour, neverBare } from "./behaviour";
 import { contextOf } from "./context";
 import { Dock } from "./Dock";
@@ -199,7 +199,7 @@ export function EssayEditor({
     if (menu?.typed && slash) {
       const { from } = slash;
       editor.view.dispatch(closeSlash(editor.state.tr.delete(from, editor.state.selection.from)));
-    } else if (!touched.current) editor.commands.setTextSelection(editor.state.doc.content.size);
+    } else if (!touched.current) newLastLine(editor);
     setPicking(null);
     apply(editor, item.kind, setAsked);
   };
