@@ -43,7 +43,6 @@ if (skipReason !== "" && process.env.REQUIRE_DB === "1") {
 
 const scratch = `preview_${randomBytes(6).toString("hex")}`;
 const root = join(import.meta.dir, "../../..");
-const SECRET = "embed-secret-that-must-not-leak";
 
 function urlFor(user: string, password: string): string {
   const url = new URL(adminUrl);
