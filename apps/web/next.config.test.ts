@@ -61,7 +61,7 @@ describe("next.config.ts", () => {
     expect(config(hostile())).toEqual({
       env: {
         MYBLOG_WITHDRAWN: '["/writing/gone"]',
-        MYBLOG_OFF: "[]",
+        MYBLOG_OFF: '["unfinished","chat","contact_form","stats","comments","newsletter"]',
       },
       alias: { "@myblog/active-template": "@myblog/templates/margin-notes" },
       redirects: [
