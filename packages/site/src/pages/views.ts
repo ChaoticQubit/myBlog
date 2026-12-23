@@ -396,7 +396,7 @@ export function notFound(site: Site): PageData["notFound"] {
   };
 }
 
-export function frame(site: Site, activePath: string): SiteFrame {
+export function frame(site: Site): SiteFrame {
   const { settings, on } = site.index;
   return {
     name: settings.name,
@@ -404,7 +404,6 @@ export function frame(site: Site, activePath: string): SiteFrame {
     accent: settings.accent,
     colorMode: settings.colorMode,
     nav: navFor(settings.features).filter(({ href }) => site.index.live.has(href)),
-    activePath,
     ...(on("rss") ? { feedHref: "/feed.xml" } : {}),
     widgets: {
       search: on("search"),

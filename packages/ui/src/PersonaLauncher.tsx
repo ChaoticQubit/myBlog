@@ -14,36 +14,31 @@ const COVERS = [
   "sup a[data-footnote-ref]",
 ].join(",");
 
-const kept = { open: false, opened: false, unavailable: false };
+function covers(target: unknown): boolean {
+  return (
+    target instanceof Element &&
+    !target.closest(".persona-panel") &&
+    target.closest(COVERS) !== null
+  );
+}
 
 /**
  * The quiet "Ask Arman" control and its panel. It never opens by itself, it steps out of the way
  * while a field or footnote outside the panel has focus, and after a request fails with the
- * service off it says so for the rest of the tab. Every page mounts its own, so what it shows
- * is kept outside it.
+ * service off it says so for the rest of the tab.
  */
 export function PersonaLauncher({ opener }: { opener: string }) {
   const pathname = usePathname();
-  const [restored] = useState(kept.open);
-  const [open, setOpen] = useState(kept.open);
-  const [opened, setOpened] = useState(kept.opened);
-  const [unavailable, setUnavailable] = useState(kept.unavailable);
+  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [covered, setCovered] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
 
   useEffect(() => {
-    Object.assign(kept, { open, opened, unavailable });
-  }, [open, opened, unavailable]);
-
-  useEffect(() => {
     function onFocusIn(event: FocusEvent) {
-      const target = event.target;
-      setCovered(
-        target instanceof Element &&
-          !target.closest(".persona-panel") &&
-          target.closest(COVERS) !== null,
-      );
+      setCovered(covers(event.target));
     }
     function onFocusOut() {
       setCovered(false);
@@ -55,6 +50,14 @@ export function PersonaLauncher({ opener }: { opener: string }) {
       document.removeEventListener("focusout", onFocusOut);
     };
   }, []);
+
+  const shownAt = useRef(pathname);
+
+  useEffect(() => {
+    if (shownAt.current === pathname) return;
+    shownAt.current = pathname;
+    setCovered(covers(document.activeElement));
+  }, [pathname]);
 
   useEffect(() => {
     if (wasOpen.current && !open) button.current?.focus();
@@ -84,7 +87,6 @@ export function PersonaLauncher({ opener }: { opener: string }) {
         <PersonaPanel
           open={open}
           opener={opener}
-          restored={restored}
           onClose={() => setOpen(false)}
           pathname={pathname}
           unavailable={unavailable}

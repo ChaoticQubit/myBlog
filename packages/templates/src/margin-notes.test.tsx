@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { highlightDoc } from "@myblog/blocks/highlight";
 import type { BlockId, Doc } from "@myblog/blocks/model";
 import type { PageData, PageName, ResolvedNote, SiteFrame } from "@myblog/site/pages";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  AppRouterContext,
+  LayoutRouterContext,
+} from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { template } from "./margin-notes";
@@ -14,7 +18,18 @@ const html = (node: ReactNode) =>
   renderToStaticMarkup(
     <AppRouterContext.Provider value={router}>{node}</AppRouterContext.Provider>,
   );
-const frame = (site: SiteFrame) => html(<template.Frame site={site}>body</template.Frame>);
+const frame = (site: SiteFrame, path = "/", segment = "writing") =>
+  html(
+    <LayoutRouterContext.Provider
+      value={
+        { parentTree: ["", { children: [segment, {}] }], parentRenderTree: { data: {} } } as never
+      }
+    >
+      <PathnameContext.Provider value={path}>
+        <template.Frame site={site}>body</template.Frame>
+      </PathnameContext.Provider>
+    </LayoutRouterContext.Provider>,
+  );
 const home = (data: PageData["home"]) => html(template.pages.home(data));
 const article = (data: PageData["article"]) => html(template.pages.article(data));
 
@@ -30,13 +45,29 @@ describe("Frame", () => {
       { label: "Home", href: "/" },
       { label: "Writing", href: "/writing" },
     ],
-    activePath: "/writing/a",
   };
 
-  test("marks the section the path is in", () => {
-    const out = frame(site);
-    expect(out).toContain('<a aria-current="page" href="/writing">');
-    expect(out).toContain('<a href="/">Home</a>');
+  const HOME = '<a aria-current="page" href="/">Home</a>';
+  const WRITING = '<a aria-current="page" href="/writing">';
+
+  test("marks the section the address is in, and home only on home", () => {
+    const below = frame(site, "/writing/a");
+    expect(below).toContain(WRITING);
+    expect(below).toContain('<a href="/">Home</a>');
+    expect(frame(site, "/writing")).toContain(WRITING);
+    expect(frame(site, "/")).toContain(HOME);
+    expect(frame(site, "/writings")).not.toContain("aria-current");
+  });
+
+  test("marks nothing on a not-found page, whatever address it answers", () => {
+    for (const path of ["/_not-found", "/writing/gone", "/writing"]) {
+      expect(frame(site, path, "/_not-found")).not.toContain("aria-current");
+    }
+  });
+
+  test("refuses a menu item that is not a path on this site", () => {
+    const nav = [{ label: "Away", href: "https://elsewhere.test/" }];
+    expect(() => frame({ ...site, nav })).toThrow("a menu item is a path on this site");
   });
 
   test("presses the dark switch only on a site that opens dark", () => {

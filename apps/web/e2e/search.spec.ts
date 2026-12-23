@@ -240,6 +240,19 @@ test.describe("the search dialog", () => {
     await expect(page.getByRole("button", { name: "Search" })).toBeFocused();
   });
 
+  test("opening a result keeps the query for the next opening", async ({ page }) => {
+    await page.goto("/");
+    const dialog = await openDialog(page);
+    await dialog.getByRole("searchbox").fill("troupekit");
+    const first = dialog.locator("a.search-hit-link").first();
+    const target = await first.getAttribute("href");
+    await first.click();
+    await expect(page).toHaveURL(new RegExp(`${target}$`));
+    await expect(dialog).toBeHidden();
+    await openDialog(page);
+    await expect(dialog.getByRole("searchbox")).toHaveValue("troupekit");
+  });
+
   test("arrows walk the results, Enter in the field follows the first one", async ({ page }) => {
     await page.goto("/");
     const dialog = await openDialog(page);

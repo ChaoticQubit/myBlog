@@ -101,8 +101,7 @@ describe("a site with only settings and a profile", () => {
 
   test("the frame carries the settings and the menu", async () => {
     const s = await open(site());
-    const frame = pages.frame(s, "/writing");
-    expect(frame.activePath).toBe("/writing");
+    const frame = pages.frame(s);
     expect(frame.feedHref).toBe("/feed.xml");
     expect(frame.widgets).toEqual({
       search: true,
@@ -112,7 +111,7 @@ describe("a site with only settings and a profile", () => {
     });
     expect(frame.nav.map((entry) => entry.href)).toEqual(["/", "/writing", "/projects", "/shelf"]);
     const named = await open(site(), profile());
-    expect(pages.frame(named, "/").nav.at(-1)?.href).toBe("/about");
+    expect(pages.frame(named).nav.at(-1)?.href).toBe("/about");
   });
 });
 

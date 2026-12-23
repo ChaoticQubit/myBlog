@@ -1,6 +1,7 @@
 import "./style.css";
 import { DocView } from "@myblog/blocks/render";
 import type { Body } from "@myblog/site/pages";
+import { CurrentLink } from "@myblog/ui/CurrentLink";
 import type { ReactNode } from "react";
 import { templateInfo } from "../registry";
 import type { Template } from "../template";
@@ -37,9 +38,9 @@ export const template: Template = {
       <nav aria-label="Site">
         <a href="/">{site.name}</a>
         {site.nav.map((entry) => (
-          <a key={entry.href} href={entry.href}>
+          <CurrentLink key={entry.href} href={entry.href}>
             {entry.label}
-          </a>
+          </CurrentLink>
         ))}
       </nav>
       <main id="main">{children}</main>

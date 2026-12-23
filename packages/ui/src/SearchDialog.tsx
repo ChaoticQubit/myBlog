@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   type KeyboardEvent,
   type RefObject,
@@ -419,8 +419,8 @@ function searchPath(query: string): string {
 
 /**
  * The header's Search button and the dialog it opens. Ctrl or Cmd with K opens it too, and
- * nothing else on the keyboard is taken. The native dialog traps focus and closes on Escape,
- * and focus goes back to whatever had it before.
+ * nothing else on the keyboard is taken. The native dialog traps focus, closes on Escape and
+ * on a change of page, keeping what was typed, and focus goes back to where it was.
  */
 export function SearchDialog() {
   const dialog = useRef<HTMLDialogElement | null>(null);
@@ -428,6 +428,7 @@ export function SearchDialog() {
   const field = useRef<HTMLInputElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  const pathname = usePathname();
 
   const open = useCallback(() => {
     const element = dialog.current;
@@ -440,6 +441,13 @@ export function SearchDialog() {
   }, []);
 
   const close = useCallback(() => dialog.current?.close(), []);
+  const shownAt = useRef(pathname);
+
+  useEffect(() => {
+    if (shownAt.current === pathname) return;
+    shownAt.current = pathname;
+    close();
+  }, [pathname, close]);
 
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
