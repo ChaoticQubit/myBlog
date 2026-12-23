@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { type ChatApiDeps, chatResponse, databaseChat } from "../apps/web/lib/chat-api";
+import { databaseDeps, searchResponse } from "../apps/web/lib/search-api";
 import type { ChatInput, ChatProvider } from "../packages/persona/src/prompt";
 import { buildPrompt } from "../packages/persona/src/prompt";
 import {
@@ -88,10 +89,24 @@ describe.skipIf(missing.length > 0)("/api/chat over the live release", () => {
       cited: (body.citations ?? []).map((c) => c.url),
     };
   };
+  const search = async (word: string) => {
+    const res = await searchResponse(new URL(`http://x.test/api/search?q=${word}`), {
+      embed: async () => null,
+      query: databaseDeps(live.env).query,
+    });
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { results: { url: string }[] }).results;
+  };
   const unseen = async (words: readonly string[]) => {
     for (const word of words) {
       const reply = await ask(word);
-      expect([word, reply.status, reply.seen.includes(word)]).toEqual([word, 200, false]);
+      const found = JSON.stringify(await search(word));
+      expect([word, reply.status, reply.seen.includes(word), found.includes(word)]).toEqual([
+        word,
+        200,
+        false,
+        false,
+      ]);
     }
   };
   const refused = async (question: string) => {
@@ -127,6 +142,26 @@ describe.skipIf(missing.length > 0)("/api/chat over the live release", () => {
     ids.idea = await live.insert("notes_unfinished", unfinished("hidden-idea", "narwhal", false));
     ids.project = await live.insert("projects", project("veiled", "pangolin", { hidden: true }));
     ids.shelf = await live.insert("media_entries", shelf("Sample book", "lemur", true));
+    ids.droppedIdea = await live.insert(
+      "notes_unfinished",
+      unfinished("dropped-idea", "coypu", true),
+    );
+    ids.retired = await live.insert(
+      "projects",
+      project("retired", "vicuna", { withdrawn_at: PAST }),
+    );
+    ids.repository = await live.insert("repositories", {
+      github_id: 7,
+      owner: "octo",
+      name: "secret",
+      full_name: "octo/secret",
+      html_url: "https://github.com/octo/secret",
+      observed_visibility: "private",
+    });
+    await live.insert(
+      "projects",
+      project("sealed", "numbat", { repository_id: Number(ids.repository) }),
+    );
     ids.private = await live.insert(
       "persona_facts",
       fact("Private", "axolotl", { audience: "private" }),
@@ -155,6 +190,7 @@ describe.skipIf(missing.length > 0)("/api/chat over the live release", () => {
     await live.publish();
 
     await live.update("articles", ids.withdrawn, { state: "withdrawn" });
+    await live.update("notes_unfinished", ids.droppedIdea, { published: false });
     await live.publish();
     await live.insert("articles", article("unreleased", "wombat"));
     await live.update("persona_versions", ids.voice, {
@@ -177,6 +213,9 @@ describe.skipIf(missing.length > 0)("/api/chat over the live release", () => {
       "caracal",
       "margay",
       "wombat",
+      "coypu",
+      "vicuna",
+      "numbat",
     ]);
     const released = await ask("kumquat serval");
     expect(released.cited.sort()).toEqual(["/", "/writing/first"]);
@@ -189,6 +228,9 @@ describe.skipIf(missing.length > 0)("/api/chat over the live release", () => {
     await live.update("articles", ids.withdrawn as string, { state: "ready" });
     await live.update("notes_unfinished", ids.idea as string, { published: true });
     await live.update("projects", ids.project as string, { hidden: false });
+    await live.update("notes_unfinished", ids.droppedIdea as string, { published: true });
+    await live.admin`update projects set withdrawn_at = null where slug = 'retired'`;
+    await live.update("repositories", ids.repository as string, { observed_visibility: "public" });
     await live.update("media_entries", ids.shelf as string, { private: false });
     await live.update("persona_facts", ids.private as string, { audience: "public" });
     await live.update("persona_facts", ids.unapproved as string, { approved_at: PAST });
@@ -208,10 +250,15 @@ describe.skipIf(missing.length > 0)("/api/chat over the live release", () => {
       ["lemur", "/shelf"],
       ["capybara", "/privacy"],
       ["wombat", "/writing/unreleased"],
+      ["coypu", "/unfinished#unfinished-dropped-idea"],
+      ["vicuna", "/projects/retired"],
+      ["numbat", "/projects/sealed"],
       ...["axolotl", "okapi", "dugong", "marmot", "ocelot", "caracal"].map((w) => [w, "/"]),
     ] as const) {
       const reply = await ask(word as string);
       expect([word, reply.cited, reply.seen.includes(word as string)]).toEqual([word, [url], true]);
+      const hits = (await search(word as string)).map((hit) => hit.url);
+      expect([word, hits]).toEqual([word, url === "/" ? [] : [url]]);
     }
     const voiced = await ask("serval");
     for (const word of ["kinkajou", "quokka", "coati"]) expect(voiced.seen).toContain(word);

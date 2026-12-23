@@ -107,6 +107,7 @@ const FIXTURE_IDENTITY = {
   ...DEFAULT_SITE_IDENTITY,
   name: "armansinghal.com",
   origin: "https://armansinghal.com",
+  chatOpener: "Sample first line, set in the fixture settings.",
 };
 
 /**

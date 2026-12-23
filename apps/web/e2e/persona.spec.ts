@@ -5,7 +5,7 @@ import { expect, test } from "./fixtures";
 
 const ESSAY = "/writing/where-does-an-agent-wake-up";
 const ESSAY_SOURCE = /^\/writing\/where-does-an-agent-wake-up(#[\w-]+)?$/;
-const OPENER = "Ask me about anything published here.";
+const OPENER = "Sample first line, set in the fixture settings.";
 const SWITCHED_OFF = "http://localhost:3103";
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const SLOW = "agent sample-hang";
