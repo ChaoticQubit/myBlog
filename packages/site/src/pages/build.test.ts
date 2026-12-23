@@ -88,6 +88,17 @@ describe("a site with only settings and a profile", () => {
     expect(pages.home(s).name).toBe("Sample Site");
   });
 
+  test("the home intro never links the résumé, as today's does not", async () => {
+    const entry = item("resume", "r", {
+      kind: "role",
+      title: "A role",
+      order: 0,
+      updatedOn: "2026-01-01",
+      evidence: [],
+    });
+    expect(pages.home(await open(site(), profile(), entry)).links).not.toHaveProperty("resume");
+  });
+
   test("the frame carries the settings and the menu", async () => {
     const s = await open(site());
     const frame = pages.frame(s, "/writing");
@@ -229,7 +240,7 @@ describe("articles", () => {
     expect(page?.date).toEqual({ iso: "2026-01-02", label: "Jan 2, 2026" });
     expect(page?.updated?.iso).toBe("2026-05-05");
     expect(page?.session?.date?.label).toBe("January 2, 2026");
-    expect(page?.session?.project).toEqual({ label: "Project tool", href: "/projects/tool" });
+    expect(page?.session?.project).toEqual({ label: "tool", href: "/projects/tool" });
     expect(page?.session?.book).toBe("A book");
     expect(page?.share).toMatchObject({
       title: "Shared title",

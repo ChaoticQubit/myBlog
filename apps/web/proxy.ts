@@ -3,7 +3,6 @@ import { type NextRequest, NextResponse } from "next/server";
 import { canonicalPath } from "./lib/canonical-path";
 
 const WITHDRAWN = new Set<string>(JSON.parse(process.env.MYBLOG_WITHDRAWN ?? "[]") as string[]);
-const WRITING_SLUG = /^\/writing\/([^/]+)$/;
 const GONE_STYLE =
   "body{margin:0;display:grid;min-height:100vh;place-items:center;font:1.125rem/1.5 Georgia,serif;color:#222;background:#fff}@media(prefers-color-scheme:dark){body{color:#ddd;background:#111}}main{max-width:32rem;padding:1.5rem}a{color:inherit}";
 const GONE_POLICY = [
@@ -39,8 +38,7 @@ export function proxy(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl;
   const canonical = canonicalPath(pathname);
   if (canonical === pathname) {
-    const slug = WRITING_SLUG.exec(pathname)?.[1];
-    return slug !== undefined && WITHDRAWN.has(slug) ? gone() : NextResponse.next();
+    return WITHDRAWN.has(pathname) ? gone() : NextResponse.next();
   }
   const target = new URL(canonical, request.nextUrl.origin);
   target.search = request.nextUrl.search;

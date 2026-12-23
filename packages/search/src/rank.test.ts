@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type Candidate,
   CursorError,
+  hasPage,
   MAX_CANDIDATES,
   MAX_OFFSET,
   normalizeQuery,
@@ -230,6 +231,31 @@ describe("rank", () => {
   test("an unknown method trips the assertion", () => {
     const bad = { ...cand({ method: "fulltext" }), method: "magic" } as unknown as Candidate;
     expect(() => rank([bad], "q", everything)).toThrow();
+  });
+});
+
+describe("pages and shelf entries", () => {
+  test("both rank under their own kind, and two shelf entries at one address stay two hits", () => {
+    const hits = rank(
+      [
+        cand({ method: "fulltext", sourceType: "shelf", sourceId: "2", url: "/shelf", title: "B" }),
+        cand({ method: "fuzzy", sourceType: "shelf", sourceId: "1", url: "/shelf", title: "A" }),
+        cand({ method: "fulltext", sourceType: "page", sourceId: "privacy", url: "/privacy" }),
+      ],
+      "q",
+      everything,
+    );
+    expect(hits.map((hit) => [hit.kind, hit.url, hit.title])).toEqual([
+      ["shelf", "/shelf", "A"],
+      ["shelf", "/shelf", "B"],
+      ["page", "/privacy", "Title A"],
+    ]);
+  });
+
+  test("only a page with a route has one, and every other kind does", () => {
+    expect(hasPage({ sourceType: "page", sourceId: "privacy" })).toBe(true);
+    expect(hasPage({ sourceType: "page", sourceId: "colophon" })).toBe(false);
+    expect(hasPage({ sourceType: "essay", sourceId: "colophon" })).toBe(true);
   });
 });
 

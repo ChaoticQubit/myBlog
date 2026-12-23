@@ -1,7 +1,8 @@
-import { publishedEntries, WritingIndex } from "./writing-index";
+import { articles } from "@myblog/site/pages/views";
+import { pageMetadata, show } from "../../lib/view";
 
-export const metadata = { title: "Writing" };
+export const generateMetadata = () => pageMetadata("/writing");
 
 export default function WritingPage() {
-  return <WritingIndex entries={publishedEntries()} filter={{}} />;
+  return show("articles", "/writing", (site) => articles(site));
 }

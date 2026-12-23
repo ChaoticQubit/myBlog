@@ -103,6 +103,13 @@ const CONTACTS = [
 
 const hashOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
+const FIXTURE_IDENTITY = {
+  ...DEFAULT_SITE_IDENTITY,
+  name: "armansinghal.com",
+  origin: "https://armansinghal.com",
+  chatOpener: "Sample first line, set in the fixture settings.",
+};
+
 /**
  * Fills a migrated scratch database with fixtures/ and releases it, the way the owner would.
  */
@@ -128,7 +135,7 @@ export async function seedFixtureSite(scratch: Scratch): Promise<void> {
     await runImport({ from: FIXTURES, write: true, env, log: () => {} });
 
     for (const [key, value] of [
-      [SITE_KEYS.identity, { ...DEFAULT_SITE_IDENTITY, name: "Sample Person" }],
+      [SITE_KEYS.identity, FIXTURE_IDENTITY],
       [SITE_KEYS.design, DEFAULT_SITE_DESIGN],
       [SITE_KEYS.features, { ...DEFAULT_FEATURES, chat: true }],
     ] as const) {

@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { loadEssays } from "@myblog/content/load";
-import { loadUnfinished } from "@myblog/content/unfinished";
 import { activeTemplateId } from "@myblog/templates/registry";
 import type { NextConfig } from "next";
+import { buildValues } from "./lib/site.ts";
+import { indexSite } from "./lib/site-data.ts";
 import { configCspRules } from "./scripts/csp-routes.ts";
 
 const SECURITY_HEADERS = [
@@ -14,19 +15,13 @@ const SECURITY_HEADERS = [
   },
 ];
 
-const root = join(process.cwd(), "..", "..");
-const content = loadEssays({ root, env: process.env });
-const unfinished = loadUnfinished({ root, env: process.env });
-
-const template = activeTemplateId(undefined, process.env);
+const stepHasRun = existsSync(join(process.cwd(), ".site", "site.json"));
+const release = buildValues(stepHasRun ? indexSite() : undefined);
+const template = activeTemplateId(release.templateId, process.env);
 
 const config: NextConfig = {
   env: {
-    MYBLOG_WITHDRAWN: JSON.stringify(content.withdrawn),
-    MYBLOG_SEARCHABLE: JSON.stringify({
-      essays: content.published.map((essay) => essay.front.slug),
-      unfinished: unfinished.published.map((entry) => entry.front.slug),
-    }),
+    MYBLOG_WITHDRAWN: JSON.stringify(release.withdrawn),
   },
   reactStrictMode: true,
   transpilePackages: ["@myblog/db", "@myblog/persona", "@myblog/search", "@myblog/templates"],
@@ -35,11 +30,7 @@ const config: NextConfig = {
   },
   experimental: { caseSensitiveRoutes: true },
   async redirects() {
-    return [...content.redirects].map(([old, live]) => ({
-      source: `/writing/${old}`,
-      destination: `/writing/${live}`,
-      permanent: true,
-    }));
+    return release.redirects;
   },
   async headers() {
     const csp = process.env.NODE_ENV === "production" ? configCspRules() : [];

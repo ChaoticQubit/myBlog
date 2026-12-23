@@ -293,15 +293,16 @@ describe.skipIf(skipReason !== "")("a release in a database", () => {
   async function changedUntilTheNextTest(change: () => Promise<void>): Promise<void> {
     const rows = await superSql<{ id: string; body: object; social: string | null }[]>`
       select id::text as id, body::text as body, social_asset_id::text as social from articles`;
-    const design = await superSql<{ value: string }[]>`
-      select value::text as value from settings where key = 'site_features'`;
+    const settings = await superSql<{ key: string; value: string }[]>`
+      select key, value::text as value from settings`;
     restore.push(async () => {
       for (const row of rows) {
         await superSql`update articles set body = ${row.body as unknown as string}::text::jsonb,
           social_asset_id = ${row.social}::uuid where id::text = ${row.id}`;
       }
-      await superSql`update settings set value = ${design[0]?.value ?? "{}"}::text::jsonb
-        where key = 'site_features'`;
+      for (const row of settings) {
+        await superSql`update settings set value = ${row.value}::text::jsonb where key = ${row.key}`;
+      }
       await publish();
     });
     await change();
@@ -341,7 +342,24 @@ describe.skipIf(skipReason !== "")("a release in a database", () => {
     expect(at(app, openSite)).toBe(opened);
     expect((await opened)?.index.articles.length).toBeGreaterThan(0);
     expect(at(app, indexSite)).toBe(at(app, indexSite));
-    expect(at(app, indexSite)?.settings.name).toBe("Sample Person");
+    expect(at(app, indexSite)?.settings).toMatchObject({
+      name: "armansinghal.com",
+      origin: "https://armansinghal.com",
+    });
+  });
+
+  test("a production build refuses a released address that is not public https", async () => {
+    await changedUntilTheNextTest(async () => {
+      await superSql`update settings
+        set value = jsonb_set(value, '{origin}', '"http://localhost:3000"')
+        where key = 'site_identity'`;
+      await publish();
+    });
+    const production = { ...live(), VERCEL_ENV: "production" };
+    await expect(buildSiteData({ app, env: production })).rejects.toThrow(
+      "The released site address must start with https:// in a production deploy.",
+    );
+    expect((await buildSiteData({ app, env: live() })).release).not.toBeNull();
   });
 
   test("a withdrawn image is removed, and a stranger's file is left and named", async () => {
@@ -435,12 +453,15 @@ describe.skipIf(skipReason !== "")("a release in a database", () => {
     expect(tree(app)).toEqual({});
   });
 
-  test("the fixtures source releases fixtures/ and drops its database", async () => {
-    const env = Object.fromEntries(
+  const fixtureEnv = () =>
+    Object.fromEntries(
       ["DATABASE_URL_LOCAL", "WEB_READER_PASSWORD", "INDEXER_PASSWORD", "OWNER_ADMIN_PASSWORD"].map(
         (key) => [key, process.env[key] ?? ""],
       ),
     );
+
+  test("the fixtures source releases fixtures/ and drops its database", async () => {
+    const env = fixtureEnv();
     const names = async () =>
       (
         await superSql<{ n: string }[]>`

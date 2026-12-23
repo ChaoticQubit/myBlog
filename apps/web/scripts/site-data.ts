@@ -78,6 +78,15 @@ export function checkedBytes(hash: string, bytes: Uint8Array, mime: string): Uin
   return bytes;
 }
 
+function checkOrigin(data: SiteData, env: Env): void {
+  const origin = indexSite(data)?.settings.origin;
+  if (env.VERCEL_ENV === "production" && origin && !origin.startsWith("https://")) {
+    throw new SiteStepError(
+      "The released site address must start with https:// in a production deploy.",
+    );
+  }
+}
+
 function cssFor(data: SiteData, env: Env): string {
   const settings = indexSite(data)?.settings;
   return accentCss(
@@ -97,6 +106,7 @@ async function readRelease({ env, whileReading }: Options): Promise<Release> {
     await assertRole(connection);
     return await connection.sql.begin("isolation level repeatable read read only", async (sql) => {
       const data = await readSiteData(sql);
+      checkOrigin(data, env);
       await whileReading?.();
       const index = indexSite(data);
       const bytesOf = async (hash: string, mime: string) => {

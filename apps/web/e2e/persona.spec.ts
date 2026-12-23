@@ -4,6 +4,9 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 const ESSAY = "/writing/where-does-an-agent-wake-up";
+const ESSAY_SOURCE = /^\/writing\/where-does-an-agent-wake-up(#[\w-]+)?$/;
+const OPENER = "Sample first line, set in the fixture settings.";
+const SWITCHED_OFF = "http://localhost:3103";
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const SLOW = "agent sample-hang";
 
@@ -111,13 +114,28 @@ test.describe("A12 answers with evidence", () => {
     );
     await ask(page, "How does an agent wake up?");
     await expect(panel(page).getByText("Sample answer.")).toBeVisible();
-    const source = panel(page).getByRole("link", { name: /2025/ });
-    await expect(source).toHaveAttribute("href", ESSAY);
-    expect((await page.request.get(ESSAY)).status()).toBe(200);
+    const source = panel(page)
+      .locator(".persona-sources")
+      .getByRole("link", { name: "Where does an agent wake up?" })
+      .first();
+    await expect(source).toHaveAttribute("href", ESSAY_SOURCE);
     expect(requests.bodies).toEqual([
       { question: "How does an agent wake up?", history: [], page: "where-does-an-agent-wake-up" },
     ]);
     await expect(panel(page).getByText("Before you send")).toHaveCount(0);
+    const href = (await source.getAttribute("href")) ?? "";
+    await source.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    const anchor = href.split("#")[1];
+    if (anchor !== undefined) await expect(page.locator(`[id="${anchor}"]`)).toHaveCount(1);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Where does an agent wake up?" }),
+    ).toBeVisible();
+  });
+
+  test("the first line is the one from the site settings", async ({ page }) => {
+    await openPanel(page);
+    await expect(panel(page).locator(".persona-intro").first()).toHaveText(OPENER);
   });
 
   test("the page context is shown, removable, and then not sent", async ({ page }) => {
@@ -146,11 +164,43 @@ test.describe("A12 answers with evidence", () => {
     await ask(page, "agent");
     await expect(panel(page).getByText("Sample answer.")).toBeVisible();
     await ask(page, "markdown");
-    await expect(panel(page).getByText("Sample answer. Sample text. One Markdown")).toBeVisible();
+    await expect(panel(page).getByText("Sample answer.")).toHaveCount(2);
     expect(requests.bodies[1]).toMatchObject({
       question: "markdown",
       history: [{ role: "visitor", text: "agent" }, { role: "assistant" }],
     });
+  });
+});
+
+test.describe("moving between pages", () => {
+  const follow = (page: Page) =>
+    page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("link", { name: "Writing" })
+      .click();
+
+  test("keeps the open panel and its conversation", async ({ page }) => {
+    await openPanel(page);
+    await ask(page, "agent");
+    await expect(panel(page).getByRole("link").first()).toBeVisible();
+    const said = await panel(page).innerText();
+    await follow(page);
+    await expect(page).toHaveURL(/\/writing$/);
+    await expect(panel(page)).toBeVisible();
+    await expect(anyLauncher(page)).toHaveAttribute("aria-expanded", "true");
+    expect(await panel(page).innerText()).toContain(said.split("\n").at(2) as string);
+    await expect(panel(page).getByRole("heading").first()).not.toBeFocused();
+  });
+
+  test("lets a running answer arrive, and Stop still works there", async ({ page }) => {
+    const requests = countRequests(page);
+    await openPanel(page);
+    await ask(page, SLOW);
+    await follow(page);
+    await expect(page).toHaveURL(/\/writing$/);
+    await panel(page).getByRole("button", { name: "Stop" }).click();
+    await expect(panel(page).getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(requests.count()).toBe(1);
   });
 });
 
@@ -288,4 +338,15 @@ test.describe("accessibility", () => {
       expect(await scan()).toEqual([]);
     });
   }
+});
+
+test.describe("switched off and made live", () => {
+  test.use({ baseURL: SWITCHED_OFF });
+
+  test("the chat refuses before the pages are rebuilt, and says so", async ({ page }) => {
+    await openPanel(page);
+    await ask(page, "agent");
+    await expect(anyLauncher(page)).toHaveText("Ask Arman · AI (unavailable)");
+    await expect(panel(page).getByText("Sample answer.")).toHaveCount(0);
+  });
 });

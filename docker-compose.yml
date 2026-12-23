@@ -68,16 +68,21 @@ services:
     command:
       - sh
       - -c
-      - cd /work && bun install --frozen-lockfile && bun run --filter @myblog/web build && cd apps/web && exec bun --bun next start -p 3000 -H 0.0.0.0
+      - cd /work && bun install --frozen-lockfile && if [ -n "$$MYBLOG_PREVIEW_FIXTURES" ]; then bun scripts/seed-preview.ts; fi && bun run --filter @myblog/web build && cd apps/web && exec env -u DATABASE_URL_LOCAL -u WEB_READER_PASSWORD -u INDEXER_PASSWORD -u OWNER_ADMIN_PASSWORD bun --bun next start -p 3000 -H 0.0.0.0
     ports:
       - "127.0.0.1:3000:3000"
     volumes: *work-volumes
     tmpfs:
       - /work/secrets
     environment:
-      MYBLOG_CONTENT: ${MYBLOG_CONTENT:-}
       MYBLOG_TEMPLATE: ${MYBLOG_TEMPLATE:-}
-      DATABASE_URL_WEB_READER: postgres://web_reader:${WEB_READER_PASSWORD:-}@db:5432/postgres
+      MYBLOG_SITE: ${MYBLOG_SITE:-}
+      MYBLOG_PREVIEW_FIXTURES: ${MYBLOG_PREVIEW_FIXTURES:-}
+      DATABASE_URL_LOCAL: ${MYBLOG_PREVIEW_FIXTURES:+postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres}
+      WEB_READER_PASSWORD: ${MYBLOG_PREVIEW_FIXTURES:+${WEB_READER_PASSWORD:-}}
+      INDEXER_PASSWORD: ${MYBLOG_PREVIEW_FIXTURES:+${INDEXER_PASSWORD:-}}
+      OWNER_ADMIN_PASSWORD: ${MYBLOG_PREVIEW_FIXTURES:+${OWNER_ADMIN_PASSWORD:-}}
+      DATABASE_URL_WEB_READER: postgres://web_reader:${WEB_READER_PASSWORD:-}@db:5432/${MYBLOG_PREVIEW_FIXTURES:-postgres}
       EMBED_URL: http://functions:9000
       EMBED_SECRET: ${EMBED_SECRET:-}
     healthcheck:

@@ -23,7 +23,7 @@
     "db:migrate": "bun scripts/db.ts migrate",
     "db:backup": "bun scripts/db.ts backup",
     "db:restore": "bun scripts/db.ts restore",
-    "test:db": "REQUIRE_DB=1 bun test ./scripts/db.integration.ts ./packages/db/src/rls.test.ts ./packages/db/src/client.test.ts ./packages/db/src/content.db.test.ts ./scripts/import-content.db.test.ts ./packages/db/src/release.db.test.ts ./packages/site/src/passage-store.db.test.ts ./scripts/reindex.test.ts ./scripts/search-api.db.test.ts ./scripts/chat-api.db.test.ts ./apps/admin/lib/search-prune.db.test.ts ./apps/admin/lib/action.db.test.ts ./apps/admin/lib/project-cards.db.test.ts ./packages/site/src/working.db.test.ts ./packages/site/src/release.db.test.ts ./apps/web/scripts/site-data.db.test.ts ./apps/admin/lib/shelf.db.test.ts ./apps/admin/lib/settings.db.test.ts ./apps/admin/lib/make-live.db.test.ts"
+    "test:db": "REQUIRE_DB=1 bun test ./scripts/db.integration.ts ./packages/db/src/rls.test.ts ./packages/db/src/client.test.ts ./packages/db/src/content.db.test.ts ./scripts/import-content.db.test.ts ./packages/db/src/release.db.test.ts ./packages/site/src/passage-store.db.test.ts ./scripts/reindex.test.ts ./scripts/search-api.db.test.ts ./scripts/chat-api.db.test.ts ./scripts/seed-preview.db.test.ts ./apps/admin/lib/search-prune.db.test.ts ./apps/admin/lib/action.db.test.ts ./apps/admin/lib/project-cards.db.test.ts ./packages/site/src/working.db.test.ts ./packages/site/src/release.db.test.ts ./apps/web/scripts/site-data.db.test.ts ./apps/admin/lib/shelf.db.test.ts ./apps/admin/lib/settings.db.test.ts ./apps/admin/lib/make-live.db.test.ts ./apps/admin/lib/pictures.db.test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

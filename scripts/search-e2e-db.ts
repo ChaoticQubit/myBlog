@@ -1,45 +1,37 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
-import { projectRows } from "../fixtures/projects";
 import { closeAll, connect } from "../packages/db/src/client";
-import { EMBED_DIMENSIONS } from "../packages/search/src/embed";
-import { runReindex } from "./reindex";
-import { createScratchDatabase } from "./scratch-db";
-
-export const SEARCH_E2E_DATABASE = "search_e2e";
-
-const root = join(import.meta.dir, "..");
+import { diff } from "../packages/site/src/diff";
+import { DEFAULT_FEATURES } from "../packages/site/src/features";
+import { readLive } from "../packages/site/src/live";
+import { release } from "../packages/site/src/release";
+import { SITE_KEYS } from "../packages/site/src/settings";
+import { readWorking } from "../packages/site/src/working";
+import { createScratchDatabase, seedFixtureSite } from "./scratch-db";
 
 /**
- * Builds the database the search e2e reads: a fresh copy of the schema, the fixture projects
- * and an index of the fixture content. Vectors are a fixed fake, since the e2e runs without
- * the embed function and so answers in keyword mode.
+ * Builds the two databases the browser tests read: a release of the fixtures with the AI setting
+ * on, and the same content released once more with search and chat switched off.
  */
 export async function seedSearchE2E(): Promise<void> {
-  const scratch = createScratchDatabase(SEARCH_E2E_DATABASE);
-  const owner = connect("owner_admin", { DATABASE_URL_OWNER_ADMIN: scratch.urlFor("owner_admin") });
-  for (const row of projectRows) {
-    if (row.hidden || row.withdrawn || row.observedVisibility !== "public") continue;
-    const title = row.titleOverride ?? row.repositoryName ?? row.slug;
-    await owner.sql`insert into projects (slug, title_override, summary_override, description, hidden)
-      values (${row.slug}, ${title}, ${row.summary}, ${row.description}, false)`;
+  for (const [name, on] of [
+    ["search_e2e", true],
+    ["search_e2e_off", false],
+  ] as const) {
+    const scratch = createScratchDatabase(name);
+    await seedFixtureSite(scratch);
+    const owner = connect("owner_admin", {
+      DATABASE_URL_OWNER_ADMIN: scratch.urlFor("owner_admin"),
+    });
+    await owner.sql`update settings set value = 'true'::jsonb where key = 'ai_enabled'`;
+    if (on) continue;
+    const features = JSON.stringify({ ...DEFAULT_FEATURES, search: false, chat: false });
+    await owner.sql`update settings set value = ${features}::text::jsonb
+      where key = ${SITE_KEYS.features}`;
+    const working = await readWorking(owner);
+    const changes = diff(working.snapshots, await readLive(owner), working.problems);
+    const switched = await release(owner, changes, null);
+    assert.ok(switched.ok, "the switched off release was refused");
   }
-  process.env.MYBLOG_CONTENT = "fixtures";
-  const result = await runReindex(
-    {
-      target: "local",
-      indexerUrl: scratch.urlFor("indexer"),
-      readerUrl: scratch.urlFor("web_reader"),
-      embedUrl: "",
-      embedSecret: "",
-      rootCert: "",
-    },
-    {
-      root,
-      embed: async (texts) => texts.map(() => new Array<number>(EMBED_DIMENSIONS).fill(0.05)),
-    },
-  );
-  assert.ok(result.passages > 0, "the fixture index has passages");
   await closeAll();
 }
 

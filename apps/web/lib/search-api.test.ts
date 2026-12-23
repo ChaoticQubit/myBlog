@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { EMBED_DIMENSIONS } from "@myblog/search/embed";
 import type { Candidate } from "@myblog/search/rank";
-import { embedFromEnv, readSearchable, type SearchDeps, searchResponse } from "./search-api";
+import { embedFromEnv, type SearchDeps, searchResponse } from "./search-api";
 
 let id = 1;
 
@@ -22,16 +22,14 @@ function cand(sourceType: string, sourceId: string, over: Partial<Candidate> = {
   };
 }
 
-function deps(found: Candidate[], over: Partial<SearchDeps> = {}) {
+function deps(found: Candidate[] | null, over: Partial<SearchDeps> = {}) {
   const calls: { text: string; embedding: number[] | null }[] = [];
   const value: SearchDeps = {
-    searchable: { essays: new Set(["live"]), unfinished: new Set(["note"]) },
     embed: async () => null,
     query: async (text, embedding) => {
       calls.push({ text, embedding });
       return found;
     },
-    liveProjects: async (slugs) => new Set(slugs.filter((slug) => slug === "shown")),
     ...over,
   };
   return { value, calls };
@@ -84,62 +82,45 @@ describe("the request boundary", () => {
 });
 
 describe("what may be shown", () => {
-  test("a withdrawn or draft essay, a hidden project and an unlisted note never appear", async () => {
+  test("a page with no route is left out, and every other live kind is shown", async () => {
     const { value } = deps([
-      cand("essay", "live", { score: 1 }),
-      cand("essay", "withdrawn", { score: 9 }),
-      cand("update", "withdrawn", { score: 8 }),
-      cand("project", "shown", { score: 2 }),
-      cand("project", "hidden", { score: 7 }),
-      cand("unfinished", "note", { score: 3 }),
-      cand("unfinished", "secret", { score: 6 }),
-      cand("fact", "f1", { score: 5 }),
-      cand("page", "p1", { score: 5 }),
+      cand("essay", "a", { score: 9 }),
+      cand("update", "b", { score: 8, url: "/writing/b#update_u" }),
+      cand("project", "c", { score: 7 }),
+      cand("unfinished", "d", { score: 6 }),
+      cand("resume", "resume", { score: 5 }),
+      cand("shelf", "7", { score: 4, url: "/shelf" }),
+      cand("page", "privacy", { score: 3, url: "/privacy" }),
+      cand("page", "colophon", { score: 2, url: "/colophon" }),
     ]);
-    const body = (await (await get("?q=title", value)).json()) as {
-      results: { url: string }[];
-    };
-    expect(body.results.map((r) => r.url).sort()).toEqual([
-      "/projects/shown",
-      "/writing/live",
-      "/writing/note",
+    const body = (await (await get("?q=none", value)).json()) as { results: { url: string }[] };
+    expect(body.results.map((r) => r.url)).toEqual([
+      "/writing/a",
+      "/writing/b#update_u",
+      "/projects/c",
+      "/writing/d",
+      "/writing/resume",
+      "/shelf",
+      "/privacy",
     ]);
   });
 
-  test("an update of a live essay shows under that essay", async () => {
-    const { value } = deps([cand("update", "live", { url: "/writing/live#u1" })]);
-    const body = (await (await get("?q=x", value)).json()) as { results: { url: string }[] };
-    expect(body.results.map((r) => r.url)).toEqual(["/writing/live#u1"]);
-  });
-
-  test("an empty or missing searchable list hides every essay", async () => {
-    const { value } = deps([cand("essay", "live")], {
-      searchable: readSearchable({}),
-    });
-    const body = (await (await get("?q=x", value)).json()) as { results: unknown[] };
-    expect(body.results).toEqual([]);
-  });
-
-  test("a project check is skipped when no project was found", async () => {
-    let asked = 0;
-    const { value } = deps([cand("essay", "live")], {
-      liveProjects: async () => {
-        asked++;
-        return new Set();
-      },
-    });
-    await get("?q=x", value);
-    expect(asked).toBe(0);
+  test("nothing released, or search turned off, is the same bare 503", async () => {
+    const { value } = deps(null);
+    const res = await get("?q=x", value);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.text()).toBe('{"error":"unavailable"}');
   });
 });
 
 describe("the answer", () => {
-  test("is JSON with a short cache, the mode and only plain fields", async () => {
+  test("is JSON that is never cached, with the mode and only plain fields", async () => {
     const { value } = deps([cand("essay", "live", { publishedOn: "2026-01-02" })]);
     const res = await get("?q=title", value);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    expect(res.headers.get("cache-control")).toBe("public, max-age=30");
+    expect(res.headers.get("cache-control")).toBe("no-store");
     const body = await res.json();
     expect(body).toEqual({
       mode: "keyword",
@@ -160,9 +141,7 @@ describe("the answer", () => {
     const many = Array.from({ length: 23 }, (_, i) =>
       cand("essay", "live", { passageId: 1000 + i, sourceId: `e${i}`, url: `/writing/e${i}` }),
     );
-    const { value } = deps(many, {
-      searchable: { essays: new Set(many.map((c) => c.sourceId)), unfinished: new Set() },
-    });
+    const { value } = deps(many);
     const first = (await (await get("?q=x", value)).json()) as Record<string, unknown>;
     expect((first.results as unknown[]).length).toBe(10);
     expect(first.next).toBe("10");
@@ -208,7 +187,7 @@ describe("when something fails", () => {
 
   test("a request that outlives its deadline is a 503", async () => {
     const { value } = deps([], {
-      query: () => new Promise<Candidate[]>(() => {}),
+      query: () => new Promise<Candidate[] | null>(() => {}),
       deadlineMs: 30,
     });
     const started = performance.now();
@@ -256,18 +235,5 @@ describe("embedFromEnv", () => {
     expect(performance.now() - started).toBeLessThan(2000);
     expect(await embedFromEnv({})("hello")).toBeNull();
     expect(await embedFromEnv({ EMBED_URL: env().EMBED_URL })("hello")).toBeNull();
-  });
-});
-
-describe("readSearchable", () => {
-  test("reads the build's slugs and ignores anything malformed", () => {
-    const ok = readSearchable({ MYBLOG_SEARCHABLE: '{"essays":["a","b"],"unfinished":["n"]}' });
-    expect([...ok.essays]).toEqual(["a", "b"]);
-    expect([...ok.unfinished]).toEqual(["n"]);
-    for (const bad of ["", "not json", "null", "[]", '{"essays":"a"}', '{"essays":[1,{}]}']) {
-      const none = readSearchable({ MYBLOG_SEARCHABLE: bad });
-      expect(none.essays.size).toBe(0);
-      expect(none.unfinished.size).toBe(0);
-    }
   });
 });

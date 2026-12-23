@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { type Connection, connect, type Env } from "@myblog/db/client";
+import type { Env } from "@myblog/db/client";
 import {
   answerChat,
   type ChatDeps,
@@ -10,10 +10,13 @@ import {
 } from "@myblog/persona/chat";
 import type { ChatProvider } from "@myblog/persona/prompt";
 import { ProviderError, providerFromEnv } from "@myblog/persona/provider";
-import type { FactView, RetrievedRow } from "@myblog/persona/retrieve";
-import { MAX_CANDIDATES } from "@myblog/search/rank";
+import type { RetrievedRow } from "@myblog/persona/retrieve";
+import { hasPage, MAX_CANDIDATES } from "@myblog/search/rank";
+import { isOn, parseFeatures } from "@myblog/site/features";
+import type { ItemData } from "@myblog/site/kinds";
+import { toLive } from "@myblog/site/live";
 import { assertNotProduction } from "../../../fixtures/guard";
-import { databaseDeps, embedFromEnv, readSearchable, type Searchable } from "./search-api";
+import { embedFromEnv, reader } from "./search-api";
 
 export const MAX_BODY_BYTES = 20_000;
 export const DEADLINE_MS = 20_000;
@@ -153,46 +156,27 @@ type Row = {
   passage: string;
   method: RetrievedRow["method"];
   score: number;
-  generation: number;
+  hash: string;
 };
 
-const readers = new Map<string, Connection>();
-
-function reader(env: Env): Connection {
-  const key = env.DATABASE_URL_WEB_READER ?? "";
-  let found = readers.get(key);
-  if (found === undefined) {
-    found = connect("web_reader", env);
-    readers.set(key, found);
-  }
-  return found;
-}
-
-function allowed(row: RetrievedRow, searchable: Searchable, live: ReadonlySet<string>): boolean {
-  if (row.sourceType === "essay" || row.sourceType === "update") {
-    return searchable.essays.has(row.sourceId);
-  }
-  if (row.sourceType === "unfinished") return searchable.unfinished.has(row.sourceId);
-  if (row.sourceType === "project") return live.has(row.sourceId);
-  return row.sourceType === "resume" || row.sourceType === "fact";
-}
-
-/** Reads from the database as `web_reader` through the public views and functions only. */
+/**
+ * Reads the live release as `web_reader`. The chat is on only when the owner's AI setting and the
+ * released chat feature both say so, and an unreadable released voice fails the request rather than
+ * answering without its boundaries.
+ */
 export function databaseChat(
   env: Env,
 ): Omit<ChatDeps, "provider"> & Pick<ChatApiDeps, "aiEnabled" | "takeBudget"> {
-  const searchable = readSearchable(env);
   const embed = embedFromEnv(env);
-  const projects = databaseDeps(env).liveProjects;
   return {
     async retrieve(question) {
       const { sql } = reader(env);
       const vector = await embed(question);
       const literal = vector === null ? null : `[${vector.join(",")}]`;
       const rows = await sql<Row[]>`
-        select passage_id, source_type, source_id, url, title, passage, method, score, generation
-        from chat_passages_query(${keywordQuery(question)}, ${literal}, ${MAX_CANDIDATES})`;
-      const mapped = rows.map(
+        select passage_id, source_type, source_id, url, title, passage, method, score, hash
+        from chat_live_passages(${keywordQuery(question)}, ${literal}, ${MAX_CANDIDATES})`;
+      return rows.map(
         (r): RetrievedRow => ({
           passageId: Number(r.passage_id),
           sourceType: r.source_type,
@@ -202,56 +186,38 @@ export function databaseChat(
           passage: r.passage,
           method: r.method,
           score: Number(r.score),
-          generation: r.generation,
+          hash: r.hash,
         }),
       );
-      const slugs = [
-        ...new Set(mapped.filter((r) => r.sourceType === "project").map((r) => r.sourceId)),
-      ];
-      const live = slugs.length === 0 ? new Set<string>() : await projects(slugs);
-      return mapped.filter((r) => allowed(r, searchable, live));
     },
-    async facts(ids) {
-      const out = new Map<number, FactView>();
-      if (ids.length === 0) return out;
+    async live(hashes) {
+      if (hashes.length === 0) return new Set();
       const { sql } = reader(env);
-      const rows = await sql<
-        {
-          id: string | number;
-          effective_from: Date | null;
-          effective_to: Date | null;
-          generation: number;
-        }[]
-      >`select id, effective_from, effective_to, generation from public_persona_facts
-        where id in ${sql(ids)}`;
-      for (const r of rows) {
-        out.set(Number(r.id), {
-          id: Number(r.id),
-          effectiveFrom: r.effective_from,
-          effectiveTo: r.effective_to,
-          generation: r.generation,
-        });
-      }
-      return out;
+      const rows = await sql<{ hash: string }[]>`
+        select hash from public_items
+        where hash in ${sql(hashes)}
+          and coalesce((data ->> 'effectiveFrom')::timestamptz <= now(), true)
+          and coalesce((data ->> 'effectiveTo')::timestamptz > now(), true)`;
+      return new Set(rows.map((row) => row.hash));
     },
     async persona(): Promise<PersonaDefinition> {
       const { sql } = reader(env);
-      const rows = await sql<{ voice: string; style_examples: unknown; boundaries: string }[]>`
-        select voice, style_examples, boundaries from public_persona_version limit 1`;
-      const row = rows[0];
+      const [row] = await sql<{ data: object; hash: string }[]>`
+        select data, hash from public_items where kind = 'voice' and item_id = 'voice'`;
       if (row === undefined) return { voice: DEFAULT_VOICE, boundaries: "", styleExamples: [] };
-      const examples = Array.isArray(row.style_examples)
-        ? row.style_examples.filter((e): e is string => typeof e === "string")
-        : [];
-      return { voice: row.voice, boundaries: row.boundaries, styleExamples: examples };
+      const { kind, data } = toLive("voice", "voice", row.data, row.hash);
+      assert.equal(kind, "voice", "the released voice is a voice");
+      const { voice, boundaries, styleExamples } = data as ItemData["voice"];
+      return { voice, boundaries, styleExamples: [...styleExamples] };
     },
-    allow: () => true,
-    now: () => new Date(),
+    allow: hasPage,
     async aiEnabled() {
       const { sql } = reader(env);
-      const rows = await sql<{ value: unknown }[]>`
-        select value from public_settings where key = 'ai_enabled'`;
-      return rows[0]?.value === true;
+      const [row] = await sql<{ ai: unknown; features: unknown }[]>`
+        select (select value from public_settings where key = 'ai_enabled') as ai,
+          (select data -> 'features' from public_items
+            where kind = 'site' and item_id = 'site') as features`;
+      return row?.ai === true && isOn(parseFeatures(row.features ?? null), "chat");
     },
     async takeBudget(visitor) {
       const { sql } = reader(env);
@@ -263,39 +229,19 @@ export function databaseChat(
 
 export const FAKE_CHAT_FLAG = "MYBLOG_E2E_FAKE_CHAT";
 const FAKE_BUDGET = 3;
+const FAKE_QUOTE_CHARS = 200;
 const fakeCounts = new Map<string, number>();
-const SAMPLES = [
-  {
-    id: 1,
-    slug: "where-does-an-agent-wake-up",
-    title: "Sample essay: where does an agent wake up (2025)",
-    passage: "Sample text. A second process takes the same run id when the first one restarts.",
-    words: ["agent", "wake", "run", "restart", "process"],
-  },
-  {
-    id: 2,
-    slug: "one-markdown-file-five-exits",
-    title: "Sample essay: one Markdown file, five exits (2024)",
-    passage: "Sample text. One Markdown file can leave the site as a page, a feed entry or a hit.",
-    words: ["markdown", "file", "exits", "feed", "search"],
-  },
-];
 
-function fakeRows(question: string): RetrievedRow[] {
-  const asked = new Set(question.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
-  return SAMPLES.filter((s) => s.words.some((w) => asked.has(w))).map(
-    (s): RetrievedRow => ({
-      passageId: s.id,
-      sourceType: "essay",
-      sourceId: s.slug,
-      url: `/writing/${s.slug}`,
-      title: s.title,
-      passage: s.passage,
-      method: "fulltext",
-      score: 1,
-      generation: 1,
-    }),
-  );
+/** The first passage that shares a word with the question, so the fake can also abstain. */
+function quotable<T extends { label: string; text: string }>(
+  question: string,
+  passages: readonly T[],
+): T | undefined {
+  const words = keywordQuery(question).split(" or ");
+  return passages.find((p) => {
+    const text = `${p.label} ${p.text}`.toLowerCase();
+    return words.some((word) => word !== "" && text.includes(word));
+  });
 }
 
 const fakeProvider: ChatProvider = {
@@ -310,43 +256,40 @@ const fakeProvider: ChatProvider = {
         else call?.signal?.addEventListener("abort", stop, { once: true });
       });
     }
-    const first = input.passages[0];
-    if (first === undefined || question.includes("sample-unsupported")) {
+    const found = quotable(question, input.passages);
+    if (found === undefined || question.includes("sample-unsupported")) {
       return { text: "Sample reply.", citations: [] };
     }
-    return { text: `Sample answer. ${first.text}`, citations: [first.id] };
+    const quote = found.text.slice(0, FAKE_QUOTE_CHARS);
+    return { text: `Sample answer. ${quote}`, citations: [found.id] };
   },
 };
 
 /**
- * Whole-route dependencies that need no database or key, for the browser tests only: sample
- * passages, a provider that answers from them and fails on trigger words, and an in-memory budget
+ * The real release and switches with no key and no outside call, for the browser tests only: a
+ * provider that quotes the released passages and fails on trigger words, and an in-memory budget
  * of three questions per visitor.
  */
-function fakeChatDeps(request: Request): ChatApiDeps {
+function fakeChatDeps(request: Request, env: Env): ChatApiDeps {
+  const { aiEnabled, takeBudget: _, ...chat } = databaseChat({ ...env, EMBED_URL: "" });
   return {
     killed: false,
     provider: fakeProvider,
-    aiEnabled: async () => true,
+    aiEnabled,
     takeBudget: async (visitor) => {
       const taken = (fakeCounts.get(visitor) ?? 0) + 1;
       fakeCounts.set(visitor, taken);
       return taken <= FAKE_BUDGET;
     },
-    chat: {
-      retrieve: async (question) => fakeRows(question),
-      facts: async () => new Map(),
-      persona: async () => ({ voice: DEFAULT_VOICE, boundaries: "", styleExamples: [] }),
-      allow: () => true,
-      now: () => new Date(),
-    },
+    chat,
     host: requestHost(request),
   };
 }
 
 /**
  * The dependencies the route uses: the kill switch, the Claude provider and the database. With
- * MYBLOG_E2E_FAKE_CHAT=1 they are the in-memory fake instead, which is refused on any Vercel deploy.
+ * MYBLOG_E2E_FAKE_CHAT=1 the provider and budget are fakes instead, which is refused on any Vercel
+ * deploy.
  */
 export function productionDeps(request: Request, env: Env = process.env): ChatApiDeps {
   if (env[FAKE_CHAT_FLAG] === "1") {
@@ -355,7 +298,7 @@ export function productionDeps(request: Request, env: Env = process.env): ChatAp
       (env.VERCEL ?? "") === "" && (env.VERCEL_ENV ?? "") === "",
       "the fake chat is for local browser tests and never runs on a Vercel deploy",
     );
-    return fakeChatDeps(request);
+    return fakeChatDeps(request, env);
   }
   const { aiEnabled, takeBudget, ...chat } = databaseChat(env);
   return {
