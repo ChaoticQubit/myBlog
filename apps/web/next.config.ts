@@ -4,6 +4,7 @@ import { activeTemplateId } from "@myblog/templates/registry";
 import type { NextConfig } from "next";
 import { buildValues } from "./lib/site.ts";
 import { indexSite } from "./lib/site-data.ts";
+import { CERTIFICATE } from "./scripts/certificate.ts";
 import { configCspRules } from "./scripts/csp-routes.ts";
 
 const SECURITY_HEADERS = [
@@ -29,6 +30,10 @@ const config: NextConfig = {
     resolveAlias: { "@myblog/active-template": `@myblog/templates/${template}` },
   },
   experimental: { caseSensitiveRoutes: true },
+  outputFileTracingIncludes: {
+    "/api/search": [`./${CERTIFICATE}`],
+    "/api/chat": [`./${CERTIFICATE}`],
+  },
   async redirects() {
     return release.redirects;
   },
