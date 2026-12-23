@@ -484,6 +484,29 @@ describe("leavesPage", () => {
     expect(clean.seen.prevented).toBe(false);
     expect(asked).toBe(2);
   });
+
+  test("two unsaved parts of one page ask once about one click, and both take the yes", () => {
+    let asked = 0;
+    const ask = () => {
+      asked += 1;
+      return true;
+    };
+    const parts = [leaveGuard(() => true, ask), leaveGuard(() => true, ask)];
+    let prevented = false;
+    const event = click(link("/shelf"), {
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    for (const part of parts) part.click(event);
+    expect(asked).toBe(1);
+    for (const part of parts) part.beforeUnload(event);
+    expect(prevented).toBe(false);
+
+    const later = click(link("/shelf"));
+    for (const part of parts) part.click(later);
+    expect(asked).toBe(2);
+  });
 });
 
 test("tells a wrong field, a lost connection and a refusal apart", () => {

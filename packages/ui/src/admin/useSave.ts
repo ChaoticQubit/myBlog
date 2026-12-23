@@ -328,9 +328,12 @@ export function leavesPage(event: MouseEvent): boolean {
   return !link.getAttribute("href")?.startsWith("#");
 }
 
+const agreedClicks = new WeakSet<Event>();
+
 /**
  * Warns once when unsaved changes would be left behind. A plain link raises both a click and a
- * beforeunload, so a yes to the first also answers the second when it follows at once.
+ * beforeunload, so a yes to the first also answers the second when it follows at once. Parts of
+ * one page that save on their own share the answer to one click.
  */
 export function leaveGuard(
   unsaved: () => boolean,
@@ -344,7 +347,8 @@ export function leaveGuard(
     },
     click: (event: MouseEvent) => {
       if (!unsaved() || !leavesPage(event)) return;
-      if (confirm("You have unsaved changes. Leave this page anyway?")) {
+      if (agreedClicks.has(event) || confirm("You have unsaved changes. Leave this page anyway?")) {
+        agreedClicks.add(event);
         agreedAt = now();
         return;
       }
