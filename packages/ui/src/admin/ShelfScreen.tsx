@@ -60,7 +60,7 @@ const WORDS: Readonly<
   game: { one: "Game", many: "games", filter: "Games", doing: "Playing now" },
 };
 
-const TAGS: Readonly<Record<ItemTag, { tone: TagState; words: string }>> = {
+export const TAGS: Readonly<Record<ItemTag, { tone: TagState; words: string }>> = {
   live: { tone: "live", words: "Live" },
   new: { tone: "new", words: "New, not live" },
   edited: { tone: "edited", words: "Edited, not live" },
