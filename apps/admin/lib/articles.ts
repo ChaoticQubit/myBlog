@@ -18,9 +18,9 @@ const MAX_NOTES = 50;
 const MAX_PREVIOUS = 50;
 
 /**
- * The request limit of an essay save. The largest text `parseDoc` accepts is 200,000 references
- * to 100 character note ids plus 4,999 images, about 27 MB of JSON, and 50 notes add 5 MB.
- * The table stores far less, and `saveArticle` refuses that with a path instead of a bare 413.
+ * The request limit of an essay save. Editor JSON measured under 1.25 times the stored text for
+ * the densest marks and links, so a full body and fifty notes stay far under it. `saveArticle`
+ * refuses what the table cannot store with a path instead of a bare 413.
  */
 export const MAX_ESSAY_BYTES = 32 * 1024 * 1024;
 
