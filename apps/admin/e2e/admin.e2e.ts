@@ -81,15 +81,7 @@ test("the menu on the start page links every section, and a built one opens", as
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Admin sections" });
-  for (const label of [
-    "Writing",
-    "Projects",
-    "Shelf",
-    "About you",
-    "Unfinished",
-    "Persona",
-    "Health",
-  ]) {
+  for (const label of ["Writing", "Projects", "Shelf", "About you", "Health"]) {
     await expect(menu.getByRole("link", { name: label })).toBeVisible();
   }
   await page.goto("/persona");
@@ -338,6 +330,18 @@ test.describe("the menu", () => {
     const after = owner();
     await after.sql`delete from articles where slug = 'e2e-menu'`;
     await after.close();
+  });
+
+  test("the unfinished screens are listed only while their feature is on", async ({ page }) => {
+    const menu = page.getByRole("navigation", { name: "Admin sections" });
+    const screens = menu.getByRole("link", { name: /^(Unfinished|Persona)/ });
+    await storeFeatures({ ...DEFAULT_FEATURES, unfinished: false, chat: false });
+    await page.goto("/persona");
+    await expect(page.getByRole("heading", { name: "Persona", level: 1 })).toBeVisible();
+    await expect(screens).toHaveCount(0);
+    await storeFeatures({ ...DEFAULT_FEATURES, unfinished: true, chat: true });
+    await page.reload();
+    await expect(screens).toHaveText(["Unfinished", "Persona"]);
   });
 
   test("a broken settings row leaves the menu unmarked and says so", async ({ page }) => {
