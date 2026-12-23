@@ -358,9 +358,7 @@ test.describe("connections", () => {
     const found: string[] = [];
     for (const colorScheme of ["dark", "light"] as const) {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-      await page.evaluate(() =>
-        Promise.allSettled(document.getAnimations().map((a) => a.finished)),
-      );
+      await page.waitForFunction(() => document.getAnimations().length === 0);
       const { violations } = await new AxeBuilder({ page }).analyze();
       found.push(...violations.map((each) => `${colorScheme} ${each.id}`));
     }
@@ -480,6 +478,30 @@ test.describe("connections", () => {
     await expect(readFile(file)).rejects.toThrow();
   });
 
+  test("shows a key being saved in the top bar and leaves the telling to the card", async ({
+    page,
+  }) => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(/\/settings\/save\/key-save$/, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await open(page);
+    await expect(status(page)).toHaveText(SAVED);
+    await page.getByRole("button", { name: "Add key for Vercel" }).press("Enter");
+    const field = page.getByRole("dialog").getByLabel("Key", { exact: true });
+    await field.fill(KEY);
+    await field.press("Enter");
+    await expect(status(page)).toHaveText("Saving");
+    answer();
+    await expect(card(page, "Vercel").getByRole("status")).toContainText("Saved.");
+    await expect(status(page)).toHaveText(SAVED);
+    await expect(heard(page)).toHaveText("");
+  });
+
   test("says on the card why a save failed after its dialog was closed", async ({ page }) => {
     let answer = () => {};
     const held = new Promise<void>((resolve) => {
@@ -501,6 +523,8 @@ test.describe("connections", () => {
     await expect(dialog).toBeHidden();
     answer();
     await expect(card(page, "Vercel").getByRole("status")).toHaveText("The file is damaged.");
+    await expect(status(page)).toHaveText("Not saved. The dashboard refused it.");
+    await expect(heard(page)).toHaveText("");
   });
 
   test("never sends a saved key to the browser", async ({ page }) => {

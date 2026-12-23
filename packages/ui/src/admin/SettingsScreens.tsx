@@ -153,11 +153,6 @@ const useReady = () =>
 
 const keep = <T,>(draft: T): T => draft;
 
-/** The frame shows the save state itself, so a settings page has nothing to add here. */
-export function SaveSlot() {
-  return null;
-}
-
 function Stopped({ saving }: { saving: Stoppable }) {
   if (saving.status !== "conflict" && saving.status !== "failed") return null;
   return (

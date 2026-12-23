@@ -23,6 +23,8 @@ import {
   TextArea,
   TextField,
 } from "./parts";
+import { DrawerSave } from "./SaveState";
+import { pageSaves, type SaveKind } from "./saveStore";
 import { postSave, type SaveRequest, type Status, useSave } from "./useSave";
 
 export type Blocked = "private" | "gone" | "withdrawn";
@@ -133,7 +135,7 @@ function Card({
   first,
   last,
   ready,
-  note,
+  notes,
   unsaved,
   onShow,
   onMove,
@@ -145,7 +147,7 @@ function Card({
   first: boolean;
   last: boolean;
   ready: boolean;
-  note: Note | undefined;
+  notes: readonly Note[];
   unsaved: boolean;
   onShow: (shown: boolean) => void;
   onMove: (by: -1 | 1) => void;
@@ -215,12 +217,12 @@ function Card({
         {unsaved ? (
           <p className="adm-project-why">Changes to the details are not saved. Open them again.</p>
         ) : null}
-        {note ? (
-          <div className="adm-project-why" role="alert">
+        {notes.map((note) => (
+          <div key={note.message} className="adm-project-why" role="alert">
             <p>{note.message}</p>
             {note.again ? <Button onClick={note.again}>Try again</Button> : null}
           </div>
-        ) : null}
+        ))}
         <div className="adm-project-move">
           <Button {...move(-1, first)} icon="up">
             Earlier
@@ -290,28 +292,14 @@ function ProjectDrawer({
       title={card.name}
       onClose={close}
       foot={
-        <Button kind="primary" onClick={close}>
-          Done
-        </Button>
+        <>
+          <DrawerSave saving={saving} open={open} />
+          <Button kind="primary" onClick={close}>
+            Done
+          </Button>
+        </>
       }
     >
-      <div className="adm-project-saving">
-        <p role="status" className="adm-sm adm-mut">
-          {saving.message}
-        </p>
-        {status === "conflict" ? (
-          <p>
-            <Button onClick={saving.reload}>Reload that version</Button>
-            <Button onClick={saving.overwrite}>Overwrite with mine</Button>
-          </p>
-        ) : null}
-        {status === "failed" && problems.size === 0 ? (
-          <p>
-            <Button onClick={saving.save}>Try again</Button>
-            <Button onClick={saving.reload}>Discard mine and reload</Button>
-          </p>
-        ) : null}
-      </div>
       <TextField
         label="Title"
         maxLength={120}
@@ -432,6 +420,7 @@ export function ProjectsScreen({
   const held = useRef(given);
   const queue = useRef(Promise.resolve());
   const waiting = useRef(0);
+  const sends = useRef(new Map<string, number>());
   const [notes, setNotes] = useState<ReadonlyMap<string, Note>>(new Map());
   const [login, setLogin] = useState(known);
   const [asking, setAsking] = useState(known === "");
@@ -474,17 +463,33 @@ export function ProjectsScreen({
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  const noted = (id: string, note: Note | null) =>
+  useEffect(() => {
+    pageSaves.report("projects", "saved");
+    return () => pageSaves.forget("projects");
+  }, []);
+
+  const noted = (at: string, note: Note | null) =>
     setNotes((all) => {
       const next = new Map(all);
-      if (note) next.set(id, note);
-      else next.delete(id);
+      if (note) next.set(at, note);
+      else next.delete(at);
       return next;
     });
 
   function send(id: string, part: Part, request: SaveRequest<unknown>): void {
+    const at = `${part}:${id}`;
+    const source = `project-${at}`;
+    const failure = `project-failed-${at}`;
+    const tally = (by: 1 | -1) => {
+      const left = (sends.current.get(source) ?? 0) + by;
+      sends.current.set(source, left);
+      return left;
+    };
     waiting.current += 1;
-    noted(id, null);
+    tally(1);
+    noted(at, null);
+    pageSaves.forget(failure);
+    pageSaves.report(source, "saving");
     queue.current = queue.current.then(async () => {
       const reply = await postSave<unknown, Cards>(`/projects/save/${part}`)(request);
       waiting.current -= 1;
@@ -499,18 +504,31 @@ export function ProjectsScreen({
       );
       held.current = after.held;
       if (after.show) setCards(after.show);
-      if (saved) return;
+      const settle = () => {
+        if (tally(-1) > 0) return;
+        pageSaves.report(source, "saved");
+        pageSaves.forget(source);
+      };
+      if (saved) return settle();
+      const fail = (kind: SaveKind, note: Note) => {
+        noted(at, note);
+        pageSaves.report(failure, kind, { quiet: true });
+        settle();
+      };
       if (reply.kind === "lost") {
-        noted(id, { message: "Could not reach the dashboard, so this may not be saved.", again });
+        const message = reply.retry
+          ? "Could not reach the dashboard, so this may not be saved."
+          : reply.message;
+        fail(reply.retry ? "lost" : "refused", { message, again });
       } else if (reply.answer.status === "invalid") {
-        noted(id, { message: reply.answer.problems.map((each) => each.reason).join(" ") });
+        const message = reply.answer.problems.map((each) => each.reason).join(" ");
+        fail("refused", { message });
       } else if (reply.answer.status === "unexpected") {
-        noted(id, {
-          message: `Something went wrong and this was not saved. Reference: ${reply.answer.id}`,
-          again,
-        });
+        const message = `Something went wrong and this was not saved. Reference: ${reply.answer.id}`;
+        fail("refused", { message, again });
       } else {
-        noted(id, { message: "This project changed or is gone. Reload the page." });
+        const kind = reply.answer.status === "conflict" ? "conflict" : "refused";
+        fail(kind, { message: "This project changed or is gone. Reload the page." });
       }
     });
   }
@@ -635,7 +653,7 @@ export function ProjectsScreen({
                 first={at === 0}
                 last={at === cards.length - 1}
                 ready={ready}
-                note={notes.get(card.id)}
+                notes={["show", "move"].flatMap((part) => notes.get(`${part}:${card.id}`) ?? [])}
                 unsaved={drawer.open !== card.id && (status === "failed" || status === "conflict")}
                 onShow={(shown) => show(card.id, shown)}
                 onMove={(by) => move(card.id, by)}

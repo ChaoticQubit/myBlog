@@ -1,14 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FeaturesForm, SaveSlot } from "./SettingsScreens";
+import { FeaturesForm } from "./SettingsScreens";
 
 const row = { id: "shelf", title: "Shelf", description: "Books.", needs: [], needsAny: [] };
-
-describe("the place for the save state", () => {
-  test("says nothing before anything on the page has saved", () => {
-    expect(renderToStaticMarkup(<SaveSlot />)).toBe("");
-  });
-});
 
 describe("a feature switch", () => {
   const html = (empty: boolean) =>

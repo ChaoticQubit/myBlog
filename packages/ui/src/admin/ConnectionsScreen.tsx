@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invariant } from "../lib/invariant";
 import { Button, Drawer, Sheet, Tag, type TagState, TextField } from "./parts";
+import { pageSaves, type SaveKind } from "./saveStore";
 import { postSave } from "./useSave";
 
 export type Service = "vercel" | "github" | "anthropic";
@@ -142,10 +143,15 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
 
   useEffect(() => setReady(true), []);
   useEffect(() => {
+    pageSaves.report("connections", "saved");
+    return () => pageSaves.forget("connections");
+  }, []);
+  useEffect(() => {
     if (open) (asking ? keep : field).current?.focus();
   }, [open, asking]);
 
   const show = (service: Service | null) => {
+    if (problem && shown.current) pageSaves.forget(`key-${shown.current}`);
     shown.current = service;
     if (service) setTurn((last) => last + 1);
     setOpen(service);
@@ -160,6 +166,10 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
     setBusy(service);
     setProblem(null);
     setSaid((all) => ({ ...all, [service]: undefined }));
+    const told = (kind: SaveKind) => {
+      if (change !== "key-test") pageSaves.report(`key-${service}`, kind, { quiet: true });
+    };
+    told("saving");
     const value = change === "key-save" ? { service, key: draft } : { service };
     const reply = await postSave<unknown, KeyState>(`/settings/save/${change}`)({
       save: newId(),
@@ -169,6 +179,8 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
     sending.current = false;
     setBusy(null);
     if (reply.kind === "answer" && reply.answer.status === "saved") {
+      told("saved");
+      pageSaves.forget(`key-${service}`);
       const state = reply.answer.value;
       setKeys((all) => all && { ...all, [service]: state });
       setSaid((all) => ({ ...all, [service]: outcome(change, service, state) }));
@@ -182,6 +194,8 @@ export function ConnectionsPanel({ view }: { view: ConnectionsView }) {
     const words =
       first?.reason ??
       (reply.kind === "lost" ? reply.message : "Something went wrong. Reload and try again.");
+    if (first?.path === "key") told("field");
+    else told(reply.kind === "lost" && reply.retry ? "lost" : "refused");
     if (change !== "key-test" && shown.current === service) {
       setProblem({ path: first?.path ?? "", words });
     } else {
