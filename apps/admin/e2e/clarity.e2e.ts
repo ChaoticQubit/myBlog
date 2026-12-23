@@ -118,13 +118,8 @@ for (const path of PAGES) {
     for (const theme of ["dark", "light"] as const) {
       test(`passes axe WCAG 2.2 AA in the ${theme} theme`, async ({ page }) => {
         test.skip(AUDIT_DIR !== "", "audit run");
+        await page.emulateMedia({ colorScheme: theme });
         await page.goto(path);
-        await page.evaluate((value) => {
-          document.documentElement.dataset.theme = value;
-        }, theme);
-        await page.evaluate(() =>
-          Promise.all(document.getAnimations().map((animation) => animation.finished)),
-        );
         const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
         const summary = violations.map((violation) => ({
           id: violation.id,

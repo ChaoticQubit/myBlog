@@ -736,9 +736,31 @@ export function LiveScreen(screen: Screen) {
   return <div className="adm-live-page">{content}</div>;
 }
 
+const ASK_REVIEW = "adm-ask-review";
+
+/**
+ * A page's own way to the top bar's drawer, so the drawer stays when the list that asked for
+ * it is redrawn without its button.
+ */
+export function ReviewButton() {
+  return (
+    <a
+      className="adm-btn"
+      href="/live"
+      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+        if (!leavesPage(event.nativeEvent)) return;
+        event.preventDefault();
+        event.currentTarget.dispatchEvent(new CustomEvent(ASK_REVIEW, { bubbles: true }));
+      }}
+    >
+      Review
+    </a>
+  );
+}
+
 /**
  * The top bar button. It is a plain link to /live; with script it opens the same review in a
- * drawer over the page, and gives focus back to itself when the drawer closes.
+ * drawer over the page, and gives focus back to whichever button opened it.
  */
 export function LiveButton({ count }: { count: number | null }) {
   const pathname = usePathname();
@@ -746,11 +768,23 @@ export function LiveButton({ count }: { count: number | null }) {
   const [title, setTitle] = useState("Make it live");
   const link = useRef<HTMLAnchorElement>(null);
   const wasOpen = useRef(false);
+  const asker = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (wasOpen.current && !open) link.current?.focus();
+    const back = asker.current?.isConnected ? asker.current : link.current;
+    if (wasOpen.current && !open) back?.focus();
     wasOpen.current = open;
   }, [open]);
+
+  useEffect(() => {
+    const show = (event: Event) => {
+      asker.current = event.target as HTMLElement;
+      setTitle("Make it live");
+      setOpen(true);
+    };
+    document.addEventListener(ASK_REVIEW, show);
+    return () => document.removeEventListener(ASK_REVIEW, show);
+  }, []);
 
   const close = () => setOpen(false);
   return (
@@ -763,6 +797,7 @@ export function LiveButton({ count }: { count: number | null }) {
         onClick={(event: MouseEvent<HTMLAnchorElement>) => {
           if (pathname === "/live" || !leavesPage(event.nativeEvent)) return;
           event.preventDefault();
+          asker.current = null;
           setTitle("Make it live");
           setOpen(true);
         }}

@@ -6,8 +6,10 @@ import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { connect as connectDb } from "@myblog/db/client";
-import { expect, type Page, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { type Connection, connect as connectDb } from "@myblog/db/client";
+import { DEFAULT_FEATURES } from "@myblog/site/features";
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import {
   ADMIN_KEY,
   HOOK_PORT,
@@ -83,8 +85,10 @@ test("a POST with the matching Origin passes the proxy", async ({ request }) => 
   expect(res.status()).not.toBe(403);
 });
 
-test("the index links every section and a built one opens", async ({ page }) => {
+test("the menu on the start page links every section, and a built one opens", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+  const menu = page.getByRole("navigation", { name: "Admin sections" });
   for (const label of [
     "Writing",
     "Projects",
@@ -95,11 +99,208 @@ test("the index links every section and a built one opens", async ({ page }) => 
     "Persona",
     "Health",
   ]) {
-    await expect(page.getByRole("main").getByRole("link", { name: label })).toBeVisible();
+    await expect(menu.getByRole("link", { name: label })).toBeVisible();
   }
   await page.goto("/persona");
   await expect(page.getByRole("heading", { name: "Persona", level: 1 })).toBeVisible();
   expect((await page.request.get("/nope")).status()).toBe(404);
+});
+
+test.describe("the overview", () => {
+  const PREFIX = "0 e2e-overview";
+  const LONG = `${PREFIX} ${"averyveryverylongunbrokenword".repeat(5)}`;
+  const KEYS = ["site_features", "site_identity"];
+  const SHIPS = { timeout: 30_000 };
+  type Sql = Connection["sql"];
+  let kept: { key: string; value: unknown; public: boolean }[] = [];
+
+  async function owner<T>(run: (sql: Sql) => Promise<T>): Promise<T> {
+    const connection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
+    try {
+      return await run(connection.sql);
+    } finally {
+      await connection.close();
+    }
+  }
+
+  const store = (key: string, value: unknown, shown = true) =>
+    owner(async (sql) => {
+      await sql`delete from settings where key = ${key}`;
+      await sql`insert into settings (key, value, public)
+        values (${key}, ${JSON.stringify(value)}::text::jsonb, ${shown})`;
+    });
+  const stats = (on: boolean) => store("site_features", { ...DEFAULT_FEATURES, stats: on });
+  const addBook = (title: string) =>
+    owner(async (sql) => {
+      await sql`insert into media_entries (kind, title, private) values ('book', ${title}, false)`;
+    });
+  const clearBooks = () =>
+    owner(async (sql) => {
+      await sql`delete from media_entries where title like ${`${PREFIX}%`}`;
+    });
+
+  const sheet = (page: Page, name: string) =>
+    page.locator(".adm-sheet").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  const topButton = (page: Page) => page.locator('.adm-actions a[href="/live"]');
+  const drawer = (page: Page) => page.locator("dialog.adm-drawer[open]");
+
+  /**
+   * Makes live whatever earlier runs left waiting, so what a test adds is the first in its list.
+   */
+  async function shipAll(page: Page): Promise<void> {
+    await page.goto("/");
+    if ((await topButton(page).locator("b").count()) === 0) return;
+    await topButton(page).click();
+    await drawer(page).getByRole("button", { name: "Make it live" }).click();
+    await expect(drawer(page).getByText("live now.")).toBeVisible(SHIPS);
+  }
+
+  async function violations(page: Page): Promise<string[]> {
+    const found = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    return found.violations.map(
+      (violation) => `${violation.id} ${violation.nodes.map((node) => node.target.join(" "))}`,
+    );
+  }
+
+  test.beforeAll(async () => {
+    await clearBooks();
+    kept = await owner(
+      (sql) => sql<typeof kept>`select key, value, public from settings where key in ${sql(KEYS)}`,
+    );
+    await owner(async (sql) => {
+      await sql`insert into profile (name, body)
+        values ('Sample Person', '{"version": 1, "blocks": []}') on conflict (id) do nothing`;
+    });
+  });
+
+  test.afterEach(clearBooks);
+
+  test.afterAll(async () => {
+    await owner(async (sql) => {
+      await sql`delete from settings where key in ${sql(KEYS)}`;
+    });
+    for (const row of kept) await store(row.key, row.value, row.public);
+  });
+
+  test("the Review button opens the top bar's drawer and gets focus back", async ({ page }) => {
+    await stats(true);
+    await shipAll(page);
+    await addBook(`${PREFIX} waiting`);
+    await page.goto("/");
+    const waiting = sheet(page, "Waiting to go live");
+    await expect(waiting.getByText(`${PREFIX} waiting`)).toBeVisible();
+    const review = waiting.getByRole("link", { name: "Review" });
+    await review.click();
+    await expect(drawer(page).getByText(`${PREFIX} waiting`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer(page)).toHaveCount(0);
+    await expect(review).toBeFocused();
+    await topButton(page).click();
+    await expect(drawer(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(topButton(page)).toBeFocused();
+  });
+
+  test("making it live from there moves it to what went live, with no reload", async ({ page }) => {
+    await stats(true);
+    await shipAll(page);
+    await addBook(`${PREFIX} shipped`);
+    await page.goto("/");
+    await page.evaluate(() => Object.assign(window, { notReloaded: true }));
+    await sheet(page, "Waiting to go live").getByRole("link", { name: "Review" }).click();
+    await drawer(page).getByRole("button", { name: "Make it live" }).click();
+    await expect(drawer(page).getByText("1 change is live now.")).toBeVisible(SHIPS);
+    await expect(sheet(page, "Waiting to go live")).toHaveCount(0);
+    await expect(drawer(page).getByText("1 change is live now.")).toBeVisible();
+    const went = sheet(page, "Went live recently");
+    await expect(went.locator("li").first()).toContainText(`${PREFIX} shipped`);
+    await expect(went.locator("li").first()).toContainText("Added to shelf");
+    await page.keyboard.press("Escape");
+    await expect(topButton(page)).toBeFocused();
+    expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
+  });
+
+  test.describe("in a zone that is on another day than UTC", () => {
+    const timeZone = new Date().getUTCHours() >= 12 ? "Pacific/Kiritimati" : "Etc/GMT+12";
+    test.use({ timezoneId: timeZone });
+
+    test("what went live is dated in the owner's zone", async ({ page }) => {
+      await stats(true);
+      await addBook(`${PREFIX} dated`);
+      await shipAll(page);
+      await page.goto("/");
+      const time = sheet(page, "Went live recently").locator("time").first();
+      const at = new Date((await time.getAttribute("datetime")) ?? "");
+      const day = (zone: string) =>
+        new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: zone }).format(
+          at,
+        );
+      expect(day(timeZone)).not.toBe(day("UTC"));
+      await expect(time).toHaveText(day(timeZone));
+    });
+  });
+
+  test("a long title and a broken part fit a phone and pass axe in both themes", async ({
+    page,
+  }) => {
+    await stats(true);
+    await addBook(LONG);
+    await store("site_identity", { name: 7 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await expect(sheet(page, "Waiting to go live").getByText(LONG)).toBeVisible();
+    const attention = sheet(page, "Needs your attention");
+    await expect(attention.getByRole("link", { name: "Open Settings" }).first()).toBeVisible();
+    await expect(page.getByText("Visitor numbers will show here")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+    for (const colorScheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.reload();
+      expect(await violations(page)).toEqual([]);
+    }
+    await owner(async (sql) => {
+      await sql`delete from settings where key = 'site_identity'`;
+    });
+  });
+
+  test("with visitor stats off it offers to turn them on and keeps what waits", async ({
+    page,
+  }) => {
+    await stats(false);
+    await addBook(`${PREFIX} waiting`);
+    await page.goto("/");
+    await expect(page.getByText("Visitor stats are off")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Turn on stats" })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+    await expect(sheet(page, "Waiting to go live")).toBeVisible();
+    await expect(sheet(page, "Went live recently")).toBeVisible();
+    await expect(page.getByText("Visitor numbers will show here")).toHaveCount(0);
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test("a database that does not answer gives one sentence inside the frame", async ({ page }) => {
+    await owner((sql) =>
+      sql.begin(async (tx) => {
+        await tx`lock table settings in access exclusive mode`;
+        await page.goto("/");
+        await expect(
+          page.getByRole("main").getByRole("alert").filter({ hasText: "Your changes" }),
+        ).toHaveText(
+          "Your changes could not be read. Check that the database is running, then reload.",
+        );
+        await expect(page.getByText("Database not answering")).toBeVisible();
+        await expect(page.getByRole("navigation", { name: "Admin sections" })).toBeVisible();
+        await expect(topButton(page)).toContainText("not counted");
+        await expect(page.locator(".adm-sheet")).toHaveCount(0);
+      }),
+    );
+  });
 });
 
 test.describe("the menu", () => {
@@ -507,7 +708,7 @@ test.describe("the access key", () => {
     expect((await page.goto("/"))?.status()).toBe(403);
     await page.goto(`/?key=${ADMIN_KEY}`);
     expect(page.url()).toBe("http://admin.localhost:4100/");
-    await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
     const cookies = await context.cookies();
     expect(cookies.find((c) => c.name === "admin_key")).toMatchObject({
       httpOnly: true,
