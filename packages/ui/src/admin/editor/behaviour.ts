@@ -73,6 +73,9 @@ const emptyBlocks = new Plugin({
         if (node.type.name === "tableHeader" && node.textContent === "") {
           found.push(Decoration.node(pos, pos + node.nodeSize, { role: "cell" }));
         }
+        if (node.type.name === "callout") {
+          found.push(Decoration.node(pos, pos + node.nodeSize, { role: "note" }));
+        }
         return !node.isTextblock;
       });
       const only = doc.childCount === 1 ? doc.firstChild : null;

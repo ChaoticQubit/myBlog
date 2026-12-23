@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
-import { connect } from "@myblog/db/client";
 import { type EditorJson, fromEditor } from "@myblog/blocks/editor";
+import { connect } from "@myblog/db/client";
 import { expect, type Page, test } from "@playwright/test";
 import sharp from "sharp";
 
@@ -9,29 +9,31 @@ const POLICY =
 
 const broken: string[] = [];
 
-/**
- * Every page of a test gets the style policy the dashboard is about to have, and any
- * breach of it, or any error on the page, fails the test.
- */
+/** Gives a page the style policy the dashboard is about to have and notes every breach. */
+export async function watch(page: Page): Promise<void> {
+  await page.exposeFunction("breach", (what: string) => broken.push(what));
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      (window as unknown as { breach: (what: string) => void }).breach(
+        `${event.violatedDirective} ${event.blockedURI}`,
+      );
+    });
+  });
+  page.on("pageerror", (error) => broken.push(error.message));
+  await page.route("**/editor-sample**", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "content-security-policy": POLICY },
+    });
+  });
+}
+
+/** Every page of a test is watched, and any breach or error on it fails the test. */
 export function underPolicy(): void {
   test.beforeEach(async ({ page }) => {
     broken.length = 0;
-    await page.exposeFunction("breach", (what: string) => broken.push(what));
-    await page.addInitScript(() => {
-      document.addEventListener("securitypolicyviolation", (event) => {
-        (window as unknown as { breach: (what: string) => void }).breach(
-          `${event.violatedDirective} ${event.blockedURI}`,
-        );
-      });
-    });
-    page.on("pageerror", (error) => broken.push(error.message));
-    await page.route("**/editor-sample**", async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({
-        response,
-        headers: { ...response.headers(), "content-security-policy": POLICY },
-      });
-    });
+    await watch(page);
   });
   test.afterEach(() => expect(broken).toEqual([]));
 }

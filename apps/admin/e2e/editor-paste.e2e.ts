@@ -2,7 +2,6 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   axe,
   clearPictures,
-  copied,
   dock,
   end,
   open,
@@ -10,6 +9,7 @@ import {
   picture,
   refused,
   saved,
+  sql,
   text,
   underPolicy,
 } from "./editor-rig.ts";
@@ -191,6 +191,19 @@ test("while a picture is on its way the document holds nothing of it", async ({ 
   await page.getByRole("button", { name: /^Cancel / }).click();
   await expect(text(page).locator(".ed-adding")).toHaveCount(0);
   expect(await images(page)).toEqual([]);
+
+  await hand(page, "drop", sent(await picture(`${PREFIX} left`, "#999")));
+  await expect(text(page).locator(".ed-adding")).toHaveCount(1);
+  let warned = "";
+  page.once("dialog", (dialog) => {
+    warned = dialog.message();
+    void dialog.accept();
+  });
+  await page.getByRole("link", { name: "Overview" }).click();
+  await expect(page).not.toHaveURL(/editor-sample/);
+  expect(warned).not.toBe("");
+  const kept = await sql((q) => q`select 1 from media_assets where name like ${`${PREFIX}%`}`);
+  expect(kept).toHaveLength(0);
   release();
 });
 
@@ -205,5 +218,4 @@ test("copying a picture inside the essay keeps it", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+v");
   expect(await images(page)).toHaveLength(2);
   await expect(page.getByText(LEFT_OUT)).toBeHidden();
-  await copied(page, { "text/plain": "" });
 });

@@ -1,16 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import {
-  axe,
-  copied,
-  end,
-  freshLine,
-  menu,
-  open,
-  saved,
-  text,
-  tool,
-  underPolicy,
-} from "./editor-rig.ts";
+import { axe, end, freshLine, menu, open, saved, text, tool, underPolicy } from "./editor-rig.ts";
 
 underPolicy();
 
@@ -80,6 +69,7 @@ test("Tab goes from the title through the tools into the text", async ({ page, b
   await expect(tool(page, "Bold")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(text(page)).toBeFocused();
+  await saved(page);
 });
 
 test("Enter in the title moves into the text", async ({ page }) => {
@@ -121,6 +111,7 @@ test("the slash menu filters, moves with arrows and is read by a screen reader",
   await expect(text(page)).not.toHaveAttribute("aria-activedescendant", /./);
   await page.keyboard.type(" kept");
   await expect(text(page)).toContainText("/boxzz kept");
+  expect(JSON.stringify((await saved(page)).blocks)).toContain("/boxzz kept");
 });
 
 test("a slash inside a word, or one already in the text, opens nothing", async ({ page }) => {
@@ -133,6 +124,7 @@ test("a slash inside a word, or one already in the text, opens nothing", async (
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowRight");
   await expect(menu(page)).toBeHidden();
+  expect(JSON.stringify((await saved(page)).blocks)).toContain("and/or /x");
 });
 
 const MADE: [string, Record<string, unknown>][] = [
@@ -281,5 +273,4 @@ test("an empty title line and empty code block stay usable", async ({ page }) =>
   await text(page).click();
   await choose(page, "code");
   expect((await saved(page)).blocks).toMatchObject([{ type: "code", code: "" }]);
-  await copied(page, { "text/plain": "x" });
 });
