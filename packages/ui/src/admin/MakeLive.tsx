@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { invariant } from "../lib/invariant";
+import { useWaiting } from "./liveCount";
 import { Button, Drawer, Empty, PageHead, Row, Rows, Sheet, SheetHead, Tag } from "./parts";
 import { leavesPage, postSave, type SaveRequest } from "./useSave";
 
@@ -763,6 +764,7 @@ export function ReviewButton() {
  * drawer over the page, and gives focus back to whichever button opened it.
  */
 export function LiveButton({ count }: { count: number | null }) {
+  const waiting = useWaiting(count);
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("Make it live");
@@ -802,7 +804,7 @@ export function LiveButton({ count }: { count: number | null }) {
           setOpen(true);
         }}
       >
-        <LiveCount count={count} />
+        <LiveCount count={waiting} />
       </a>
       <Drawer open={open} title={title} onClose={close}>
         {open ? (

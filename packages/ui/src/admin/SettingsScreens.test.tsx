@@ -1,17 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FeaturesForm, SaveSlot, saveSlot } from "./SettingsScreens";
+import { FeaturesForm } from "./SettingsScreens";
 
 const row = { id: "shelf", title: "Shelf", description: "Books.", needs: [], needsAny: [] };
-
-describe("the place for the save state", () => {
-  test("is found when the page offers it, and a page without it trips", () => {
-    const found = {} as HTMLElement;
-    expect(saveSlot(found)).toBe(found);
-    expect(() => saveSlot(null)).toThrow("no place for the save state");
-    expect(renderToStaticMarkup(<SaveSlot />)).toContain('class="adm-save"');
-  });
-});
 
 describe("a feature switch", () => {
   const html = (empty: boolean) =>

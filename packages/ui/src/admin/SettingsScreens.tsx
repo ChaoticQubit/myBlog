@@ -4,11 +4,9 @@ import {
   type FormEvent,
   type ReactElement,
   useEffect,
-  useId,
   useState,
   useSyncExternalStore,
 } from "react";
-import { createPortal } from "react-dom";
 import { invariant } from "../lib/invariant";
 import type { IconName } from "./AdminFrame";
 import {
@@ -23,6 +21,7 @@ import {
   TextArea,
   TextField,
 } from "./parts";
+import { SaveTrouble, type Stoppable } from "./SaveState";
 import { useSave } from "./useSave";
 
 export type StoredPart<T> =
@@ -154,79 +153,16 @@ const useReady = () =>
 
 const keep = <T,>(draft: T): T => draft;
 
-type Saving = {
-  readonly status: string;
-  readonly problems: ReadonlyMap<string, string>;
-  readonly message: string;
-  readonly save: () => void;
-  readonly overwrite: () => void;
-  readonly reload: () => void;
-};
-
-const SAVE_SLOT = "adm-save-slot";
-
-/**
- * Where a settings screen says whether its changes are saved. A page hands it to the frame's
- * actions.
- */
-export function SaveSlot() {
-  return <div id={SAVE_SLOT} className="adm-save" />;
-}
-
-export function saveSlot(found: HTMLElement | null): HTMLElement {
-  invariant(found, "the page offers no place for the save state");
-  return found;
-}
-
-function SaveState({ saving }: { saving: Saving }) {
-  const { status, message, problems, save, overwrite, reload } = saving;
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => setSlot(saveSlot(document.getElementById(SAVE_SLOT))), []);
-  const described = useId();
-  const stopped = status === "conflict" || status === "failed";
-  const fieldsAreWrong = [...problems.keys()].some((path) => path !== "");
-  const action = (words: string, run: () => void) => (
-    <Button aria-describedby={described} onClick={run}>
-      {words}
-    </Button>
-  );
+function Stopped({ saving }: { saving: Stoppable }) {
+  if (saving.status !== "conflict" && saving.status !== "failed") return null;
   return (
-    <>
-      {slot
-        ? createPortal(
-            <p
-              id={described}
-              role="status"
-              data-status={status}
-              className={stopped ? "adm-hidden" : "adm-sm adm-mut"}
-            >
-              {message}
-            </p>,
-            slot,
-          )
-        : null}
-      {stopped ? (
-        <Sheet pad className="adm-notice">
-          <p aria-hidden="true">{message}</p>
-          {status === "conflict" ? (
-            <div className="adm-notice-actions">
-              {action("Reload that version", reload)}
-              {action("Overwrite with mine", overwrite)}
-            </div>
-          ) : null}
-          {status === "failed" && !fieldsAreWrong ? (
-            <div className="adm-notice-actions">
-              {action("Try again", save)}
-              {action("Discard mine and reload", reload)}
-            </div>
-          ) : null}
-        </Sheet>
-      ) : null}
-    </>
+    <Sheet pad className="adm-notice">
+      <SaveTrouble saving={saving} />
+    </Sheet>
   );
 }
 
-function Hidden<T>({ saving }: { saving: Saving & { value: T; edit: (value: T) => void } }) {
+function Hidden<T>({ saving }: { saving: Stoppable & { value: T; edit: (value: T) => void } }) {
   const [asked, setAsked] = useState(false);
   if (asked && saving.status === "saved") return null;
   return (
@@ -265,7 +201,7 @@ export function FeaturesForm({
   });
   return (
     <>
-      <SaveState saving={saving} />
+      <Stopped saving={saving} />
       {hidden ? <Hidden saving={saving} /> : null}
       <Sheet className="adm-features">
         <Rows pairs>
@@ -348,7 +284,7 @@ export function SiteForm({
   };
   return (
     <>
-      <SaveState saving={saving} />
+      <Stopped saving={saving} />
       {hidden ? <Hidden saving={saving} /> : null}
       <form onSubmit={submit} noValidate>
         <Sheet pad className="adm-form">
@@ -460,7 +396,7 @@ export function DesignForm({
   };
   return (
     <>
-      <SaveState saving={saving} />
+      <Stopped saving={saving} />
       {hidden ? <Hidden saving={saving} /> : null}
       <div className="adm-design">
         <Sheet pad className="adm-controls">
@@ -597,7 +533,7 @@ export function BrokenSettings({
           Put back the defaults
         </Button>
       </Sheet>
-      {asked ? <SaveState saving={saving} /> : null}
+      {asked ? <Stopped saving={saving} /> : null}
     </>
   );
 }

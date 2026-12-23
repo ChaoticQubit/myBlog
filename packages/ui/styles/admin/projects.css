@@ -220,18 +220,31 @@
   width: 100%;
 }
 
-.admin .adm-drawer:has(.adm-project-saving) .adm-field {
+.admin .adm-drawer:has(.adm-project-links) .adm-field {
   margin-block-end: 0;
 }
 
-.admin .adm-project-saving > p {
+.admin .adm-drawer:has(.adm-project-links) {
+  scroll-padding-bottom: 12rem;
+}
+
+.admin .adm-drawer:has(.adm-project-links) footer:has(.adm-save-here > :not(.adm-hidden)) {
+  position: sticky;
+  bottom: 0;
+  margin: auto -1.625rem -1.625rem;
+  padding: 0.875rem 1.625rem 1.625rem;
+  background: var(--adm-card);
+  border-block-start: 1px solid var(--adm-line);
+}
+
+.admin .adm-drawer .adm-save-here:has(> :not(.adm-hidden)) {
+  flex-basis: 100%;
+}
+
+.admin .adm-drawer .adm-save-here .adm-notice-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--adm-space-2);
-}
-
-.admin .adm-project-saving > p + p {
-  margin-block-start: var(--adm-space-2);
 }
 
 .admin .adm-drawer p.adm-problem {

@@ -563,7 +563,7 @@ test.describe("a target file left over from before", () => {
     await page.getByRole("button", { name: "Add to shelf" }).click();
     const drawer = page.getByRole("dialog");
     await drawer.getByLabel("Title", { exact: true }).fill("e2e leftover book");
-    await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
+    await expect(drawer.getByRole("status")).toHaveText("All edits saved", { timeout: 10_000 });
     await expect(page.getByText("PRODUCTION")).toHaveCount(0);
     const connection = connectDb("owner_admin", { DATABASE_URL_OWNER_ADMIN: LOCAL_DB_URL });
     const rows = await connection.sql<{ n: number }[]>`

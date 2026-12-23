@@ -4,10 +4,6 @@
   color: var(--adm-muted);
 }
 
-.admin .adm-actions .adm-save p {
-  margin: 0;
-}
-
 .admin .adm-notice {
   max-width: 40rem;
   margin-block-end: var(--adm-space-4);

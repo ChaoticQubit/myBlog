@@ -43,9 +43,8 @@ async function addOnShelf(page: Page, title: string): Promise<void> {
   const drawer = page.getByRole("dialog");
   await drawer.getByRole("switch", { name: "Show to visitors" }).click();
   await drawer.getByLabel("Title", { exact: true }).fill(title);
-  await expect(drawer.getByRole("status")).toHaveText("Saved", { timeout: 10_000 });
+  await expect(drawer.getByRole("status")).toHaveText("All edits saved", { timeout: 10_000 });
   await drawer.getByRole("button", { name: "Done" }).click();
-  await page.reload();
   await expect.poll(() => waitingNumber(page)).toBe(before + 1);
 }
 
@@ -108,4 +107,74 @@ test("reviews, leaves one out, makes the rest live and goes back", async ({ page
   await goBack.click();
   await expect(page.getByRole("main").getByText("live now.")).toBeVisible(SEARCH_CATCH_UP);
   await expect.poll(() => waitingNumber(page)).toBe(before);
+});
+
+/** Answers the count read with `changes` waiting, and says how often it was asked. */
+async function countedAs(page: Page, answer: () => { token: string; changes: number }) {
+  const asked = { times: 0 };
+  await page.route("**/live/review", (route) => {
+    asked.times += 1;
+    const { token, changes } = answer();
+    const review = { token, changes: Array.from({ length: changes }, () => ({})) };
+    return route.fulfill({ json: { status: "ok", review } });
+  });
+  return asked;
+}
+
+test("counts a save while the drawer is open and typing goes on", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto("/shelf");
+  const before = await waitingNumber(page);
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+  await page.getByRole("button", { name: "Add to shelf" }).click();
+  const drawer = page.getByRole("dialog");
+  await drawer.getByRole("switch", { name: "Show to visitors" }).click();
+  const title = drawer.getByLabel("Title", { exact: true });
+  await title.pressSequentially(`${PREFIX} typed`);
+  const note = drawer.getByLabel("Note");
+  await note.click();
+  await note.pressSequentially("first half,");
+  const scrolled = await drawer.evaluate((panel) => panel.scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+  await expect.poll(() => waitingNumber(page), { timeout: 10_000 }).toBe(before + 1);
+  await expect(drawer).toBeVisible();
+  await expect(note).toBeFocused();
+  expect(await drawer.evaluate((panel) => panel.scrollTop)).toBe(scrolled);
+  await note.pressSequentially(" second half", { delay: 120 });
+  await expect(drawer.getByRole("status")).toHaveText("All edits saved", { timeout: 10_000 });
+  await expect(note).toHaveValue("first half, second half");
+  await expect(title).toHaveValue(`${PREFIX} typed`);
+  expect(await page.evaluate(() => "sameDocument" in window)).toBe(true);
+});
+
+test("counts again after a switch, with few reads, and never shows a failed read as none", async ({
+  page,
+}) => {
+  await page.goto("/settings");
+  let answer = { token: "t", changes: 41 };
+  const asked = await countedAs(page, () => answer);
+  const rss = page.getByRole("switch", { name: "RSS feed" });
+  await rss.click();
+  await rss.click();
+  await expect.poll(() => waitingNumber(page)).toBe(41);
+  expect(asked.times).toBeLessThanOrEqual(2);
+
+  answer = { token: "", changes: 0 };
+  await rss.click();
+  await expect(page.locator(".adm-actions .adm-uncounted")).toBeVisible();
+  answer = { token: "t", changes: 7 };
+  await rss.click();
+  await expect.poll(() => waitingNumber(page)).toBe(7);
+});
+
+test("counts again after a sync", async ({ page }) => {
+  await page.route("**/projects/save/sync", (route) =>
+    route.fulfill({ json: { ok: true, message: "Synced.", cards: null } }),
+  );
+  await page.goto("/projects");
+  await countedAs(page, () => ({ token: "t", changes: 23 }));
+  const login = page.getByLabel("GitHub name");
+  if (await login.isVisible()) await login.fill("sample-person");
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await expect.poll(() => waitingNumber(page)).toBe(23);
 });
