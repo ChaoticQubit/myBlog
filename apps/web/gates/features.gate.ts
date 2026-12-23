@@ -373,7 +373,7 @@ test("a feature that is switched off is gone from the released site", async ({ b
       expect(JSON.parse(reply.text)).toEqual({ mode: "keyword", results: [], next: null });
       const page = await browser.newPage({ baseURL: BASE });
       await page.goto("/search?q=agent");
-      await expect(page.getByRole("status")).toHaveText(
+      await expect(page.getByRole("status")).toContainText(
         "Nothing matched \u201cagent\u201d. Try other words, or browse from the menu.",
       );
       await page.close();

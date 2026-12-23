@@ -98,3 +98,7 @@ export function buildValues(index: SiteIndex | undefined) {
     withdrawn: (index ? gonePaths(index) : []).map(writingPath),
   };
 }
+
+/** The line on the home page's share card, which may not promise writing a site does not have. */
+export const tagline = (writing: boolean): string =>
+  writing ? "Essays and the work behind them" : "A personal site";
