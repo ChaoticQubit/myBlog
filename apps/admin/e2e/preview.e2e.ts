@@ -30,7 +30,7 @@ async function owner<T>(run: (connection: ReturnType<typeof connect>) => Promise
 const set = (sql: Sql, key: string, value: unknown) =>
   sql`insert into settings (key, value, public)
     values (${key}, ${JSON.stringify(value)}::text::jsonb, true)
-    on conflict (key) do update set value = excluded.value`;
+    on conflict (key) do update set value = excluded.value, public = true`;
 
 const features = (over: Partial<Features>) =>
   owner(({ sql }) => set(sql, SITE_KEYS.features, { ...DEFAULT_FEATURES, shelf: true, ...over }));
@@ -191,6 +191,7 @@ test("links stay inside, and search and links out say where they work", async ({
     .click();
   await site(page).getByRole("searchbox").fill("notebook");
   await expect(notice).toHaveText("Search works on the live site.");
+  await expect(notice).toBeVisible();
   expect(sent).toEqual([]);
 });
 
@@ -256,6 +257,7 @@ test("the Design screen has the preview beside its card", async ({ page }) => {
   const card = await page.locator(".adm-controls").boundingBox();
   const preview = await page.locator(".adm-preview-beside").boundingBox();
   expect(preview?.x ?? 0).toBeGreaterThan((card?.x ?? 0) + (card?.width ?? 0));
+  expect(preview?.y).toBe(card?.y);
 });
 
 test.describe("from outside", () => {
