@@ -11,7 +11,7 @@ shows="sample data (fixtures); run scripts/preview.sh --real to show your own co
 for arg in "$@"; do
   case "$arg" in
     --stop)
-      compose stop web admin
+      compose stop web admin backup
       exit 0
       ;;
     --real)
@@ -50,6 +50,7 @@ compose up -d --wait db functions
 scripts/dev.sh sh -c 'bun install --frozen-lockfile && bun run db:migrate --target local'
 echo "building the site (several minutes on a cold start)"
 compose up -d --force-recreate --wait --wait-timeout 1200 web
+compose up -d --force-recreate backup
 compose up -d --force-recreate admin
 
 tries=0

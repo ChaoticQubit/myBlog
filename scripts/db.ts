@@ -599,7 +599,8 @@ export function restore(
   const extensions = REQUIRED_EXTENSIONS.map(
     (e) => `CREATE EXTENSION IF NOT EXISTS ${e} WITH SCHEMA ${EXTENSIONS_SCHEMA};`,
   ).join("\n");
-  const script = `DROP SCHEMA IF EXISTS public CASCADE;\nCREATE SCHEMA IF NOT EXISTS ${EXTENSIONS_SCHEMA};\n${extensions}\n${dump}`;
+  const grants = `GRANT USAGE ON SCHEMA ${EXTENSIONS_SCHEMA} TO indexer, owner_admin;`;
+  const script = `DROP SCHEMA IF EXISTS public CASCADE;\nCREATE SCHEMA IF NOT EXISTS ${EXTENSIONS_SCHEMA};\n${extensions}\n${dump}\n${grants}\n${roleHardeningSql()}`;
   if (exists === "") {
     psqlOrThrow(
       deps,

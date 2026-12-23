@@ -7,7 +7,7 @@ import { POST } from "../app/unfinished/save/route.ts";
 const HOST = "admin.localhost:4100";
 let root = "";
 let targetFile = "";
-const saved = { root: process.env.ADMIN_CONTENT_ROOT, file: process.env.ADMIN_TARGET_FILE };
+const saved = { ...process.env };
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "unfinished-route-"));
@@ -16,11 +16,11 @@ beforeEach(() => {
   writeFileSync(targetFile, "local\n");
   process.env.ADMIN_CONTENT_ROOT = root;
   process.env.ADMIN_TARGET_FILE = targetFile;
+  process.env.DATABASE_URL_OWNER_ADMIN = "postgres://owner_admin:x@127.0.0.1:1/postgres";
 });
 
 afterEach(() => {
-  process.env.ADMIN_CONTENT_ROOT = saved.root;
-  process.env.ADMIN_TARGET_FILE = saved.file;
+  process.env = { ...saved };
   rmSync(root, { recursive: true, force: true });
 });
 

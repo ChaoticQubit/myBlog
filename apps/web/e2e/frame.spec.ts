@@ -31,6 +31,14 @@ async function expectMark(page: Page, name: string | null) {
   await expect(marked(page)).toHaveAttribute("aria-current", "page");
 }
 
+/** Everything a screen reader is told about a page change, by the framework and by the site. */
+const announced = (page: Page) =>
+  page.evaluate(() => {
+    const framework = document.querySelector("next-route-announcer")?.shadowRoot;
+    const site = document.querySelector("[data-late-title]");
+    return `${framework?.textContent ?? ""}${site?.textContent ?? ""}`;
+  });
+
 test.describe("the frame stays across pages", () => {
   test("the header is the same node after a link is followed", async ({ page }) => {
     await page.goto("/");
@@ -91,13 +99,28 @@ test.describe("the frame stays across pages", () => {
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`${ESSAY}$`));
     await expect(page.locator("h1")).toHaveText(ESSAY_TITLE);
-    await expect(page.locator("#__next-route-announcer__")).toContainText(ESSAY_TITLE);
+    await expect.poll(() => announced(page)).toContain(ESSAY_TITLE);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     const hidden = await page.evaluate(() => {
       const held = document.activeElement;
       return held !== null && held !== document.body && !held.checkVisibility();
     });
     expect(hidden).toBe(false);
+  });
+
+  test("a title that arrives after its page is announced once", async ({ page }) => {
+    await page.goto("/writing", { waitUntil: "networkidle" });
+    expect(await announced(page)).toBe("");
+    await page.evaluate(() => window.history.pushState(null, "", "/writing?late"));
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      document.title = "A late title";
+    });
+    await expect.poll(() => announced(page)).toBe("A late title");
+    await follow(page, "Projects", /\/projects$/);
+    const title = await page.title();
+    expect(title).not.toBe("A late title");
+    await expect.poll(() => announced(page)).toBe(title);
   });
 
   test("the menu marks the page a visitor is on, also below a section", async ({ page }) => {

@@ -1,9 +1,10 @@
 import { connectionRoutes } from "../../../../lib/connections.ts";
 import { settingsRoutes } from "../../../../lib/settings.ts";
+import { vercelRoutes } from "../../../../lib/vercel.ts";
 
 export const dynamic = "force-dynamic";
 
-const ROUTES = { ...settingsRoutes(), ...connectionRoutes() };
+const ROUTES = { ...settingsRoutes(), ...connectionRoutes(), ...vercelRoutes() };
 
 /** Saves one settings row or changes one service key; every check lives with its routes. */
 export async function POST(

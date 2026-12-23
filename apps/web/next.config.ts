@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { activeTemplateId } from "@myblog/templates/registry";
 import type { NextConfig } from "next";
+import { CERTIFICATE } from "./lib/certificate.ts";
 import { buildValues } from "./lib/site.ts";
 import { indexSite } from "./lib/site-data.ts";
 import { configCspRules } from "./scripts/csp-routes.ts";
@@ -30,6 +31,10 @@ const config: NextConfig = {
     resolveAlias: { "@myblog/active-template": `@myblog/templates/${template}` },
   },
   experimental: { caseSensitiveRoutes: true },
+  outputFileTracingIncludes: {
+    "/api/search": [`./${CERTIFICATE}`],
+    "/api/chat": [`./${CERTIFICATE}`],
+  },
   async redirects() {
     return release.redirects;
   },

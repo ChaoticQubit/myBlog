@@ -59,6 +59,21 @@ services:
       - db_ca
     networks:
       - admin
+    depends_on:
+      - backup
+    restart: "no"
+
+  backup:
+    profiles: ["admin"]
+    image: myblog-dev:local
+    working_dir: /work
+    command: ["bun", "scripts/backup-worker.ts"]
+    volumes:
+      - ./scripts:/work/scripts:ro
+      - ./packages/db/src:/work/packages/db/src:ro
+      - ./backups:/work/backups
+    environment:
+      DATABASE_URL_LOCAL: postgres://postgres:${DB_PASSWORD:-}@db:5432/postgres
     restart: "no"
 
   web:
