@@ -18,6 +18,7 @@ import { type Failure, type Variable, vercelApi } from "./vercel-api.ts";
 type Env = Readonly<Record<string, string | undefined>>;
 
 const PAGE_TIMEOUT_MS = 4000;
+export const REBUILD_DEADLINE_MS = 6000;
 const NAMES: ReadonlySet<string> = new Set(SENT.map((variable) => variable.name));
 const NO_TOKEN = "Save a Vercel access token first.";
 const NO_PROJECT = "Choose your project first.";
@@ -149,11 +150,14 @@ async function note(
  * Asks Vercel to build the chosen project again. It never throws: a release is already made when
  * this runs, so a failure is an answer and not an error.
  */
-export async function rebuildSite(env: Env = process.env): Promise<Rebuild> {
+export async function rebuildSite(
+  env: Env = process.env,
+  deadlineMs = REBUILD_DEADLINE_MS,
+): Promise<Rebuild> {
   try {
     const kept = await store(env).vercel();
     if (!kept?.site) return "not_connected";
-    const api = vercelApi(kept.key, env);
+    const api = vercelApi(kept.key, env, deadlineMs, AbortSignal.timeout(deadlineMs));
     const repository = await api.repository(kept.site.project);
     if (repository.ok && repository.body) {
       const asked = await api.deploy(kept.site.project, repository.body);

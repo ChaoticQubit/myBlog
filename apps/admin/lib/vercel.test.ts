@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_TOKEN, fakeVercel } from "../e2e/fake-vercel.ts";
 import { connectionStore, testKey } from "./connections.ts";
-import { lastBuild, rebuildSite, vercelRoutes } from "./vercel.ts";
+import { lastBuild, REBUILD_DEADLINE_MS, rebuildSite, vercelRoutes } from "./vercel.ts";
 import { vercelBase } from "./vercel-api.ts";
 
 const ANTHROPIC = "anthropic-key-0123456789";
@@ -263,6 +263,28 @@ describe("rebuilding", () => {
     expect(await rebuildSite(elsewhere)).toBe("failed");
     await writeFile(file(), "not json", { mode: 0o600 });
     expect(await rebuildSite(env)).toBe("failed");
+  });
+
+  test("gives up on a silent Vercel before the browser gives up on the release", async () => {
+    await connected();
+    fake.state.silent = true;
+    const started = Date.now();
+    expect(await rebuildSite(env, 200)).toBe("failed");
+    expect(Date.now() - started).toBeLessThan(2000);
+    const searchDeadline = 20_000;
+    const browserLimit = 30_000;
+    expect(searchDeadline + REBUILD_DEADLINE_MS).toBeLessThan(browserLimit - 2000);
+  });
+
+  test("no address it calls holds a key or a value", async () => {
+    await connected();
+    await call("vercel-send", { names: SENDS });
+    await rebuildSite(env);
+    await lastBuild(env);
+    const addresses = fake.state.requests.map((request) => request.path).join();
+    for (const secret of [FAKE_TOKEN, ANTHROPIC, PASSWORD, "embed-secret", GITHUB]) {
+      expect(addresses).not.toContain(secret);
+    }
   });
 
   test("a project with no repository cannot be rebuilt from here", async () => {

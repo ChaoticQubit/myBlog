@@ -30,6 +30,7 @@ export function fakeVercel() {
     deployments: [] as Record<string, unknown>[],
     refuse: new Set<string>(),
     deployStatus: 200,
+    silent: false,
     pageSize: 1,
     clock: 1_000_000,
   };
@@ -132,7 +133,7 @@ export function fakeVercel() {
     if (request.headers.authorization !== `Bearer ${FAKE_TOKEN}`) {
       return answer(response, 403, { error: { code: "forbidden", invalidToken: true } });
     }
-    handle(method, asked, body, response);
+    if (!state.silent) handle(method, asked, body, response);
   });
 
   return {
@@ -145,6 +146,10 @@ export function fakeVercel() {
           done(`http://127.0.0.1:${typeof at === "object" && at ? at.port : port}`);
         });
       }),
-    stop: () => new Promise<void>((done) => server.close(() => done())),
+    stop: () =>
+      new Promise<void>((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      }),
   };
 }

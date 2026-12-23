@@ -82,7 +82,7 @@ function failureOf(status: number): Failure {
  * The calls the admin makes, each with a timeout, a size cap and no followed redirect.
  * Nothing Vercel says in words is passed on, because its errors can repeat a value.
  */
-export function vercelApi(token: string, env: Env, timeoutMs = TIMEOUT_MS) {
+export function vercelApi(token: string, env: Env, timeoutMs = TIMEOUT_MS, deadline?: AbortSignal) {
   async function ask(
     path: string,
     query: Record<string, string | null>,
@@ -102,7 +102,7 @@ export function vercelApi(token: string, env: Env, timeoutMs = TIMEOUT_MS) {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         redirect: "manual",
         cache: "no-store",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(deadline ? [deadline] : [])]),
       });
       if (!response.ok) {
         response.body?.cancel().catch(() => {});

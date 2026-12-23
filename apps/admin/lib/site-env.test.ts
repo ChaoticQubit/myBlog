@@ -2,17 +2,23 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROLE_ENV } from "@myblog/db/client";
+import { CERTIFICATE } from "../../web/lib/certificate.ts";
 import { FAKE_CHAT_FLAG } from "../../web/lib/chat-api.ts";
-import { NEVER_SENT, PROVIDED_BY_HOST, SENT } from "./site-env.ts";
+import { CERTIFICATE_PATH, NEVER_SENT, PROVIDED_BY_HOST, SENT } from "./site-env.ts";
 
 const ROOT = join(import.meta.dir, "../../..");
 const BUILD_SCRIPTS = ["scripts/check-pins.ts", "scripts/scratch-db.ts"];
 const SKIPPED = new Set(["node_modules", ".next", ".site", "e2e", "public"]);
 const NOT_PART_OF_THE_SITE = /(\.test\.tsx?|playwright\.config\.ts|drizzle\.config\.ts|\.d\.ts)$/;
 const DYNAMIC: Readonly<Record<string, readonly string[]>> = {
-  name: Object.values(ROLE_ENV),
-  FAKE_CHAT_FLAG: [FAKE_CHAT_FLAG],
-  key: ["DATABASE_URL_LOCAL", "WEB_READER_PASSWORD", "INDEXER_PASSWORD", "OWNER_ADMIN_PASSWORD"],
+  "packages/db/src/client.ts name": Object.values(ROLE_ENV),
+  "apps/web/lib/chat-api.ts FAKE_CHAT_FLAG": [FAKE_CHAT_FLAG],
+  "scripts/scratch-db.ts key": [
+    "DATABASE_URL_LOCAL",
+    "WEB_READER_PASSWORD",
+    "INDEXER_PASSWORD",
+    "OWNER_ADMIN_PASSWORD",
+  ],
 };
 
 function sources(folder: string): string[] {
@@ -46,7 +52,7 @@ export function readsIn(text: string, file: string): string[] {
   for (const [, inside] of text.matchAll(/(?:\benv|\bprocess\.env)\??\.?\[([^\]\n]+)\]/g)) {
     const expression = (inside as string).trim();
     const literal = /^["']([A-Z][A-Z0-9_]*)["']$/.exec(expression)?.[1];
-    const known = literal ? [literal] : DYNAMIC[expression];
+    const known = literal ? [literal] : DYNAMIC[`${file} ${expression}`];
     if (!known) throw new Error(`${file} reads env[${expression}], which this test cannot name`);
     names.push(...known);
   }
@@ -94,7 +100,12 @@ describe("the list of the public site's variables", () => {
     }
   });
 
+  test("the admin sends the certificate path the build writes to", () => {
+    expect(CERTIFICATE_PATH).toBe(CERTIFICATE);
+  });
+
   test("a computed read nobody declared fails instead of being skipped", () => {
+    expect(() => readsIn("env[name]", "packages/db/src/new.ts")).toThrow("cannot name");
     expect(() => readsIn("const x = env[other];", "a.ts")).toThrow("cannot name");
     expect(readsIn('process.env["ABC"]; env.DEF; const { GHI } = process.env;', "a.ts")).toEqual([
       "DEF",
