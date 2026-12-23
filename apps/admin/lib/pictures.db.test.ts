@@ -22,6 +22,7 @@ import { createDatabase, type Database } from "./database.ts";
 import { LIMITS, processPicture } from "./picture.ts";
 import {
   listPictures,
+  listRoute,
   mediaRoute,
   type PictureDeps,
   pictureRoute,
@@ -198,6 +199,20 @@ describe.skipIf(skipReason !== "")("the picture library in the database", () => 
     expect(answer.value?.name).toBe(kept);
   });
 
+  test("the list address answers the library, and a failure without its cause", async () => {
+    const id = await add(await picture(100, 80));
+    const answer = await listRoute({ database, log })();
+    expect(answer.headers.get("cache-control")).toBe("no-store");
+    expect(await answer.json()).toEqual({ pictures: await listPictures(database) });
+    expect((await listPictures(database))[0]?.id).toBe(id);
+
+    const down: Database = () => Promise.reject(new TypeError("sample secret"));
+    const refused = await listRoute({ database: down, log })();
+    expect(refused.status).toBe(500);
+    expect(await refused.text()).not.toContain("sample secret");
+    expect(logged.join()).not.toContain("sample secret");
+  });
+
   test("the same picture twice gives the entry that is there", async () => {
     const bytes = await picture(400, 300);
     const first = await add(bytes, "one.png");
@@ -366,6 +381,20 @@ describe.skipIf(skipReason !== "")("the picture library in the database", () => 
         }),
       );
       expect(response.status).toBe(403);
+    }
+  });
+
+  test("the list is refused without the access key and for a foreign host", () => {
+    const before = process.env.ADMIN_KEY;
+    process.env.ADMIN_KEY = randomBytes(32).toString("hex");
+    try {
+      for (const host of ["admin.localhost:4100", "evil.example"]) {
+        const url = "http://admin.localhost:4100/pictures/list";
+        expect(proxy(new NextRequest(url, { headers: { host } })).status).toBe(403);
+      }
+    } finally {
+      if (before === undefined) delete process.env.ADMIN_KEY;
+      else process.env.ADMIN_KEY = before;
     }
   });
 
@@ -594,6 +623,61 @@ describe.skipIf(skipReason !== "")("the picture library in the database", () => 
       await superuser.close();
       made.drop();
       rmSync(app, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  test("a removal cannot go live without the essay change that stopped using the picture", async () => {
+    const { made, use } = open("pictures_partial");
+    const superuser = connect("owner_admin", { DATABASE_URL_OWNER_ADMIN: made.urlFor() });
+    const owner = connect("owner_admin", { DATABASE_URL_OWNER_ADMIN: made.urlFor("owner_admin") });
+    try {
+      await seedFixtureSite(made);
+      const sent = await send(uploadRequest(await picture(900, 600)), { database: use });
+      const id = sent.value?.id as string;
+      const [essay] = await superuser.sql<{ id: string; body: object }[]>`
+        select id::text as id, body from articles where state = 'ready' order by slug limit 1`;
+      const write = (body: unknown) =>
+        superuser.sql`update articles set body = ${JSON.stringify(body)}::text::jsonb
+          where id = ${essay?.id as string}`;
+      const before = essay?.body as { blocks: object[] };
+      await write({ ...before, blocks: [...before.blocks, image(id)] });
+      await publish(made);
+      const shown = await superuser.sql`select hash from public_blobs order by hash`;
+
+      await write(before);
+      const entry = (await listPictures(use)).find((each) => each.id === id);
+      const removed = await pictureRoute({ database: use, log })(
+        new Request("http://admin.localhost:4100/pictures/save", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            save: randomUUID(),
+            version: entry?.version,
+            value: { op: "remove", id },
+          }),
+        }),
+      );
+      expect(await removed.json()).toMatchObject({ value: { leavesLive: true } });
+
+      const working = await readWorking(owner);
+      const changes = diff(working.snapshots, await readLive(owner), working.problems);
+      const onlyRemoval = changes.filter((each) => each.kind === "asset");
+      expect(onlyRemoval).toHaveLength(1);
+      const refused = await release(owner, onlyRemoval, null);
+      expect(refused).toMatchObject({
+        ok: false,
+        reason: "invalid",
+        problems: [{ kind: "article", path: "body" }],
+      });
+      expect(await superuser.sql`select from live_items where item_id = ${id}`).toHaveLength(1);
+      expect(await superuser.sql`select hash from public_blobs order by hash`).toEqual(shown);
+
+      expect(await release(owner, changes, null)).toMatchObject({ ok: true });
+      expect(await superuser.sql`select from live_items where item_id = ${id}`).toHaveLength(0);
+    } finally {
+      await owner.close();
+      await superuser.close();
+      made.drop();
     }
   }, 180_000);
 });
