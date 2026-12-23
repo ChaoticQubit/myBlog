@@ -1,11 +1,11 @@
 import "../.site/accent.css";
 import { THEME_BOOTSTRAP_SCRIPT } from "@myblog/ui/lib/theme-bootstrap";
 import type { ReactNode } from "react";
-import { documentSettings, siteMetadata } from "../lib/view";
+import { documentSettings, framed, siteMetadata } from "../lib/view";
 
 export const generateMetadata = siteMetadata;
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
   const { language, colorMode } = documentSettings();
   return (
     <html
@@ -17,7 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>{await framed(children)}</body>
     </html>
   );
 }

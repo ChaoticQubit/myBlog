@@ -48,8 +48,17 @@ export async function show<P extends PageName>(
     `${activePath} is not a live path`,
   );
   const page = template.pages[name] as (data: PageData[P]) => ReactNode;
+  return page(data);
+}
+
+/**
+ * The active template's frame around the page at any address. The root layout calls it, so it
+ * stays mounted while a visitor moves between pages.
+ */
+export async function framed(children: ReactNode): Promise<ReactNode> {
+  const site = await openSite();
   const { Frame } = template;
-  return <Frame site={site ? frame(site, activePath) : unreleased(activePath)}>{page(data)}</Frame>;
+  return <Frame site={site ? frame(site, "") : unreleased("")}>{children}</Frame>;
 }
 
 const settingsOf = () => indexSite()?.settings;

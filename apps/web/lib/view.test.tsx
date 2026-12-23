@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { template } from "@myblog/templates/margin-notes";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_FEATURES, type Features } from "../../../packages/site/src/features";
@@ -19,7 +20,9 @@ import { encodeSite, type SiteData } from "../../../packages/site/src/site-data"
 
 mock.module("@myblog/active-template", () => ({ template }));
 
-const { documentSettings, pageMetadata, show, siteMetadata, staticParams } = await import("./view");
+const { documentSettings, framed, pageMetadata, show, siteMetadata, staticParams } = await import(
+  "./view"
+);
 const { about, contact, home, notFound } = await import("../../../packages/site/src/pages/views");
 
 const here = process.cwd();
@@ -52,9 +55,11 @@ const settings = (features: Features = ALL_ON, changes: object = {}) =>
     ...changes,
   });
 
-const html = (node: ReactNode) =>
+const html = (node: ReactNode, path = "/") =>
   renderToStaticMarkup(
-    <AppRouterContext.Provider value={{} as never}>{node}</AppRouterContext.Provider>,
+    <AppRouterContext.Provider value={{} as never}>
+      <PathnameContext.Provider value={path}>{node}</PathnameContext.Provider>
+    </AppRouterContext.Provider>,
   );
 
 async function refused(work: Promise<unknown>): Promise<boolean> {
@@ -67,13 +72,12 @@ async function refused(work: Promise<unknown>): Promise<boolean> {
 }
 
 describe("show", () => {
-  test("renders the page inside the frame, with the path marked", async () => {
+  test("renders the page alone, for the layout's frame to hold", async () => {
     release(data(settings(), profile({ shortBio: "A short bio." })));
     const page = html(await show("about", "/about", about));
-    expect(page).toContain('<main id="main"');
     expect(page).toContain("A short bio.");
-    expect(page).toMatch(/aria-current="page"[^>]*href="\/about"/);
-    expect(page).toContain("Sam&#x27;s &lt;site&gt;");
+    expect(page).not.toContain("<main");
+    expect(page).not.toContain("site-header");
   });
 
   test("answers 404 for a page the release does not have", async () => {
@@ -94,20 +98,33 @@ describe("show", () => {
 
   test("lets the not-found page stand at no path", async () => {
     release(data(settings()));
-    const page = html(await show("notFound", "", notFound, {}));
-    expect(page).toContain("Page not found");
-    expect(page).not.toContain("aria-current");
+    expect(html(await show("notFound", "", notFound, {}))).toContain("Page not found");
   });
 
   test("before the first release shows only what it is given", async () => {
     release(NOTHING);
     const welcome = { name: "My site", links: {}, articles: [], projects: [], now: {} };
-    const page = html(await show("home", "/", home, welcome));
-    expect(page).toContain("My site</h1>");
+    expect(html(await show("home", "/", home, welcome))).toContain("My site</h1>");
+    expect(await refused(show("about", "/about", about))).toBe(true);
+  });
+});
+
+describe("framed", () => {
+  test("puts the released frame around any page and marks its address", async () => {
+    release(data(settings(), profile({ shortBio: "A short bio." })));
+    const page = html(await framed(await show("about", "/about", about)), "/about");
+    expect(page).toContain('<main id="main"');
+    expect(page).toContain("A short bio.");
+    expect(page).toMatch(/aria-current="page"[^>]*href="\/about"/);
+    expect(page).toContain("Sam&#x27;s &lt;site&gt;");
+  });
+
+  test("before the first release has a main landmark, no menu and no chat", async () => {
+    release(NOTHING);
+    const page = html(await framed(null));
     expect(page).toContain("<main");
     expect(page).not.toContain('aria-label="Primary"><ul class="nav-list"><li');
     expect(page).not.toContain("persona-launcher");
-    expect(await refused(show("about", "/about", about))).toBe(true);
   });
 });
 

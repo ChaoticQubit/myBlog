@@ -29,6 +29,8 @@ import { encodeSite, type SiteData } from "../../../packages/site/src/site-data"
 
 mock.module("@myblog/active-template", () => ({ template }));
 
+const { framed } = await import("../lib/view");
+
 const here = process.cwd();
 const folders: string[] = [];
 
@@ -133,7 +135,7 @@ async function open(file: string, params: Params = {}) {
     meta: await page.generateMetadata?.(props),
     html: renderToStaticMarkup(
       <AppRouterContext.Provider value={{} as never}>
-        {await page.default(props)}
+        {await framed(await page.default(props))}
       </AppRouterContext.Provider>,
     ),
   };
