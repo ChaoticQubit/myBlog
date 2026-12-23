@@ -34,6 +34,60 @@ const STATUS: Readonly<Record<KeyItem["status"], string>> = {
   blocked: "Will not be sent",
 };
 
+/** What each variable is, in plain words; the technical name stays beside it. */
+export const PLAIN: Readonly<Record<string, string>> = {
+  MYBLOG_SITE: "Build the live site",
+  DATABASE_URL_WEB_READER: "Database address, read only",
+  EMBED_URL: "Search helper address",
+  EMBED_SECRET: "Search helper password",
+  ANTHROPIC_API_KEY: "Chat key",
+  PERSONA_MODEL: "Chat model",
+  AI_DISABLED: "Chat off switch",
+  CHAT_VISITOR_SALT: "Visitor privacy salt",
+  DB_CA_PEM: "Database certificate",
+  PGSSLROOTCERT: "Certificate location",
+};
+
+function Row({ item }: { item: KeyItem }) {
+  return (
+    <li data-status={item.status}>
+      <b>{PLAIN[item.name] ?? item.name}</b>
+      <code>{item.name}</code>
+      <span>
+        {STATUS[item.status]}
+        {item.secret ? ", secret" : ""}
+      </span>
+      {item.reason ? <small>{item.reason}</small> : null}
+    </li>
+  );
+}
+
+/** The lines that matter, with those that have nothing to send folded away under them. */
+export function KeyList({ items }: { items: readonly KeyItem[] }) {
+  const folded = items.filter((item) => item.status === "absent");
+  return (
+    <>
+      <ul className="adm-keys" aria-label="What will be sent">
+        {items
+          .filter((item) => item.status !== "absent")
+          .map((item) => (
+            <Row key={item.name} item={item} />
+          ))}
+      </ul>
+      {folded.length > 0 ? (
+        <details className="adm-folded">
+          <summary>{folded.length} with nothing to send</summary>
+          <ul className="adm-keys" aria-label="Nothing to send">
+            {folded.map((item) => (
+              <Row key={item.name} item={item} />
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
 const newId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 
 async function ask<V>(route: string, value: unknown): Promise<Reply<V>> {
@@ -188,18 +242,7 @@ export function VercelDrawer({
             These go to production only. Values are never shown, and secrets cannot be read back in
             Vercel.
           </p>
-          <ul className="adm-keys" aria-label="What will be sent">
-            {items.map((item) => (
-              <li key={item.name} data-status={item.status}>
-                <code>{item.name}</code>
-                <span>
-                  {STATUS[item.status]}
-                  {item.secret ? ", secret" : ""}
-                </span>
-                {item.reason ? <small>{item.reason}</small> : null}
-              </li>
-            ))}
-          </ul>
+          <KeyList items={items} />
         </>
       ) : null}
       <p className="adm-conn-line" role="status" data-problem={said?.bad || undefined}>

@@ -11,6 +11,8 @@ type Service = {
   image?: string;
   environment?: Record<string, string>;
   command?: string[];
+  tmpfs?: string[];
+  volumes?: string[];
 };
 const compose = parse(readFileSync(join(import.meta.dir, "..", "docker-compose.yml"), "utf8")) as {
   services: Record<string, Service>;
@@ -27,10 +29,31 @@ describe("docker-compose.yml", () => {
     expect(backup?.profiles).toEqual(["admin"]);
     expect(backup?.ports).toBeUndefined();
     expect(backup?.networks).toBeUndefined();
-    expect(Object.keys(backup?.environment ?? {})).toEqual(["DATABASE_URL_LOCAL"]);
+    expect(Object.keys(backup?.environment ?? {})).toEqual([
+      "DATABASE_URL_LOCAL",
+      "MYBLOG_HOSTED_DIR",
+    ]);
     expect(Object.keys(compose.services.admin?.environment ?? {})).not.toContain(
       "DATABASE_URL_LOCAL",
     );
+  });
+
+  test("no tool container can see the hosted database or is told to use it", () => {
+    const told = Object.entries(compose.services)
+      .filter(([, service]) => service.environment?.MYBLOG_HOSTED_DIR !== undefined)
+      .map(([name]) => name);
+    expect(told.sort()).toEqual(["admin", "backup"]);
+    for (const name of ["dev", "web"]) {
+      expect(compose.services[name]?.tmpfs).toContain("/work/secrets");
+    }
+  });
+
+  test("the backup helper reads the keys and writes only the database's own folder", () => {
+    const secrets = compose.services.backup?.volumes?.filter((held) => held.includes("secrets"));
+    expect(secrets).toEqual([
+      "./secrets:/work/secrets:ro",
+      "./secrets/supabase:/work/secrets/supabase",
+    ]);
   });
 
   test("the web service is in the preview profile and publishes only 127.0.0.1:3000:3000", () => {

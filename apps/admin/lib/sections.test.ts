@@ -15,6 +15,11 @@ describe("menuFor", () => {
     expect([...hrefs].sort()).toEqual(["/", ...SECTIONS.map((s) => `/${s.slug}`)].sort());
   });
 
+  test("lists only what the design has, so Health is reached from the overview", () => {
+    const hrefs = menuFor(null).flatMap((group) => group.items.map((item) => item.href));
+    expect(hrefs).not.toContain("/health");
+  });
+
   test("marks the sections whose feature is off", () => {
     expect(offLabels(DEFAULT_FEATURES)).toEqual([]);
     expect(offLabels({ ...DEFAULT_FEATURES, shelf: false })).toEqual(["Shelf"]);

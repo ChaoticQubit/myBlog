@@ -79,12 +79,6 @@ export const SECTIONS: readonly Section[] = [
     label: "Persona",
     hiddenWhenOff: true,
   },
-  {
-    slug: "health",
-    group: "Site",
-    icon: "stats",
-    label: "Health",
-  },
 ];
 
 export function findSection(slug: string): Section | undefined {

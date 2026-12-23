@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { freshState, takeJob, writeState } from "@myblog/db/hosted-state";
 import {
   connectionRoutes,
   connectionStore,
@@ -85,7 +86,14 @@ function routes(fetch: Fetch, timeoutMs = 200) {
   return connectionRoutes({ path: file, fetch, timeoutMs, now: () => NOW });
 }
 
-type Route = "key-save" | "key-test" | "key-remove";
+type Route =
+  | "key-save"
+  | "key-test"
+  | "key-remove"
+  | "supabase-save"
+  | "supabase-remove"
+  | "supabase-run"
+  | "supabase-status";
 
 async function post(
   table: ReturnType<typeof routes>,
@@ -506,8 +514,14 @@ describe("what the page is told", () => {
       path: file,
       now: () => NOW,
       github: async () => ({ login: "sample-person", synced: new Date("2026-12-22T11:00:00Z") }),
+      backedUp: () => "2026-12-22T09:00:00.000Z",
     });
     expect(view).toEqual({
+      supabase: {
+        saved: false,
+        lastBackup: "3 hours ago",
+        hosted: { use: "local", setUp: false, copy: null, job: null, problem: null },
+      },
       database: "up",
       problem: null,
       github: { login: "sample-person", lastSync: "1 hour ago" },
@@ -547,5 +561,97 @@ describe("what the page is told", () => {
       github: async () => ({ login: "", synced: new Date(NOW.getTime() - seconds * 1000) }),
     });
     expect(view.github).toEqual({ login: null, lastSync: words });
+  });
+});
+
+describe("the hosted database address", () => {
+  const address = (password: string, ref = "abcdefghijklmnopqrst") =>
+    `postgresql://postgres.${ref}:${password}@aws-0-eu-west-1.pooler.supabase.com:5432/postgres`;
+  const kept = async () => JSON.parse(await readFile(file, "utf8")).hosted;
+  const save = (value: unknown) => post(connectionRoutes({ path: file }), "supabase-save", value);
+
+  test("is kept beside the keys, with three passwords and a salt made for it", async () => {
+    await connectionStore(file).save("vercel", SECRET);
+    const answer = await save({ address: address("hunter2-hunter2") });
+    expect(answer.body).toEqual({ status: "saved", version: "kept", value: null });
+    const held = await kept();
+    expect(held.address).toBe(address("hunter2-hunter2"));
+    const made = [held.webReader, held.indexer, held.ownerAdmin, held.salt];
+    expect(new Set(made).size).toBe(4);
+    for (const secret of made) expect(secret).toMatch(/^[A-Za-z0-9_-]{32,128}$/);
+    expect((await connectionStore(file).read()).ok).toBe(true);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+  });
+
+  test("keeps the passwords for the same project and makes new ones for another", async () => {
+    await save({ address: address("first-password") });
+    const first = await kept();
+    await save({ address: address("second-password") });
+    expect({ ...(await kept()), address: first.address }).toEqual(first);
+    await save({ address: address("second-password", "zzzzzzzzzzzzzzzzzzzz") });
+    expect((await kept()).ownerAdmin).not.toBe(first.ownerAdmin);
+  });
+
+  test("is refused with a plain sentence that repeats nothing, and nothing is written", async () => {
+    const bad = address("hunter2-hunter2").replace(":5432", ":6543");
+    const answer = await save({ address: bad });
+    expect(answer.body.status).toBe("invalid");
+    expect(answer.body.problems[0].path).toBe("address");
+    expect(JSON.stringify(answer.body)).not.toContain("hunter2");
+    await expect(stat(file)).rejects.toThrow();
+  });
+
+  test("is removed on its own and leaves the keys", async () => {
+    await connectionStore(file).save("vercel", SECRET);
+    await save({ address: address("hunter2-hunter2") });
+    await post(connectionRoutes({ path: file }), "supabase-remove", {});
+    expect(await kept()).toBeUndefined();
+    const read = await connectionStore(file).read();
+    expect(read.ok && read.keys.vercel.saved).toBe(true);
+  });
+});
+
+describe("the helper's jobs from the dashboard", () => {
+  const address =
+    "postgresql://postgres.abcdefghijklmnopqrst:hunter2-hunter2@aws-0-eu-west-1.pooler.supabase.com:5432/postgres";
+  const routes = () => connectionRoutes({ path: file, claimMs: 400 });
+  const dir = () => join(dirname(file), "supabase");
+  const state = (over: object) =>
+    writeState(dir(), { ...freshState("abcdefghijklmnopqrst"), ...over });
+  const run = (verb: string) => post(routes(), "supabase-run", { verb });
+
+  test("needs a saved address, and a known job", async () => {
+    expect((await run("setup")).body.problems[0].reason).toBe("Save the database address first.");
+    expect((await run("drop")).body.status).toBe("invalid");
+  });
+
+  test("is asked for by name alone, and said when no helper takes it", async () => {
+    await post(routes(), "supabase-save", { address });
+    expect((await run("setup")).body.problems[0].reason).toContain("helper is not running");
+    const asked = run("copy");
+    let taken = null;
+    while (taken === null) {
+      await Bun.sleep(5);
+      taken = takeJob(dir());
+    }
+    expect(taken).toBe("copy");
+    expect((await asked).body.value.job).toMatchObject({ verb: "copy", state: "running" });
+  });
+
+  test("keeps the address while the dashboard is online or a job runs", async () => {
+    await post(routes(), "supabase-save", { address });
+    state({ use: "hosted" });
+    const changed = await post(routes(), "supabase-save", { address });
+    expect(changed.body.problems[0].reason).toContain("Go back");
+    expect((await post(routes(), "supabase-remove", {})).body.status).toBe("invalid");
+    state({ job: { verb: "copy", state: "running", words: "", steps: [] } });
+    expect((await post(routes(), "supabase-remove", {})).body.status).toBe("invalid");
+    expect((await run("switch")).body.problems[0].reason).toBe("A step is still running.");
+  });
+
+  test("reads back the helper's state, which holds no secret", async () => {
+    state({ setUp: true });
+    const answer = await post(routes(), "supabase-status", {});
+    expect(answer.body.value).toMatchObject({ use: "local", setUp: true, problem: null });
   });
 });

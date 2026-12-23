@@ -81,9 +81,10 @@ test("the menu on the start page links every section, and a built one opens", as
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
   const menu = page.getByRole("navigation", { name: "Admin sections" });
-  for (const label of ["Writing", "Projects", "Shelf", "About you", "Health"]) {
+  for (const label of ["Writing", "Projects", "Shelf", "About you", "Settings"]) {
     await expect(menu.getByRole("link", { name: label })).toBeVisible();
   }
+  await expect(menu.getByRole("link", { name: "Health" })).toHaveCount(0);
   await page.goto("/persona");
   await expect(page.getByRole("heading", { name: "Persona", level: 1 })).toBeVisible();
   expect((await page.request.get("/nope")).status()).toBe(404);

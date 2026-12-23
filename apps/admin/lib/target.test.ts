@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { freshState } from "@myblog/db/hosted-state";
 import {
+  assertHostKind,
   assertUrlMatchesTarget,
   checkDisplayedTarget,
   connectResolved,
@@ -104,5 +106,93 @@ describe("connectResolved", () => {
     const connection = connectResolved({ target: "local", url: ENV.DATABASE_URL_OWNER_ADMIN }, ENV);
     expect(connection.role).toBe("owner_admin");
     await connection.close();
+  });
+});
+
+describe("a switch to the hosted database", () => {
+  const REF = "abcdefghijklmnopqrst";
+  const HOST = "aws-0-eu-west-1.pooler.supabase.com";
+  const owner = `postgres://owner_admin.${REF}:owner-password-made@${HOST}:5432/postgres`;
+  let root: string;
+  let env: Record<string, string>;
+
+  const state = (over: object) =>
+    writeFileSync(
+      join(root, "supabase", "state.json"),
+      JSON.stringify({ ...freshState(REF), ...over }),
+    );
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "target-"));
+    mkdirSync(join(root, "supabase"));
+    const hosted = {
+      address: `postgresql://postgres.${REF}:root-password@${HOST}:5432/postgres`,
+      webReader: "reader-password-made",
+      indexer: "indexer-password-made",
+      ownerAdmin: "owner-password-made",
+      salt: "salt",
+    };
+    writeFileSync(
+      join(root, "connections.json"),
+      JSON.stringify({ version: 1, services: {}, hosted }),
+    );
+    env = { ...ENV, MYBLOG_HOSTED_DIR: join(root, "supabase") };
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  test("is local until the owner switches", () => {
+    expect(resolveTarget(env).target).toBe("local");
+    state({ use: "local" });
+    expect(resolveTarget(env).target).toBe("local");
+  });
+
+  test("uses exactly the saved host as owner_admin, and no other remote address", () => {
+    state({ use: "hosted" });
+    expect(resolveTarget(env)).toEqual({ target: "prod", url: owner });
+    expect(() => assertHostKind(owner, env)).not.toThrow();
+    for (const other of [
+      owner.replace(HOST, "aws-0-us-east-1.pooler.supabase.com"),
+      owner.replace("owner_admin.", "postgres."),
+      ENV.PROD_OWNER_ADMIN_URL,
+    ]) {
+      expect(() => assertHostKind(other, env)).toThrow("local host");
+      expect(() => connectResolved({ target: "prod", url: other }, env)).toThrow("saved database");
+    }
+    const stale = { target: "local" as const, url: ENV.DATABASE_URL_OWNER_ADMIN };
+    expect(() => connectResolved(stale, env)).toThrow("now uses the online database");
+  });
+
+  test("is never read by a process that was not told where it is", () => {
+    state({ use: "hosted" });
+    expect(resolveTarget({ ...env, MYBLOG_HOSTED_DIR: "" }).target).toBe("local");
+    expect(() => assertHostKind(owner, ENV)).toThrow("local host");
+  });
+
+  test.each([
+    ["a switch is running", { use: "local", job: { verb: "switch", state: "running" } }],
+    ["the project is another", { use: "hosted", ref: "zzzzzzzzzzzzzzzzzzzz" }],
+  ])("is invalid, never local, while %s", (_name, over) => {
+    state(over);
+    expect(currentTarget(env)).toBe("invalid");
+  });
+
+  test("is invalid when the state file is damaged or the address is gone", () => {
+    writeFileSync(join(root, "supabase", "state.json"), "{ half");
+    expect(currentTarget(env)).toBe("invalid");
+    state({ use: "hosted" });
+    rmSync(join(root, "connections.json"));
+    expect(currentTarget(env)).toBe("invalid");
+  });
+});
+
+describe("the one door to the database", () => {
+  test("no other admin file opens a connection, so none can miss a switch", () => {
+    const root = join(import.meta.dir, "..");
+    const opening = [...new Bun.Glob("{app,lib}/**/*.{ts,tsx}").scanSync(root)].filter(
+      (file) =>
+        !/\.test\.tsx?$/.test(file) &&
+        /\b(connect|postgres)\(/.test(readFileSync(join(root, file), "utf8")),
+    );
+    expect(opening).toEqual(["lib/target.ts"]);
   });
 });
