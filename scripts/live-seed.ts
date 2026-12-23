@@ -7,7 +7,24 @@ import { readLive } from "../packages/site/src/live";
 import { release, rollback } from "../packages/site/src/release";
 import { SITE_KEYS } from "../packages/site/src/settings";
 import { readWorking } from "../packages/site/src/working";
+import { connectionEnv, realRun } from "./db";
 import { createScratchDatabase } from "./scratch-db";
+
+/** Why no scratch database can be made here, or an empty text when one can. */
+export async function noLocalDatabase(env: Env = process.env): Promise<string> {
+  const needed = [
+    "DATABASE_URL_LOCAL",
+    "WEB_READER_PASSWORD",
+    "INDEXER_PASSWORD",
+    "OWNER_ADMIN_PASSWORD",
+  ];
+  const missing = needed.filter((name) => (env[name] ?? "") === "");
+  if (missing.length > 0) return `${missing.join(", ")} not set`;
+  const { status } = realRun("psql", ["-X", "-At", "-c", "select 1"], {
+    env: connectionEnv(env.DATABASE_URL_LOCAL ?? "", "postgres"),
+  });
+  return status === 0 ? "" : "the local database is not reachable";
+}
 
 type Value = string | number | boolean | null;
 export type Row = Record<string, Value>;

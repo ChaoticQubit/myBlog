@@ -7,22 +7,16 @@ import {
   article,
   type LiveDatabase,
   liveDatabase,
+  noLocalDatabase,
   project,
   says,
   shelf,
   unfinished,
 } from "./live-seed";
 
-const needed = [
-  "DATABASE_URL_LOCAL",
-  "WEB_READER_PASSWORD",
-  "INDEXER_PASSWORD",
-  "OWNER_ADMIN_PASSWORD",
-];
-const missing = needed.filter((name) => (process.env[name] ?? "") === "");
-if (missing.length > 0 && process.env.REQUIRE_DB === "1") {
-  throw new Error(`search-api.db.test.ts: ${missing.join(", ")} not set`);
-}
+const skipReason = await noLocalDatabase();
+if (skipReason !== "" && process.env.REQUIRE_DB === "1")
+  throw new Error(`search-api.db.test.ts: ${skipReason}`);
 
 type Body = {
   mode: string;
@@ -30,7 +24,7 @@ type Body = {
   next: string | null;
 };
 
-describe.skipIf(missing.length > 0)("/api/search over the live release", () => {
+describe.skipIf(skipReason !== "")("/api/search over the live release", () => {
   let live: LiveDatabase;
   let deps: SearchDeps;
   let quiet: ReturnType<typeof spyOn>;

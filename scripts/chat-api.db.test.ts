@@ -7,22 +7,16 @@ import {
   article,
   type LiveDatabase,
   liveDatabase,
+  noLocalDatabase,
   project,
   says,
   shelf,
   unfinished,
 } from "./live-seed";
 
-const needed = [
-  "DATABASE_URL_LOCAL",
-  "WEB_READER_PASSWORD",
-  "INDEXER_PASSWORD",
-  "OWNER_ADMIN_PASSWORD",
-];
-const missing = needed.filter((name) => (process.env[name] ?? "") === "");
-if (missing.length > 0 && process.env.REQUIRE_DB === "1") {
-  throw new Error(`chat-api.db.test.ts: ${missing.join(", ")} not set`);
-}
+const skipReason = await noLocalDatabase();
+if (skipReason !== "" && process.env.REQUIRE_DB === "1")
+  throw new Error(`chat-api.db.test.ts: ${skipReason}`);
 
 type Reply = {
   status: number;
@@ -43,7 +37,7 @@ const fact = (label: string, word: string, over: Record<string, string | null> =
   ...over,
 });
 
-describe.skipIf(missing.length > 0)("/api/chat over the live release", () => {
+describe.skipIf(skipReason !== "")("/api/chat over the live release", () => {
   let live: LiveDatabase;
   let quiet: ReturnType<typeof spyOn>;
   let visitor = 0;
