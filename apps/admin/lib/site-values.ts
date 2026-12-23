@@ -26,6 +26,7 @@ const PRIVATE_SUFFIXES = ["localhost", "local", "internal", "lan", "home", "arpa
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const TOP_LABEL = /^([a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
 const MINIMUM_PART = 6;
+const READER = /^web_reader(\.[a-z0-9]+)?$/;
 
 function publicAddress(host: string): boolean {
   const [a = 0, b = 0] = host.split(".").map(Number);
@@ -64,7 +65,7 @@ function databaseFault(raw: string, hasCertificate: boolean): string | null {
   const url = URL.parse(raw);
   if (!url || misencodedPassword(raw, url)) return unreadable;
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return unreadable;
-  if (decoded(url.username).split(".")[0] !== "web_reader") {
+  if (!READER.test(url.username)) {
     return "It does not connect as web_reader, the only role the site may use.";
   }
   if ([...url.searchParams.keys()].some((key) => key !== "sslmode")) {

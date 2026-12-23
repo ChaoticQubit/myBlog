@@ -32,8 +32,36 @@ describe("the database address", () => {
     expect(address(`${READER}?sslmode=require`, { certificate: PEM }).state).toBe("ready");
   });
 
-  test("no other role is ever sent", () => {
-    for (const user of ["owner_admin", "indexer", "postgres", "postgres.ref", "web_readerx", ""]) {
+  test("web_reader is accepted alone or with a pooler's project ref, on either pooler port", () => {
+    for (const user of ["web_reader", "web_reader.abcdefghij0123456789"]) {
+      for (const port of [5432, 6543]) {
+        const url = `postgres://${user}:p@aws-0-sample.pooler.supabase.com:${port}/postgres`;
+        expect({ url, state: address(url).state }).toEqual({ url, state: "ready" });
+      }
+    }
+  });
+
+  test("no other user name is ever sent, however it is written", () => {
+    for (const user of [
+      "owner_admin",
+      "owner_admin.abc",
+      "indexer",
+      "indexer.abc",
+      "postgres",
+      "postgres.abc",
+      "web_readerx",
+      "web_reader_admin.abc",
+      "web_reader.",
+      "web_reader.ABC",
+      "web_reader.abc.def",
+      "web_reader.abc-def",
+      "web%5Freader",
+      "web_reader%2Eabc",
+      "web_reader%00",
+      "%77eb_reader",
+      "owner_admin%2Eweb_reader",
+      "",
+    ]) {
       const url = READER.replace("web_reader.ref", user);
       expect({ user, state: address(url).state }).toEqual({ user, state: "refused" });
     }
