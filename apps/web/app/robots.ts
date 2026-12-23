@@ -1,12 +1,13 @@
+import { robots as addressesOf } from "@myblog/site/pages/discovery";
 import type { MetadataRoute } from "next";
-import { absoluteUrl, SITE_ORIGIN } from "../lib/site";
+import { openSite } from "../lib/site-data";
 
 export const dynamic = "force-static";
 
-export default function robots(): MetadataRoute.Robots {
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const site = await openSite();
   return {
     rules: { userAgent: "*", allow: "/" },
-    sitemap: absoluteUrl("/sitemap.xml"),
-    host: SITE_ORIGIN,
+    ...(site ? addressesOf(site.index) : {}),
   };
 }

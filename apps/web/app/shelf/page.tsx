@@ -1,16 +1,8 @@
-import { ShelfLog } from "@myblog/ui/ShelfLog";
-import { loadShelf } from "../../lib/shelf";
+import { shelf } from "@myblog/site/pages/views";
+import { pageMetadata, show } from "../../lib/view";
 
-export const metadata = { title: "Shelf" };
+export const generateMetadata = () => pageMetadata("/shelf");
 
-export default async function ShelfPage() {
-  const entries = await loadShelf();
-  return (
-    <article className="reading">
-      <header className="reading-head">
-        <h1 className="reading-title">Shelf</h1>
-      </header>
-      <ShelfLog entries={entries} />
-    </article>
-  );
+export default function ShelfPage() {
+  return show("shelf", "/shelf", shelf);
 }

@@ -47,7 +47,7 @@ function Frame({ site, children }: { site: SiteFrame; children: ReactNode }) {
                 </ul>
               </nav>
               {site.widgets.search ? <SearchDialog /> : null}
-              <ThemeSwitch />
+              <ThemeSwitch opens={site.colorMode} />
             </div>
           </div>
         </div>

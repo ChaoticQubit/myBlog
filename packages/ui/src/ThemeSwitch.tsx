@@ -21,8 +21,8 @@ function applyTheme(theme: Theme) {
  * Button that flips between dark and light for the open page.
  * The choice is stored when storage allows; otherwise it lasts until reload.
  */
-export function ThemeSwitch() {
-  const [theme, setTheme] = useState<Theme>("dark");
+export function ThemeSwitch({ opens = "dark" }: { readonly opens?: Theme }) {
+  const [theme, setTheme] = useState<Theme>(opens);
 
   useEffect(() => {
     const applied = document.documentElement.dataset.theme;

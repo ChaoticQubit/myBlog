@@ -150,6 +150,14 @@ function policiesFor(manifest: RoutesManifest, path: string): string[] {
     .map((header) => header.value);
 }
 
+describe("the page policy", () => {
+  test("lets a page frame the two video players and nothing else", () => {
+    expect(policy([]).split("; ")).toContain(
+      "frame-src https://www.youtube-nocookie.com https://player.vimeo.com",
+    );
+  });
+});
+
 describe("inlineScriptHashes", () => {
   test("hashes each inline script byte for byte and skips external ones", () => {
     expect(inlineScriptHashes("/a.html", PAGE_HTML)).toEqual([sha('var a = 1 < 2 && "</p>";')]);
