@@ -267,7 +267,7 @@ test("a feature that is switched off is gone from the released site", async ({ b
         if (off.includes("search")) {
           expect.soft((await search("agent")).status, `${name}: search API`).toBe(404);
         } else {
-          for (const word of Object.values(MARK).filter((mark) => mark !== MARK.chat)) {
+          for (const word of [...Object.values(MARK), PRIVATE].filter((w) => w !== MARK.chat)) {
             const found = await search(word);
             expect.soft(found.status, `${name}: search for ${word}`).toBe(200);
             const { results } = JSON.parse(found.text) as { results: { url: string }[] };
@@ -331,8 +331,10 @@ test("a feature that is switched off is gone from the released site", async ({ b
         }
 
         if (off.length === 0) {
+          const built = (await inBuild(Object.values(MARK))).join("\n");
           for (const mark of Object.values(MARK).filter((word) => word !== MARK.chat)) {
             expect.soft(all, `control: ${mark} is served when everything is on`).toContain(mark);
+            expect.soft(built, `control: ${mark} is in the build`).toContain(mark);
           }
           expect.soft(all, "control: chat quotes its fact").toContain(MARK.chat);
           expect.soft(pages.get(WRITING_ARTICLE)?.status, "control: an essay").toBe(200);

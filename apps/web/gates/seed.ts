@@ -42,6 +42,8 @@ async function create(): Promise<void> {
 
   await sql`insert into articles (slug, title, summary, state, body)
     values ('gate-draft', ${PRIVATE}, ${PRIVATE}, 'draft', ${BODY}::text::jsonb)`;
+  await sql`insert into articles (slug, title, summary, state, published_on, body)
+    values ('gate-withdrawn', ${PRIVATE}, ${PRIVATE}, 'withdrawn', '2026-01-02', ${BODY}::text::jsonb)`;
   await sql`insert into notes_unfinished (slug, title, question, status, last_touched, published,
       body)
     values ('gate-hidden', ${PRIVATE}, ${PRIVATE}, 'paused', '2026-01-02', false,
