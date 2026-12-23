@@ -103,9 +103,12 @@ function place(view: EditorView, key: number, json: JSONContent): void {
 const imagesIn = (data: DataTransfer) =>
   Array.from(data.files).filter((file) => file.type.startsWith("image/"));
 
+/** A style sheet in pasted HTML is of no use here, and parsing one breaks the page's policy. */
+const unstyled = (html: string) => html.replace(/<style\b[\s\S]*?<\/style\s*>/gi, "");
+
 function hasWords(data: DataTransfer): boolean {
   if (data.getData("text/plain").trim() !== "") return true;
-  const html = data.getData("text/html");
+  const html = unstyled(data.getData("text/html"));
   if (html === "") return false;
   const parsed = new DOMParser().parseFromString(html, "text/html");
   return (parsed.body.textContent ?? "").trim() !== "";
@@ -155,7 +158,6 @@ export function usePictures(
     (view: EditorView, event: ClipboardEvent) => {
       const data = event.clipboardData;
       if (!data) return false;
-      setNotice("");
       const files = imagesIn(data);
       if (files.length === 0 || hasWords(data)) return false;
       send(view, files, view.state.selection.to);
@@ -181,16 +183,17 @@ export function usePictures(
   );
 
   const clean = useCallback((html: string) => {
-    const parsed = new DOMParser().parseFromString(html, "text/html");
+    const plain = unstyled(html);
+    const parsed = new DOMParser().parseFromString(plain, "text/html");
     const strays = parsed.querySelectorAll("img, picture, svg image, input[type=image]");
-    if (strays.length > 0) setNotice(LEFT_OUT);
+    setNotice(strays.length > 0 ? LEFT_OUT : "");
     for (const each of strays) each.remove();
     for (const heading of parsed.body.querySelectorAll("h1")) {
       const lower = parsed.createElement("h2");
       lower.append(...heading.childNodes);
       heading.replaceWith(lower);
     }
-    return strays.length > 0 || parsed.body.querySelector("h2") ? parsed.body.innerHTML : html;
+    return strays.length > 0 || parsed.body.querySelector("h2") ? parsed.body.innerHTML : plain;
   }, []);
 
   return { ...queue, notice, setNotice, paste, drop, clean };
