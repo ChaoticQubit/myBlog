@@ -9,7 +9,8 @@ import { MARK, PRIVATE } from "./marks";
 const APP = process.cwd();
 const PORT = 3110;
 const BASE = `http://localhost:${PORT}`;
-const ORIGIN = "https://armansinghal.com";
+/** The released site's own address, which the served robots.txt states. */
+let origin = "";
 const WRITING_ARTICLE = "/writing/where-does-an-agent-wake-up";
 
 /**
@@ -31,6 +32,15 @@ const OWNS: Readonly<Record<FeatureId, { readonly marks: readonly string[] } | "
   comments: "unbuilt",
   newsletter: "unbuilt",
 };
+
+/** The marks that sit in text search indexes, so each must be found while everything is on. */
+const INDEXED: readonly string[] = [
+  MARK.writing,
+  MARK.unfinished,
+  MARK.projects,
+  MARK.shelf,
+  MARK.resume,
+];
 
 const UNBUILT = FEATURE_IDS.filter((id) => OWNS[id] === "unbuilt");
 
@@ -89,6 +99,8 @@ async function serve(reader: string): Promise<ChildProcess> {
       { timeout: 60_000 },
     )
     .toBe(200);
+  origin = /^Host: (\S+)$/m.exec((await get("/robots.txt")).body)?.[1] ?? "";
+  assert.match(origin, /^https:\/\//, "robots.txt names the site's address");
   return server;
 }
 
@@ -107,9 +119,10 @@ async function stop(server: ChildProcess): Promise<void> {
 
 /** The path of this site an address names, or undefined when it leads elsewhere. */
 function pathOf(address: string): string | undefined {
-  const local = address.startsWith(ORIGIN) ? address.slice(ORIGIN.length) || "/" : address;
+  assert.ok(origin !== "", "the server has said its address");
+  const local = address.startsWith(origin) ? address.slice(origin.length) || "/" : address;
   if (!local.startsWith("/") || local.startsWith("//")) return undefined;
-  return new URL(local.replaceAll("&amp;", "&"), ORIGIN).pathname;
+  return new URL(local.replaceAll("&amp;", "&"), origin).pathname;
 }
 
 const ADDRESSES = [
@@ -207,16 +220,29 @@ async function widgets(browser: Browser) {
     const launchers = await launcher.count();
     const links: string[] = [];
     let text = "";
-    if (launchers > 0) {
-      await launcher.click();
-      const panel = page.getByRole("complementary", { name: "Ask Arman · AI" });
-      await expect(panel).toBeVisible();
+    const panel = page.locator("#persona-panel");
+    const collect = async () => {
       for (const link of await panel.getByRole("link").all()) {
         links.push((await link.getAttribute("href")) ?? "");
       }
+    };
+    if (launchers > 0) {
+      await launcher.click();
+      await expect(panel).toBeVisible();
+      await collect();
       text = await panel.innerText();
     }
-    return { searchButtons, launchers, links, text };
+    const notice: string[] = [];
+    if (launchers > 0) {
+      await panel.getByLabel("Your question").fill("sample-down");
+      await panel.getByRole("button", { name: "Send" }).click();
+      await expect(panel.locator(".persona-notice")).toBeVisible();
+      for (const link of await panel.locator(".persona-notice").getByRole("link").all()) {
+        notice.push((await link.getAttribute("href")) ?? "");
+      }
+      await collect();
+    }
+    return { searchButtons, launchers, links, notice, text };
   } finally {
     await page.close();
   }
@@ -277,6 +303,9 @@ test("a feature that is switched off is gone from the released site", async ({ b
                 `${name}: results for ${word}`,
               )
               .toEqual([]);
+            if (off.length === 0 && INDEXED.includes(word)) {
+              expect.soft(results.length, `control: search finds ${word}`).toBeGreaterThan(0);
+            }
             corpus.push(JSON.stringify(results));
           }
         }
@@ -297,9 +326,17 @@ test("a feature that is switched off is gone from the released site", async ({ b
                 `${name}: links in the chat answer about ${word}`,
               )
               .toEqual([]);
-            const said = answer.text.replaceAll(word, "");
-            corpus.push(word === PRIVATE || word === "nothingmatchesthis" ? said : answer.text);
+            corpus.push(answer.text);
           }
+          const abstained = await chat("sample-unsupported walnut");
+          const reply = JSON.parse(abstained.text) as { kind: string; links: { url: string }[] };
+          expect.soft(reply.kind, `${name}: an abstention`).toBe("abstain");
+          expect
+            .soft(
+              reply.links.map((link) => link.url),
+              `${name}: where an abstention points`,
+            )
+            .toEqual(off.includes("contact") ? [] : ["/contact"]);
         }
 
         const all = corpus.join("\n");
@@ -337,6 +374,9 @@ test("a feature that is switched off is gone from the released site", async ({ b
             expect.soft(built, `control: ${mark} is in the build`).toContain(mark);
           }
           expect.soft(all, "control: chat quotes its fact").toContain(MARK.chat);
+          expect
+            .soft(live.notice, "control: the unavailable notice points on")
+            .toEqual(["/search", "/contact"]);
           expect.soft(pages.get(WRITING_ARTICLE)?.status, "control: an essay").toBe(200);
           for (const id of FEATURE_IDS.filter((one) => OWNS[one] !== "unbuilt")) {
             for (const route of FEATURES[id].routes.filter((one) => !one.startsWith("/api/"))) {
